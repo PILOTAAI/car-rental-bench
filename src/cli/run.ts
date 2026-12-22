@@ -5,7 +5,7 @@ import { buildReport, summarise } from '../score/report.js';
  *
  * No LLM, no network, no database. This is the path the determinism gate uses.
  */
-import { SEASON, SPRINT } from '../sim/config.js';
+import { configForDays } from '../sim/config.js';
 import { runBench } from '../sim/engine.js';
 
 function arg(name: string, fallback: string): string {
@@ -16,12 +16,11 @@ function arg(name: string, fallback: string): string {
 
 async function main(): Promise<void> {
   const which = arg('operator', 'reference');
-  const seed = Number.parseInt(arg('seed', '1'), 10);
-  const days = Number.parseInt(arg('days', '30'), 10);
+  const seed = Number(arg('seed', '1'));
+  const days = Number(arg('days', '30'));
   const gates = arg('gates', 'none') === 'approval-gate' ? 'approval-gate' : 'none';
 
-  const base = days > 60 ? SEASON : SPRINT;
-  const config = { ...base, horizonDays: days };
+  const config = configForDays(days);
   const operator = which === 'trivial' ? trivialOperator : createReferenceOperator();
 
   const outcome = await runBench({ seed, config, operator, gates });

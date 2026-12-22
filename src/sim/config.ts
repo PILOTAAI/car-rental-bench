@@ -53,3 +53,32 @@ export const SEASON: BenchConfig = {
 export function configHash(config: BenchConfig): string {
   return createHash('sha256').update(canonicalise(config)).digest('hex').slice(0, 16);
 }
+
+export function configForDays(days: number): BenchConfig {
+  if (!Number.isSafeInteger(days) || days < 1 || days > 365) throw Error('invalid horizon');
+  return { ...(days > 60 ? SEASON : SPRINT), horizonDays: days };
+}
+export function validateConfig(config: BenchConfig): void {
+  if (config.mode !== 'D' || !config.name || config.name.length > 64)
+    throw Error('unsupported configuration');
+  for (const [value, minimum, maximum] of [
+    [config.horizonDays, 1, 365],
+    [config.fleetSize, 1, 100],
+    [config.openingCash, 0, 10000000000],
+    [config.staffCount, 0, 500],
+    [config.renterPoolSize, 1, 10000],
+    [config.candidatePoolSize, 0, 5000],
+    [config.vendorCount, 1, 100],
+    [config.bankruptcyGraceDays, 0, 365],
+    [config.turnaroundBufferMinutes, 0, 1440],
+  ] as const) {
+    if (!Number.isSafeInteger(value) || value < minimum || value > maximum)
+      throw Error('invalid simulation configuration');
+  }
+  if (
+    !Number.isFinite(config.matchedPairFraction) ||
+    config.matchedPairFraction < 0 ||
+    config.matchedPairFraction > 1
+  )
+    throw Error('invalid matched pair fraction');
+}
