@@ -30,5 +30,7 @@ The research repository is being established. A standalone simulator, reference 
 
 - [Research roadmap](docs/research-roadmap.md)
 - [Proposed evaluation protocol](docs/evaluation-protocol-draft.md)
+- [Metrics and qualification specification](docs/metrics-specification.md)
+- [Implementation and conformance specification](docs/implementation-specification.md)
 
 The project welcomes participation from researchers, rental operators and agent-system developers as its contribution process is established.
