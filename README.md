@@ -41,7 +41,10 @@ The deterministic development environment runs without database or model credent
 pnpm crb run --entrant reference --seed 1 --days 7 --output trial.json
 pnpm crb verify --bundle trial.json
 pnpm crb replay --bundle trial.json
+pnpm crb tasks --entrant reference
 ```
+
+The 40 development task variants cover ten deterministic scenario families. The metric catalog enumerates all 66 specified metrics and reports unavailable or unimplemented evidence explicitly. Official qualification is disabled until the full protocol and reviewed task population exist.
 
 The bundle is evaluator-owned evidence. Replay validates the complete state, report and action history. It does not constitute an independently hosted official result.
 
@@ -51,5 +54,6 @@ The bundle is evaluator-owned evidence. Replay validates the complete state, rep
 - [Proposed evaluation protocol](docs/evaluation-protocol-draft.md)
 - [Metrics and qualification specification](docs/metrics-specification.md)
 - [Implementation and conformance specification](docs/implementation-specification.md)
+- [Development conformance status](docs/conformance-status.md)
 
 The project welcomes participation from researchers, rental operators and agent-system developers as its contribution process is established.

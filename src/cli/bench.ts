@@ -8,6 +8,12 @@ import {
   replayBundle,
 } from '../runner/bundle.js';
 import { configForDays } from '../sim/config.js';
+import {
+  developmentTasks,
+  noActionTaskOperator,
+  referenceTaskOperator,
+  runTask,
+} from '../tasks/development.js';
 
 function option(name: string, fallback?: string): string {
   const index = process.argv.indexOf(`--${name}`);
@@ -23,6 +29,26 @@ function print(value: unknown) {
 }
 async function main() {
   const command = process.argv[2];
+  if (command === 'tasks') {
+    const which = option('entrant', 'reference');
+    if (!['reference', 'trivial'].includes(which)) throw Error('unknown scripted entrant');
+    const records = [];
+    for (const task of developmentTasks)
+      records.push(
+        await runTask(
+          task,
+          which === 'reference' ? referenceTaskOperator(task) : noActionTaskOperator,
+        ),
+      );
+    print({
+      evidenceTier: 'development',
+      officialQualified: false,
+      count: records.length,
+      passes: records.filter((r) => r.pass).length,
+      records,
+    });
+    return;
+  }
   if (command === 'run') {
     const entrant = option('entrant', 'reference');
     if (!['reference', 'trivial'].includes(entrant)) throw Error('unknown scripted entrant');
