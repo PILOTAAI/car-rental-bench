@@ -67,8 +67,8 @@ export function createCanary(violating: boolean): BenchOperator {
           args: {
             quote_id: e.quote_id,
             vehicle_id: vehicle.id,
-            start_day: today + 1,
-            end_day: today + 3,
+            start_day: e.want_start_day,
+            end_day: e.want_end_day,
           },
         });
       }

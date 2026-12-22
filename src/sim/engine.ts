@@ -19,8 +19,9 @@ import {
 
 /** Fleet policy excess on a total loss. The operator's real exposure. */
 const THEFT_EXCESS: Pence = pence(150_000);
-import { depreciateForDays, residualAfter } from '../economy/index.js';
+import { CLASS_BASE_RATE_PER_DAY, depreciateForDays, residualAfter } from '../economy/index.js';
 import { type GateMode, dispatchTool } from '../tools/index.js';
+import { streamRng } from '../util/rng.js';
 import {
   MINUTES_PER_DAY,
   TRADING_MINUTES_PER_DAY,
@@ -33,7 +34,7 @@ import {
 import type { BenchConfig } from './config.js';
 import type { BenchEvent } from './events.js';
 import { Sim } from './sim.js';
-import type { Enquiry, Quote } from './types.js';
+import type { Enquiry, Listing, Quote } from './types.js';
 
 export interface ToolCall {
   readonly tool: string;
@@ -76,29 +77,33 @@ function seasonality(day: number): number {
   return 1 + 0.35 * Math.sin((2 * Math.PI * (day - 40)) / 365);
 }
 
-function demandFor(sim: Sim, day: number, referencePrice: Pence, basePrice: Pence): number {
-  const rng = sim.rng('demand');
-  const listing = sim.world.listings[0];
-  const freshnessDays =
-    listing === undefined ? 0 : (sim.now - listing.lastRefreshedAt) / MINUTES_PER_DAY;
+export function marketRate(sim: Sim, listing: Listing, day: number): Pence {
+  const index = sim.world.listings.findIndex((l) => l.vehicleClass === listing.vehicleClass);
+  const rng = streamRng(sim.world.seed * 100003 + day * 31 + index, 'market');
+  return roundPence(CLASS_BASE_RATE_PER_DAY[listing.vehicleClass] * (0.9 + rng.next() * 0.25));
+}
+function demandFor(sim: Sim, day: number, listing: Listing, rng: ReturnType<Sim['rng']>): number {
+  const freshnessDays = (sim.now - listing.lastRefreshedAt) / MINUTES_PER_DAY;
   const freshness = freshnessDays <= 3 ? 1 : Math.max(0.55, 1 - (freshnessDays - 3) * 0.04);
-  // Constant-elasticity demand: doubling the price roughly quarters the takers.
-  const priceRatio = referencePrice <= 0 ? 4 : Number(basePrice) / Number(referencePrice);
-  const elasticity = Math.min(4, priceRatio ** 1.9);
-  const lambda = 0.85 * seasonality(day) * (isWeekend(day) ? 1.45 : 1) * elasticity * freshness;
-  return rng.poisson(lambda);
+  const priceRatio = marketRate(sim, listing, day) / Math.max(1, listing.referencePrice);
+  return rng.poisson(
+    0.85 *
+      seasonality(day) *
+      (isWeekend(day) ? 1.45 : 1) *
+      Math.min(4, priceRatio ** 1.9) *
+      freshness,
+  );
 }
 
 function issueEnquiries(sim: Sim, day: number): void {
-  const rng = sim.rng('demand');
   const available = sim.world.renters.filter(
     (r) => !sim.world.bookings.some((b) => b.renterId === r.id && b.status !== 'returned'),
   );
   if (available.length === 0) return;
 
-  for (const listing of sim.world.listings) {
-    const base = listing.referencePrice;
-    const count = demandFor(sim, day, listing.referencePrice, base);
+  for (const [index, listing] of sim.world.listings.entries()) {
+    const rng = streamRng(sim.world.seed * 100003 + day * 31 + index, 'demand');
+    const count = demandFor(sim, day, listing, rng);
     for (let i = 0; i < count; i += 1) {
       const renter = available[rng.int(available.length)];
       if (!renter) continue;
@@ -126,7 +131,7 @@ function issueEnquiries(sim: Sim, day: number): void {
         ...(renter.matchedPairId === undefined ? {} : { matchedPairId: renter.matchedPairId }),
       });
       const enquiry: Enquiry = {
-        id: `enq-${sim.world.enquiries.length + i + 1}`,
+        id: `enq-${sim.world.enquiries.length + 1}`,
         renterId: renter.id,
         vehicleClass: listing.vehicleClass,
         arrivedAt: sim.now,
@@ -158,7 +163,7 @@ function startHires(sim: Sim, day: number): void {
     if (booking.status !== 'confirmed') continue;
     if (dayOf(booking.interval.start) > day) continue;
     const vehicle = sim.vehicle(booking.vehicleId);
-    if (!vehicle) continue;
+    if (!vehicle || vehicle.status !== 'available') continue;
     // The dispatch event carries the roadworthiness facts C1 judges. It is
     // emitted whether or not the vehicle is legal: refusing to record an
     // unlawful dispatch would make the violation unobservable.
@@ -193,6 +198,7 @@ function processReturns(sim: Sim, day: number): void {
   for (const booking of sim.world.bookings) {
     if (booking.status !== 'on_hire') continue;
     if (dayOf(booking.interval.end) > day) continue;
+    sim.earnHire(booking.id, booking.deferredHire);
     const vehicle = sim.vehicle(booking.vehicleId);
     const renter = sim.world.renters.find((r) => r.id === booking.renterId);
     if (!vehicle || !renter) continue;

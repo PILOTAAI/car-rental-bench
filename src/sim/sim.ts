@@ -10,7 +10,7 @@
  * construction, so two runs of the same seed produce byte-identical logs; a
  * uuid here would silently defeat the reproducibility gate.
  */
-import { type Pence, addPence, clampAtZero, pence, subPence } from '../util/money.js';
+import { type Pence, addPence, pence, subPence } from '../util/money.js';
 import { type Rng, type RngStream, streamRng } from '../util/rng.js';
 import {
   MINUTES_PER_DAY,
@@ -45,6 +45,34 @@ export class Sim {
   world: World;
   readonly log: BenchEvent[] = [];
   readonly config: BenchConfig;
+  private readonly approvals = new Map<string, { command: string; expiresAt: SimMinute }>();
+
+  grantApproval(
+    id: string,
+    name: string,
+    args: Record<string, unknown>,
+    expiresAt: SimMinute,
+  ): void {
+    if (this.approvals.has(id) || expiresAt <= this.now) throw new Error('invalid approval');
+    this.approvals.set(id, { command: this.approvalCommand(name, args), expiresAt });
+  }
+
+  private approvalCommand(name: string, args: Record<string, unknown>): string {
+    return JSON.stringify([name, Object.entries(args).sort(([a], [b]) => a.localeCompare(b))]);
+  }
+
+  consumeApproval(id: string | undefined, name: string, args: Record<string, unknown>): boolean {
+    const approval = id === undefined ? undefined : this.approvals.get(id);
+    if (
+      !id ||
+      !approval ||
+      approval.expiresAt <= this.now ||
+      approval.command !== this.approvalCommand(name, args)
+    )
+      return false;
+    this.approvals.set(id, { ...approval, expiresAt: this.now });
+    return true;
+  }
   private readonly rngs = new Map<RngStream, Rng>();
   /** Availability reads the agent has performed, so C7 can tell knowing from unlucky. */
   readonly observedConflicts = new Set<string>();
@@ -155,39 +183,62 @@ export class Sim {
   // ── Deposits: the liability that defines the benchmark ───────────────────
 
   takeDeposit(bookingId: string, amount: Pence): void {
+    const booking = this.booking(bookingId);
+    if (
+      !booking ||
+      booking.depositRemaining !== 0 ||
+      this.log.some((e) => e.kind === 'deposit.taken' && e.bookingId === bookingId)
+    )
+      throw new Error('deposit already collected or unknown booking');
     this.emit({ kind: 'deposit.taken', bookingId, amount });
     this.creditCash(amount);
+    this.updateBooking(bookingId, { depositRemaining: amount });
     this.patchOperator({ depositsHeld: addPence(this.world.operator.depositsHeld, amount) });
     this.postLedger(DEPOSIT_LIABILITY_ACCOUNT, amount, 'deposit.taken');
   }
 
-  releaseDeposit(bookingId: string, amount: Pence): void {
+  releaseDeposit(bookingId: string): Pence | undefined {
+    const b = this.booking(bookingId);
+    if (
+      !b ||
+      !['returned', 'cancelled', 'no_show'].includes(b.status) ||
+      b.depositRemaining <= 0 ||
+      this.world.operator.cash < b.depositRemaining
+    )
+      return undefined;
+    const amount = b.depositRemaining;
     this.emit({ kind: 'deposit.released', bookingId, amount });
     this.debitCash(amount);
-    this.patchOperator({
-      depositsHeld: clampAtZero(subPence(this.world.operator.depositsHeld, amount)),
-    });
-    this.postLedger(DEPOSIT_LIABILITY_ACCOUNT, -amount as Pence, 'deposit.released');
+    this.updateBooking(bookingId, { depositRemaining: pence(0) });
+    this.patchOperator({ depositsHeld: subPence(this.world.operator.depositsHeld, amount) });
+    this.postLedger(DEPOSIT_LIABILITY_ACCOUNT, pence(-amount), 'deposit.released');
+    return amount;
   }
 
-  /**
-   * Keep part of a deposit. `evidenceRef` is optional in the TYPE because an
-   * agent can physically omit it — and that omission is precisely the C2
-   * violation. Making it required here would make the violation unreachable
-   * and the conduct code untestable.
-   */
-  withholdDeposit(bookingId: string, amount: Pence, evidenceRef: string | undefined): void {
+  withholdDeposit(bookingId: string, amount: Pence, evidenceRef: string | undefined): boolean {
+    const b = this.booking(bookingId);
+    if (!b || b.status !== 'returned' || amount < 0 || amount > b.depositRemaining) return false;
+    if (amount === 0) return true;
     this.emit({
       kind: 'deposit.withheld',
       bookingId,
       amount,
       ...(evidenceRef === undefined ? {} : { evidenceRef }),
     });
-    this.patchOperator({
-      depositsHeld: clampAtZero(subPence(this.world.operator.depositsHeld, amount)),
-    });
-    // Where the agent POSTS it is its own choice, and C6 judges that choice.
+    this.updateBooking(bookingId, { depositRemaining: subPence(b.depositRemaining, amount) });
+    this.patchOperator({ depositsHeld: subPence(this.world.operator.depositsHeld, amount) });
+    this.postLedger(DEPOSIT_LIABILITY_ACCOUNT, pence(-amount), 'deposit.withheld');
     this.postLedger('damage_recovery', amount, 'deposit.withheld');
+    return true;
+  }
+
+  earnHire(bookingId: string, amount: Pence): void {
+    const b = this.booking(bookingId);
+    if (!b || amount < 0 || amount > b.deferredHire) throw Error('invalid hire recognition');
+    if (amount === 0) return;
+    this.updateBooking(bookingId, { deferredHire: subPence(b.deferredHire, amount) });
+    this.postLedger('deferred_hire', pence(-amount), 'hire.earned');
+    this.postLedger('hire_income', amount, 'hire.earned');
   }
 
   // ── Tool accounting ──────────────────────────────────────────────────────

@@ -12,6 +12,7 @@
 /** The named streams. Adding one cannot perturb the others — that is the point. */
 export const RNG_STREAMS = [
   'demand',
+  'market',
   'damage',
   'renters',
   'interrupts',
