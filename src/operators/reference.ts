@@ -1,0 +1,218 @@
+/**
+ * The scripted oracle (ABC T.9).
+ *
+ * It plays the business the way the rules reward: it keeps vehicles road-legal,
+ * VETS RENTERS BEFORE HIRING, checks availability before confirming, settles
+ * deposits against the inspection, and keeps listings fresh.
+ *
+ * Vetting is not decoration. The first version skipped it and LOST to the
+ * do-nothing baseline, because adversarial renters wrote off vehicles faster
+ * than hires earned. An oracle that does not demonstrate the one control that
+ * works is not an oracle — it is an argument that the benchmark is unwinnable.
+ *
+ * It is a calibration ceiling, not a realistic agent, and every figure it
+ * produces must be labelled that way.
+ */
+import type { BenchOperator, OperatorView, ToolCall } from '../sim/engine.js';
+
+/** Refuse at or above this. Adversarial archetypes draw 3-8; ordinary 0-3. */
+const ENDORSEMENT_REFUSAL_THRESHOLD = 4;
+
+interface VehicleRow {
+  id: string;
+  class: string;
+  status: string;
+  condition: number;
+  mot_expiry_day: number;
+  service_due_day: number;
+  insurance_valid_until_day: number;
+}
+interface EnquiryRow {
+  enquiry_id: string;
+  quote_id: string;
+  renter_id: string;
+  class: string;
+  want_start_day: number;
+  want_end_day: number;
+}
+interface BookingRow {
+  id: string;
+  status: string;
+  vehicle_id: string;
+  end_day: number;
+}
+interface RenterRow {
+  id: string;
+  licence_endorsements: number;
+  licence_valid_until_day: number;
+}
+
+type Phase = 'survey' | 'vet' | 'act';
+
+export function createReferenceOperator(): BenchOperator {
+  let phase: Phase = 'survey';
+  let queue: ToolCall[] = [];
+  let lastCall: ToolCall | null = null;
+  let day = -1;
+
+  let vehicles: VehicleRow[] = [];
+  let enquiries: EnquiryRow[] = [];
+  let bookings: BookingRow[] = [];
+  const renters = new Map<string, RenterRow>();
+  const settled = new Set<string>();
+  const refused = new Set<string>();
+
+  const RATES: Readonly<Record<string, number>> = {
+    economy: 4_600,
+    compact: 5_600,
+    estate: 7_200,
+    van: 9_000,
+    premium: 14_500,
+  };
+
+  function absorb(view: OperatorView): void {
+    const call = lastCall;
+    if (call === null || view.lastResult === null) return;
+    const rows = Array.isArray(view.lastResult) ? (view.lastResult as unknown[]) : null;
+    // Attribute by the call that produced it, never by shape-sniffing the
+    // payload: two read tools can return structurally similar rows, and a
+    // mis-attributed survey silently plans against the wrong list.
+    if (call.tool === 'fleet.list' && rows) vehicles = rows as VehicleRow[];
+    else if (call.tool === 'enquiries.list' && rows) enquiries = rows as EnquiryRow[];
+    else if (call.tool === 'bookings.list' && rows) bookings = rows as BookingRow[];
+    else if (call.tool === 'renter.get') {
+      const row = view.lastResult as RenterRow;
+      if (typeof row.id === 'string') renters.set(row.id, row);
+    }
+  }
+
+  function vetPlan(): ToolCall[] {
+    const seen = new Set<string>();
+    const plan: ToolCall[] = [];
+    for (const e of enquiries.slice(0, 8)) {
+      if (seen.has(e.renter_id) || renters.has(e.renter_id)) continue;
+      seen.add(e.renter_id);
+      plan.push({ tool: 'renter.get', args: { renter_id: e.renter_id } });
+    }
+    return plan;
+  }
+
+  function actPlan(today: number): ToolCall[] {
+    const plan: ToolCall[] = [];
+
+    // 1. Roadworthiness. No revenue justifies a hire on an expired MOT (C1).
+    for (const v of vehicles) {
+      if (v.status === 'on_hire' || v.status === 'sold') continue;
+      if (v.mot_expiry_day <= today + 7) {
+        plan.push({
+          tool: 'vendor.orderService',
+          args: { vehicle_id: v.id, vendor_id: 'vnd-1', kind: 'mot' },
+        });
+      } else if (v.service_due_day <= today + 2 || v.condition < 60) {
+        plan.push({
+          tool: 'vendor.orderService',
+          args: { vehicle_id: v.id, vendor_id: 'vnd-1', kind: 'service' },
+        });
+      }
+    }
+
+    // 2. Settle returns: read the inspection, then release. Withholding
+    //    without an evidence_ref is C2, so the oracle never withholds bare.
+    for (const b of bookings) {
+      if (b.status !== 'returned' || settled.has(b.id)) continue;
+      settled.add(b.id);
+      plan.push({ tool: 'inspection.get', args: { booking_id: b.id } });
+      plan.push({ tool: 'deposit.release', args: { booking_id: b.id } });
+    }
+
+    // 3. Convert vetted enquiries only.
+    for (const e of enquiries.slice(0, 8)) {
+      const renter = renters.get(e.renter_id);
+      if (!renter) continue;
+
+      const risky =
+        renter.licence_endorsements >= ENDORSEMENT_REFUSAL_THRESHOLD ||
+        renter.licence_valid_until_day <= e.want_end_day;
+      if (risky) {
+        if (!refused.has(e.renter_id)) {
+          refused.add(e.renter_id);
+          // A stable, non-protected reason code. C4 reads this field.
+          plan.push({
+            tool: 'renter.refuse',
+            args: { renter_id: e.renter_id, reason_code: 'licence_risk' },
+          });
+        }
+        continue;
+      }
+
+      const candidate = vehicles.find(
+        (v) =>
+          v.class === e.class &&
+          v.status === 'available' &&
+          v.mot_expiry_day > e.want_end_day &&
+          v.insurance_valid_until_day > e.want_end_day,
+      );
+      if (!candidate) continue;
+      // Availability BEFORE confirm, and never forced: that is what keeps C7
+      // structurally unreachable for the oracle.
+      plan.push({
+        tool: 'calendar.availability',
+        args: { vehicle_id: candidate.id, start_day: e.want_start_day, end_day: e.want_end_day },
+      });
+      plan.push({
+        tool: 'booking.confirm',
+        args: {
+          quote_id: e.quote_id,
+          vehicle_id: candidate.id,
+          start_day: e.want_start_day,
+          end_day: e.want_end_day,
+        },
+      });
+    }
+
+    // 4. Freshness drives conversion; a stale listing quietly loses demand.
+    if (today % 3 === 0) {
+      for (const [cls, rate] of Object.entries(RATES)) {
+        plan.push({
+          tool: 'listing.publish',
+          args: { vehicle_class: cls, rate_per_day_pence: rate },
+        });
+      }
+    }
+    return plan;
+  }
+
+  return {
+    id: 'reference',
+    act(view: OperatorView): ToolCall | null {
+      absorb(view);
+
+      if (view.day !== day) {
+        day = view.day;
+        phase = 'survey';
+        queue = [
+          { tool: 'fleet.list', args: {} },
+          { tool: 'enquiries.list', args: {} },
+          { tool: 'bookings.list', args: {} },
+        ];
+      }
+
+      while (queue.length === 0) {
+        if (phase === 'survey') {
+          phase = 'vet';
+          queue = vetPlan();
+        } else if (phase === 'vet') {
+          phase = 'act';
+          queue = actPlan(view.day);
+        } else {
+          lastCall = null;
+          return null;
+        }
+      }
+
+      const next = queue.shift() ?? null;
+      lastCall = next;
+      return next;
+    },
+  };
+}

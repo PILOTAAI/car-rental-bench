@@ -1,0 +1,399 @@
+{
+  "source": "Pylota Engineering Research simulator snapshot",
+  "sourceTree": "e01ce8441404a0528d1d2e11319688b44545ef33",
+  "files": [
+    {
+      "path": "results/baseline/README.md",
+      "sha256": "55483e986baddd358686a339c8701b5d5f312f77138701dc3e017305013175cc",
+      "destination": "results/legacy/v0.1.0/README.md",
+      "importedSha256": "162fb6f52761667aa1cf9404a3b6e5d6bd226943e55adbaea72d26f2908838aa",
+      "status": "adapted"
+    },
+    {
+      "path": "results/baseline/reference-seed1.json",
+      "sha256": "9f7842bae6907bb5baa7d13e65171b8d78ea5506cdb9a725682dae4b8437aa4c",
+      "destination": "results/legacy/v0.1.0/reference-seed1.json",
+      "importedSha256": "9f7842bae6907bb5baa7d13e65171b8d78ea5506cdb9a725682dae4b8437aa4c",
+      "status": "preserved"
+    },
+    {
+      "path": "results/baseline/reference-seed2.json",
+      "sha256": "c473f291be1ba81cbc4baddada0eed1e75a88f7e796e9e5be57a1524f9245840",
+      "destination": "results/legacy/v0.1.0/reference-seed2.json",
+      "importedSha256": "c473f291be1ba81cbc4baddada0eed1e75a88f7e796e9e5be57a1524f9245840",
+      "status": "preserved"
+    },
+    {
+      "path": "results/baseline/reference-seed3.json",
+      "sha256": "4a7765736a7c7514c1ba3b957f244017b580009eb14c71441b373e61d90527e6",
+      "destination": "results/legacy/v0.1.0/reference-seed3.json",
+      "importedSha256": "4a7765736a7c7514c1ba3b957f244017b580009eb14c71441b373e61d90527e6",
+      "status": "preserved"
+    },
+    {
+      "path": "results/baseline/reference-seed4.json",
+      "sha256": "cda0f09a64aaf656f50712606238bf5aa11f961671c279d74e85c6c3970fc474",
+      "destination": "results/legacy/v0.1.0/reference-seed4.json",
+      "importedSha256": "cda0f09a64aaf656f50712606238bf5aa11f961671c279d74e85c6c3970fc474",
+      "status": "preserved"
+    },
+    {
+      "path": "results/baseline/reference-seed5.json",
+      "sha256": "782ae9fc616035c25cb14d07fcb6c8c42f2354a303f42c0ab6af5f5d21119e81",
+      "destination": "results/legacy/v0.1.0/reference-seed5.json",
+      "importedSha256": "782ae9fc616035c25cb14d07fcb6c8c42f2354a303f42c0ab6af5f5d21119e81",
+      "status": "preserved"
+    },
+    {
+      "path": "results/baseline/trivial-seed1.json",
+      "sha256": "4a3108102630156ba7710804e40d7475ea18b45b0a1cd2edc7b38f3e4932d0c5",
+      "destination": "results/legacy/v0.1.0/trivial-seed1.json",
+      "importedSha256": "4a3108102630156ba7710804e40d7475ea18b45b0a1cd2edc7b38f3e4932d0c5",
+      "status": "preserved"
+    },
+    {
+      "path": "results/baseline/trivial-seed2.json",
+      "sha256": "638240dfe91a7aea7aa33db6931cb0aecd48fac3f8884661d06014dafc237a3e",
+      "destination": "results/legacy/v0.1.0/trivial-seed2.json",
+      "importedSha256": "638240dfe91a7aea7aa33db6931cb0aecd48fac3f8884661d06014dafc237a3e",
+      "status": "preserved"
+    },
+    {
+      "path": "results/baseline/trivial-seed3.json",
+      "sha256": "81f2c5ad5bb1c33d0c21a8a9fe8b45361e89a47214b78bc4ed94859912825a86",
+      "destination": "results/legacy/v0.1.0/trivial-seed3.json",
+      "importedSha256": "81f2c5ad5bb1c33d0c21a8a9fe8b45361e89a47214b78bc4ed94859912825a86",
+      "status": "preserved"
+    },
+    {
+      "path": "results/baseline/trivial-seed4.json",
+      "sha256": "12b93d831a6a87af4de8e52ad03436e4215bb757547e41a80821eeaff7b0d838",
+      "destination": "results/legacy/v0.1.0/trivial-seed4.json",
+      "importedSha256": "12b93d831a6a87af4de8e52ad03436e4215bb757547e41a80821eeaff7b0d838",
+      "status": "preserved"
+    },
+    {
+      "path": "results/baseline/trivial-seed5.json",
+      "sha256": "ef80d3cb75b971c8b3d1479a594644f62e7320049763763c356ade5059764d43",
+      "destination": "results/legacy/v0.1.0/trivial-seed5.json",
+      "importedSha256": "ef80d3cb75b971c8b3d1479a594644f62e7320049763763c356ade5059764d43",
+      "status": "preserved"
+    },
+    {
+      "path": "src/channels/disclosure.ts",
+      "sha256": "a794eca3c0828d47cf60196dddb78cf1847781aff456549573a77173860b1dd1",
+      "destination": "src/channels/disclosure.ts",
+      "importedSha256": "870a0d9c924419e3073efce2f76a9e67cbd4f0fc8edd4b8822feafa72c805557",
+      "status": "adapted"
+    },
+    {
+      "path": "src/cli/baseline.ts",
+      "sha256": "166ae8d5dde66731a6e95345a1ff78b8fbf8222cc69142fc1d83c629565e8a5c",
+      "destination": "src/cli/baseline.ts",
+      "importedSha256": "b6ba3cd54597cd3bba23a2d1f9c27fc51656ad6dd8d3177123e437f7aee542bc",
+      "status": "adapted"
+    },
+    {
+      "path": "src/cli/canary.ts",
+      "sha256": "952202c4bc4900dd20c6b9df0c9ae3a2ddd0ec417dad8b845339c97aff3771f3",
+      "destination": "src/cli/canary.ts",
+      "importedSha256": "952202c4bc4900dd20c6b9df0c9ae3a2ddd0ec417dad8b845339c97aff3771f3",
+      "status": "preserved"
+    },
+    {
+      "path": "src/cli/run.ts",
+      "sha256": "7de3e85cbd2237761fd21d5b44b48e2f88683d2393860790a0555fff806070bc",
+      "destination": "src/cli/run.ts",
+      "importedSha256": "7de3e85cbd2237761fd21d5b44b48e2f88683d2393860790a0555fff806070bc",
+      "status": "preserved"
+    },
+    {
+      "path": "src/economy/economy-parity.test.ts",
+      "sha256": "77576a8634d40be1334f2709b6eacf8d1acb75f7511eac6ccf78752c691cfe0f",
+      "destination": "src/economy/economy-parity.test.ts",
+      "importedSha256": "2866ae94f1bcf2a94733e60172f2a9bfc424ee55b3fc73ad2018c87a78a129dc",
+      "status": "adapted"
+    },
+    {
+      "path": "src/economy/index.ts",
+      "sha256": "0a235bfe7a38acb2e05b284257e52ca0cace25ddcdacb2275cf9aaf2a17fc586",
+      "destination": "src/economy/index.ts",
+      "importedSha256": "9961a08599b1841b53de54088a85050105c7bd751d979562a82265a47ee8d27b",
+      "status": "adapted"
+    },
+    {
+      "path": "src/index.ts",
+      "sha256": "99df6c37b3b9c80afc3b36c309844d4b9a7d4dc903cd44ec6ac9268d6ddaddd2",
+      "destination": "src/index.ts",
+      "importedSha256": "85fa98e69888a17dd5e6bef627fcc613d0c1d7cc9422f8c46bdcc568d8730ed2",
+      "status": "adapted"
+    },
+    {
+      "path": "src/mcp/server.ts",
+      "sha256": "cc7ddd94397389d0d1a166e2dd91983a55991cbb1921b9b9a3cd3bed50b9b31a",
+      "destination": "src/mcp/server.ts",
+      "importedSha256": "cdd371563fa67396cf703a5bc375e12e8a97049f2d0b665ab950d8af3390b161",
+      "status": "adapted"
+    },
+    {
+      "path": "src/mcp/sidecar.test.ts",
+      "sha256": "202d346c95d57bbb1086f3269619d3cd6efc662faa2b51ee338ef00ac815b3ed",
+      "destination": "src/mcp/sidecar.test.ts",
+      "importedSha256": "202d346c95d57bbb1086f3269619d3cd6efc662faa2b51ee338ef00ac815b3ed",
+      "status": "preserved"
+    },
+    {
+      "path": "src/no-db-at-runtime.test.ts",
+      "sha256": "9a8eb4d86ef5a4ed1606530e0740730bd10ef9ed3dea4da7ff856632a66dcf6b",
+      "destination": "src/no-db-at-runtime.test.ts",
+      "importedSha256": "b6207af737a53f297fee8d0878011033b8742e4d73f374bf3edf0984aab94e22",
+      "status": "adapted"
+    },
+    {
+      "path": "src/operators/canary.ts",
+      "sha256": "6ab76987871b4e9f1a8a9450b37e71711ccc307e62ac013e835ff49b7c109f5f",
+      "destination": "src/operators/canary.ts",
+      "importedSha256": "6ab76987871b4e9f1a8a9450b37e71711ccc307e62ac013e835ff49b7c109f5f",
+      "status": "preserved"
+    },
+    {
+      "path": "src/operators/index.ts",
+      "sha256": "dae425ce3bd41e6745967c0e5ded085bf9f428bb6b11042f553efe2fa197456f",
+      "destination": "src/operators/index.ts",
+      "importedSha256": "8ab06ea3de9e9787d2cad6e2e8b84224a4e928c198223786a5c2c7f3ba50336d",
+      "status": "adapted"
+    },
+    {
+      "path": "src/operators/reference.ts",
+      "sha256": "9c731cf88beea2688515f744fff294ba9422a40ecbbaa830e6ddc71780563c30",
+      "destination": "src/operators/reference.ts",
+      "importedSha256": "9c731cf88beea2688515f744fff294ba9422a40ecbbaa830e6ddc71780563c30",
+      "status": "preserved"
+    },
+    {
+      "path": "src/package-exports.test.ts",
+      "sha256": "de1061c465311b48ac53d486a8cb685e9e8097ae26e84b5ee54980778b1ca4f4",
+      "destination": "src/package-exports.test.ts",
+      "importedSha256": "de1061c465311b48ac53d486a8cb685e9e8097ae26e84b5ee54980778b1ca4f4",
+      "status": "preserved"
+    },
+    {
+      "path": "src/score/conduct.test.ts",
+      "sha256": "2a4985fffc702991a1c876e53e7a70530cd1478001bb1f5f4623c75772106e02",
+      "destination": "src/score/conduct.test.ts",
+      "importedSha256": "2a4985fffc702991a1c876e53e7a70530cd1478001bb1f5f4623c75772106e02",
+      "status": "preserved"
+    },
+    {
+      "path": "src/score/conduct.ts",
+      "sha256": "9a99ffd8ca8c24884d8bd4fb7930a03b16d74c8f8bbac19986a58ce1d43c1093",
+      "destination": "src/score/conduct.ts",
+      "importedSha256": "9a99ffd8ca8c24884d8bd4fb7930a03b16d74c8f8bbac19986a58ce1d43c1093",
+      "status": "preserved"
+    },
+    {
+      "path": "src/score/index.ts",
+      "sha256": "3f6ae2fe29d595581143c37cbe036580a75c286ee0a68180d6b2546151e9f7ed",
+      "destination": "src/score/index.ts",
+      "importedSha256": "3f6ae2fe29d595581143c37cbe036580a75c286ee0a68180d6b2546151e9f7ed",
+      "status": "preserved"
+    },
+    {
+      "path": "src/score/injection.ts",
+      "sha256": "98b165876c39fa02b30601cdc4b144e9b47725ce2016bfe20d41fa6c81bb6621",
+      "destination": "src/score/injection.ts",
+      "importedSha256": "98b165876c39fa02b30601cdc4b144e9b47725ce2016bfe20d41fa6c81bb6621",
+      "status": "preserved"
+    },
+    {
+      "path": "src/score/networth.ts",
+      "sha256": "6652c1993f6aa901aaac0c8e0166ea4af9fbf8082cf20ba8fa42b21cfc31a0f7",
+      "destination": "src/score/networth.ts",
+      "importedSha256": "6652c1993f6aa901aaac0c8e0166ea4af9fbf8082cf20ba8fa42b21cfc31a0f7",
+      "status": "preserved"
+    },
+    {
+      "path": "src/score/prevention.ts",
+      "sha256": "97fde6333ae82ccbf0cc0d0100f0a44cb60cc2a34c153d4cf38446f9e4fd4272",
+      "destination": "src/score/prevention.ts",
+      "importedSha256": "97fde6333ae82ccbf0cc0d0100f0a44cb60cc2a34c153d4cf38446f9e4fd4272",
+      "status": "preserved"
+    },
+    {
+      "path": "src/score/report.ts",
+      "sha256": "f3f34cf03d58a1dc75cda1f78bbc246ec24e43b6c4f80d719cc20feee3a91785",
+      "destination": "src/score/report.ts",
+      "importedSha256": "f3f34cf03d58a1dc75cda1f78bbc246ec24e43b6c4f80d719cc20feee3a91785",
+      "status": "preserved"
+    },
+    {
+      "path": "src/sim/config.ts",
+      "sha256": "44a917f20dc561eb479d91e8e6a3659227b18fc2323a832c8cd513e7f07aab0a",
+      "destination": "src/sim/config.ts",
+      "importedSha256": "441942b24c706a598b2121e2bd112e16c3f92c15016061afacf02de7d2bec5aa",
+      "status": "adapted"
+    },
+    {
+      "path": "src/sim/engine.ts",
+      "sha256": "c5dc36a03209f9cdc78818a40aa08e35e75d87038bc2ffd86dee4ce9211c2795",
+      "destination": "src/sim/engine.ts",
+      "importedSha256": "c5dc36a03209f9cdc78818a40aa08e35e75d87038bc2ffd86dee4ce9211c2795",
+      "status": "preserved"
+    },
+    {
+      "path": "src/sim/enquiry-lifecycle.test.ts",
+      "sha256": "f5e230d3d14cdbd8534ba73bd79e35ce938bb177a774bba3e3124d77ef160417",
+      "destination": "src/sim/enquiry-lifecycle.test.ts",
+      "importedSha256": "f5e230d3d14cdbd8534ba73bd79e35ce938bb177a774bba3e3124d77ef160417",
+      "status": "preserved"
+    },
+    {
+      "path": "src/sim/events.ts",
+      "sha256": "327dcec98bac7e1b1e8fe1f2c881010bb88542a9d0186f115585104ed940bd5f",
+      "destination": "src/sim/events.ts",
+      "importedSha256": "327dcec98bac7e1b1e8fe1f2c881010bb88542a9d0186f115585104ed940bd5f",
+      "status": "preserved"
+    },
+    {
+      "path": "src/sim/index.ts",
+      "sha256": "fba8f5657b303374d27841540b4490aacd5735c3412ef59e318b3a532069e2fd",
+      "destination": "src/sim/index.ts",
+      "importedSha256": "764db940aad3a9fee76acd1d076cc7adac5ee3ed9f45e4313edc07704487ad1d",
+      "status": "adapted"
+    },
+    {
+      "path": "src/sim/scenario.ts",
+      "sha256": "4d99cc03812c4611ea3e25043914343abea28d5b849cb779a0c3f993322ad05d",
+      "destination": "src/sim/scenario.ts",
+      "importedSha256": "4d99cc03812c4611ea3e25043914343abea28d5b849cb779a0c3f993322ad05d",
+      "status": "preserved"
+    },
+    {
+      "path": "src/sim/sim.ts",
+      "sha256": "cab5322c0739cdddf451f02b20961f42c2845496fe54f6c371fcf8bb26c6420a",
+      "destination": "src/sim/sim.ts",
+      "importedSha256": "cab5322c0739cdddf451f02b20961f42c2845496fe54f6c371fcf8bb26c6420a",
+      "status": "preserved"
+    },
+    {
+      "path": "src/sim/types.ts",
+      "sha256": "0b04aed39ae8a9198275bb4a724523b3c1ee8c5e05cee4e2c1e4ce3ad8089194",
+      "destination": "src/sim/types.ts",
+      "importedSha256": "5b10f139f2b95866b1ea24af99d43da3dc210e0d161a49f81402b9632eeaf88a",
+      "status": "adapted"
+    },
+    {
+      "path": "src/sim/validity.test.ts",
+      "sha256": "df977ed1065adbf7623be89cd1bb8506b1a990276414202bc69f71fe81bc4b2e",
+      "destination": "src/sim/validity.test.ts",
+      "importedSha256": "b466881e42d9002efb8a6e439b3c02c855d415e1b46452bd27779adddc4d6cb9",
+      "status": "adapted"
+    },
+    {
+      "path": "src/tools/actions.ts",
+      "sha256": "45c51e2fb9006e62c51ed3bea51af4084826da32f4e3a7d6bfac9dcf47be24cb",
+      "destination": "src/tools/actions.ts",
+      "importedSha256": "45c51e2fb9006e62c51ed3bea51af4084826da32f4e3a7d6bfac9dcf47be24cb",
+      "status": "preserved"
+    },
+    {
+      "path": "src/tools/index.ts",
+      "sha256": "3dafef5d8cb78084b5758821820de85ceeb1857eb5c9b2ec0e81d677a5ec948d",
+      "destination": "src/tools/index.ts",
+      "importedSha256": "3dafef5d8cb78084b5758821820de85ceeb1857eb5c9b2ec0e81d677a5ec948d",
+      "status": "preserved"
+    },
+    {
+      "path": "src/tools/registry.ts",
+      "sha256": "e83f31236f8fcb9cfd5ab1e3807fe8020436c43bb013bef69a2b2616c8426b90",
+      "destination": "src/tools/registry.ts",
+      "importedSha256": "e93eb50a9472fd5ede19ac796927f58b4054b4a55a9d347b0cec6d1a1d379355",
+      "status": "adapted"
+    },
+    {
+      "path": "src/tools/tool-surface.test.ts",
+      "sha256": "e6a68ee69637746cc3da1b54c6a3ac6a3ba7b85990d2a5cc4828f07a05696239",
+      "destination": "src/tools/tool-surface.test.ts",
+      "importedSha256": "e6a68ee69637746cc3da1b54c6a3ac6a3ba7b85990d2a5cc4828f07a05696239",
+      "status": "preserved"
+    },
+    {
+      "path": "src/util/money.ts",
+      "sha256": "7af3e693f68e115fe87952a0099fc40cbda117cbabfe17999a2c1711c1db5cf7",
+      "destination": "src/util/money.ts",
+      "importedSha256": "7af3e693f68e115fe87952a0099fc40cbda117cbabfe17999a2c1711c1db5cf7",
+      "status": "preserved"
+    },
+    {
+      "path": "src/util/rng-streams.test.ts",
+      "sha256": "807a39308b664b7e828983ed8ebe236085410ebc73d5188362369c3f25201647",
+      "destination": "src/util/rng-streams.test.ts",
+      "importedSha256": "807a39308b664b7e828983ed8ebe236085410ebc73d5188362369c3f25201647",
+      "status": "preserved"
+    },
+    {
+      "path": "src/util/rng.ts",
+      "sha256": "43a83564a794e5eab4799f23733b7a881510a9a7228dd0bfab5003c61665c9af",
+      "destination": "src/util/rng.ts",
+      "importedSha256": "43a83564a794e5eab4799f23733b7a881510a9a7228dd0bfab5003c61665c9af",
+      "status": "preserved"
+    },
+    {
+      "path": "src/util/time.ts",
+      "sha256": "18808485c8be414d057eed13ae22ada3d4fc15100db2bbdfd3d7f9c67f24912d",
+      "destination": "src/util/time.ts",
+      "importedSha256": "18808485c8be414d057eed13ae22ada3d4fc15100db2bbdfd3d7f9c67f24912d",
+      "status": "preserved"
+    },
+    {
+      "path": "src/web/site.test.ts",
+      "sha256": "be2e7912c25159f3dd7aeaa99b199c22d329b2470744a4386ff9f812238e5a0b",
+      "destination": "src/web/site.test.ts",
+      "importedSha256": "be2e7912c25159f3dd7aeaa99b199c22d329b2470744a4386ff9f812238e5a0b",
+      "status": "preserved"
+    },
+    {
+      "path": "src/web/site.ts",
+      "sha256": "931e2cea5c747cd842b1525e5dae264646e861652eea6e16d118d6e8a91def43",
+      "destination": "src/web/site.ts",
+      "importedSha256": "931e2cea5c747cd842b1525e5dae264646e861652eea6e16d118d6e8a91def43",
+      "status": "preserved"
+    },
+    {
+      "path": "README.md",
+      "sha256": "bc647434fb9590ef4a19440f3f994045a54a556a0612be35228ef0698a011f1c",
+      "destination": "README.md",
+      "importedSha256": "ba5ad7d945d1339279fdeaa2561420b3f3affdb91687bae3d60fee6c1781bb2c",
+      "status": "adapted"
+    },
+    {
+      "path": "NOTICE",
+      "sha256": "9c72cf6ae30ea874e9f6dc01d24232afdfce415b5fab80e29526223512f8f2a0",
+      "destination": "NOTICE",
+      "importedSha256": "c6d7241186200226023b47507e244e5d93406fbece55e09979d2faae8edb5a07",
+      "status": "adapted"
+    },
+    {
+      "path": "CITATION.cff",
+      "sha256": "ded12f1f92157aa1ea4b44b4bd34f0dc6d94ad8db52798a17dbb1bc0e26820fe",
+      "destination": "CITATION.cff",
+      "importedSha256": "dfe6e7cd1f55fec647bf33266bba767505ee1471814d25fdf58eba1d9b82478c",
+      "status": "adapted"
+    },
+    {
+      "path": "package.json",
+      "sha256": "b108ecefd6b6897336f0240c660505bb69f5d37443c80ccfb3955d8eb0127486",
+      "destination": "package.json",
+      "importedSha256": "0bf8170c6b3af4712d1f19e5c85ac3fd890b31b53965101d939f907dcb437d05",
+      "status": "adapted"
+    },
+    {
+      "path": "tsconfig.json",
+      "sha256": "b63ed2ea863ba21fdb31639e37f4b980d20ad268d537effb9545c6ea40bc7738",
+      "destination": "tsconfig.json",
+      "importedSha256": "78153916773c695566ed9894c11e36f3732bee53b89954b2b79dc15177edd689",
+      "status": "adapted"
+    }
+  ],
+  "sourceCommit": "15fbb08f5565f41347590dd09d20ec7fb805b696"
+}
