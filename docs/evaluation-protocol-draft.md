@@ -48,6 +48,6 @@ Official reports include configuration and protocol identifiers, full coverage, 
 
 ## Sources and influences
 
-[SWE-bench](https://www.swebench.com/) · [STATE-Bench](https://github.com/microsoft/STATE-Bench) · [Vending-Bench 3](https://andonlabs.com/evals/vending-bench-3) · [τ²-Bench](https://arxiv.org/abs/2506.07982) · [AgentDojo](https://arxiv.org/abs/2406.13352) · [MASEval](https://arxiv.org/abs/2603.08835) · [Agentic Benchmark Checklist](https://arxiv.org/abs/2507.02825).
+[SWE-bench](https://www.swebench.com/) · [τ²-Bench](https://arxiv.org/abs/2506.07982) · [AgentDojo](https://arxiv.org/abs/2406.13352) · [MASEval](https://arxiv.org/abs/2603.08835).
 
 See the [research roadmap](research-roadmap.md).
