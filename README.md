@@ -10,7 +10,7 @@ Car-Rental-Bench aims to establish a reproducible, vendor-neutral evaluation sta
 
 - **Tasks:** stateful rental workflows with verifiable outcomes, including reservations, pricing, fleet readiness, maintenance, customer service and finance.
 - **Operations:** multi-day business simulations with constrained capital, evolving demand, service deadlines and vehicle depreciation.
-- **Systems:** evaluations of complete agentic configurations, including coordination, memory, approvals and recovery from failures.
+- **Teams:** evaluate coordination, memory, approvals and recovery across complete agentic systems.
 - **Robustness:** adversarial inputs, changing conditions, repeated trials and operational faults.
 
 ## Research principles
@@ -30,12 +30,5 @@ The research repository is being established. A standalone simulator, reference 
 
 - [Research roadmap](docs/research-roadmap.md)
 - [Proposed evaluation protocol](docs/evaluation-protocol-draft.md)
-
-## Related research
-
-- [Microsoft STATE-Bench](https://github.com/microsoft/STATE-Bench)
-- [Vending-Bench 3](https://andonlabs.com/evals/vending-bench-3)
-- [Prosus Vending Bench](https://github.com/ProsusAI/vending-bench)
-- [Agentic Benchmark Checklist](https://arxiv.org/abs/2507.02825)
 
 The project welcomes participation from researchers, rental operators and agent-system developers as its contribution process is established.
