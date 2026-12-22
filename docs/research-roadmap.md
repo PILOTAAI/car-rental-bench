@@ -27,4 +27,4 @@ The public development environment and verification methodology will be open. Pr
 - [SWE-bench](https://www.swebench.com/) — verifiable real-world tasks and versioned benchmark variants.
 - [StoreBench](https://arxiv.org/abs/2610.10942) — operational shocks, reference strategies, human comparisons and reward integrity.
 
-See the [proposed evaluation protocol](evaluation-protocol-draft.md) for planned measurement rules. Milestones are release goals. Official scores are pending validation.
+The [proposed evaluation protocol](evaluation-protocol-draft.md), [metrics and qualification specification](metrics-specification.md) and [implementation specification](implementation-specification.md) define the measurement rules, business capability requirements and release gates. All required metrics need authoritative evidence and complete opportunity coverage. Milestones are release goals. Official scores are pending validation.
