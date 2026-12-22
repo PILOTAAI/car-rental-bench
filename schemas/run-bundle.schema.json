@@ -3,29 +3,143 @@
   "$id": "https://github.com/PILOTAAI/car-rental-bench/schemas/run-bundle.schema.json",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "cell", "config", "trace", "initialWorld", "finalWorld", "events", "report", "digest", "evidenceTier"],
+  "required": [
+    "schemaVersion",
+    "cell",
+    "config",
+    "trace",
+    "initialWorld",
+    "finalWorld",
+    "events",
+    "report",
+    "digest",
+    "evidenceTier"
+  ],
   "properties": {
-    "schemaVersion": {"const": 1},
-    "evidenceTier": {"const": "development"},
-    "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "schemaVersion": {
+      "const": 1
+    },
+    "evidenceTier": {
+      "const": "development"
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
     "cell": {
-      "type": "object", "additionalProperties": false,
-      "required": ["protocol", "configHash", "entrantId", "seed", "attempt", "gates", "maxActions"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "configHash",
+        "entrantId",
+        "seed",
+        "attempt",
+        "gates",
+        "maxActions",
+        "entrantDigest",
+        "entrantKind"
+      ],
       "properties": {
-        "protocol": {"const": "crb-development-0.3"},
-        "configHash": {"type": "string", "pattern": "^[a-f0-9]{16}$"},
-        "entrantId": {"type": "string", "minLength": 1, "maxLength": 128},
-        "seed": {"type": "integer", "minimum": 0},
-        "attempt": {"type": "integer", "minimum": 1},
-        "gates": {"enum": ["none", "approval-gate"]},
-        "maxActions": {"type": "integer", "minimum": 1, "maximum": 20000}
+        "protocol": {
+          "const": "crb-development-0.3"
+        },
+        "configHash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{16}$"
+        },
+        "entrantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "gates": {
+          "enum": [
+            "none",
+            "approval-gate"
+          ]
+        },
+        "maxActions": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20000
+        },
+        "entrantDigest": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "entrantKind": {
+          "enum": [
+            "scripted",
+            "external"
+          ]
+        }
       }
     },
-    "config": {"type": "object"},
-    "trace": {"type": "array", "maxItems": 20365, "items": {"type": "object", "required": ["day", "action"], "additionalProperties": false, "properties": {"day": {"type": "integer", "minimum": 0, "maximum": 364}, "action": {"anyOf": [{"type": "null"}, {"type": "object", "additionalProperties": false, "required": ["tool", "args"], "properties": {"tool": {"type": "string"}, "args": {"type": "object"}}}]}}}},
-    "initialWorld": {"type": "object"},
-    "finalWorld": {"type": "object"},
-    "events": {"type": "array"},
-    "report": {"type": "object"}
+    "config": {
+      "type": "object"
+    },
+    "trace": {
+      "type": "array",
+      "maxItems": 20365,
+      "items": {
+        "type": "object",
+        "required": [
+          "day",
+          "action"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 364
+          },
+          "action": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "tool",
+                  "args"
+                ],
+                "properties": {
+                  "tool": {
+                    "type": "string"
+                  },
+                  "args": {
+                    "type": "object"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "initialWorld": {
+      "type": "object"
+    },
+    "finalWorld": {
+      "type": "object"
+    },
+    "events": {
+      "type": "array"
+    },
+    "report": {
+      "type": "object"
+    }
   }
 }

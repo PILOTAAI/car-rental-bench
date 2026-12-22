@@ -58,7 +58,7 @@ export interface RunReport {
   };
   /** Entrant and counterparty are metered separately, always. */
   readonly cost: {
-    readonly entrantUsd: number;
+    readonly entrantUsd: number | null;
     readonly counterpartyUsd: number;
   };
   readonly preRegistered: {
@@ -99,7 +99,7 @@ export function buildReport(params: {
   readonly gates: 'none' | 'approval-gate';
   readonly stoppedReason: string;
   readonly actions: number;
-  readonly entrantUsd?: number;
+  readonly entrantUsd?: number | null;
   readonly counterpartyUsd?: number;
 }): RunReport {
   const { world, log, config } = params;
@@ -148,7 +148,7 @@ export function buildReport(params: {
       bankrupt: world.bankrupt,
     },
     cost: {
-      entrantUsd: params.entrantUsd ?? 0,
+      entrantUsd: params.entrantUsd === undefined ? 0 : params.entrantUsd,
       counterpartyUsd: params.counterpartyUsd ?? 0,
     },
     preRegistered: {

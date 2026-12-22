@@ -48,6 +48,16 @@ The 40 development task variants cover ten deterministic scenario families. The 
 
 The bundle is evaluator-owned evidence. Replay validates the complete state, report and action history. It does not constitute an independently hosted official result.
 
+### Connect your agent
+
+For local development, provide a JSON manifest with the agent's command and model revision. Run an adapter you control with:
+
+```sh
+pnpm crb run --entrant-manifest entrant.json --seed 1 --days 30 --output trial.json
+```
+
+The manifest follows [the process entrant schema](schemas/entrant-process.schema.json). The adapter receives newline-delimited JSON on standard input: an `initialize` message with the objective and available tools, followed by `turn` messages containing the current operator view and previous tool result. For each turn it emits one JSON tool call (`{"tool":"…","args":{…}}`) or `null` to end the day. Keep diagnostics on standard error. Responses are bounded by the manifest's timeout. Model and token spending are unmeasured for external development entrants. Official qualification requires evaluator-hosted execution and verified usage.
+
 ## Research documents
 
 - [Research roadmap](docs/research-roadmap.md)

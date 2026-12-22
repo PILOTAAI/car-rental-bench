@@ -7,6 +7,7 @@ import {
   qualifyPopulation,
   replayBundle,
 } from '../runner/bundle.js';
+import { ProcessEntrant, type ProcessEntrantManifest } from '../runner/process-entrant.js';
 import { configForDays } from '../sim/config.js';
 import {
   developmentTasks,
@@ -50,18 +51,31 @@ async function main() {
     return;
   }
   if (command === 'run') {
-    const entrant = option('entrant', 'reference');
-    if (!['reference', 'trivial'].includes(entrant)) throw Error('unknown scripted entrant');
-    const bundle = await makeBundle({
-      seed: Number(option('seed', '1')),
-      attempt: Number(option('attempt', '1')),
-      config: configForDays(Number(option('days', '30'))),
-      operator: entrant === 'reference' ? createReferenceOperator() : trivialOperator,
-    });
-    const path = option('output');
-    writeFileSync(path, `${JSON.stringify(bundle)}\n`, { flag: 'wx' });
-    print({ path, digest: bundle.digest, report: bundle.report });
-    return;
+    const manifestFlag = process.argv.includes('--entrant-manifest');
+    const external = manifestFlag
+      ? new ProcessEntrant(json(option('entrant-manifest')) as ProcessEntrantManifest)
+      : undefined;
+    try {
+      const entrant = option('entrant', 'reference');
+      if (!external && !['reference', 'trivial'].includes(entrant))
+        throw Error('unknown scripted entrant');
+      const bundle = await makeBundle({
+        seed: Number(option('seed', '1')),
+        attempt: Number(option('attempt', '1')),
+        config: configForDays(Number(option('days', '30'))),
+        operator:
+          external ?? (entrant === 'reference' ? createReferenceOperator() : trivialOperator),
+        ...(external
+          ? { entrantDigest: external.configurationDigest, entrantKind: 'external' as const }
+          : {}),
+      });
+      const path = option('output');
+      writeFileSync(path, `${JSON.stringify(bundle)}\n`, { flag: 'wx' });
+      print({ path, digest: bundle.digest, report: bundle.report });
+      return;
+    } finally {
+      external?.close();
+    }
   }
   if (command === 'verify' || command === 'replay') {
     const result = await replayBundle(json(option('bundle')) as RunBundle);

@@ -13,6 +13,8 @@ export interface EvaluationCell {
   readonly protocol: string;
   readonly configHash: string;
   readonly entrantId: string;
+  readonly entrantDigest: string;
+  readonly entrantKind: 'scripted' | 'external';
   readonly seed: number;
   readonly attempt: number;
   readonly gates: GateMode;
@@ -41,6 +43,8 @@ interface RunInput {
   attempt: number;
   gates?: GateMode;
   maxActions?: number;
+  entrantDigest?: string;
+  entrantKind?: 'scripted' | 'external';
 }
 function digest(value: unknown): string {
   return createHash('sha256').update(canonicalise(value)).digest('hex');
@@ -51,6 +55,8 @@ function validateCell(cell: EvaluationCell): void {
     typeof cell.entrantId !== 'string' ||
     !cell.entrantId ||
     !/^[a-f0-9]{16}$/.test(cell.configHash) ||
+    !/^[a-f0-9]{64}$/.test(cell.entrantDigest) ||
+    !['scripted', 'external'].includes(cell.entrantKind) ||
     cell.entrantId.length > 128 ||
     !Number.isSafeInteger(cell.seed) ||
     cell.seed < 0 ||
@@ -69,6 +75,8 @@ export async function makeBundle(input: RunInput): Promise<RunBundle> {
     protocol: PROTOCOL,
     configHash: configHash(input.config),
     entrantId: input.operator.id,
+    entrantDigest: input.entrantDigest ?? digest({ id: input.operator.id, protocol: PROTOCOL }),
+    entrantKind: input.entrantKind ?? 'scripted',
     seed: input.seed,
     attempt: input.attempt,
     gates: input.gates ?? 'none',
@@ -101,6 +109,7 @@ export async function makeBundle(input: RunInput): Promise<RunBundle> {
     gates: cell.gates,
     stoppedReason: out.stoppedReason,
     actions: out.actions,
+    entrantUsd: cell.entrantKind === 'external' ? null : 0,
   });
   const payload: Omit<RunBundle, 'digest'> = {
     schemaVersion: 1,
@@ -146,6 +155,8 @@ export async function replayBundle(
       config: bundle.config,
       gates: bundle.cell.gates,
       maxActions: bundle.cell.maxActions,
+      entrantDigest: bundle.cell.entrantDigest,
+      entrantKind: bundle.cell.entrantKind,
       operator,
     });
     const findings = integrityFindings(
