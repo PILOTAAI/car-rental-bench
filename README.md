@@ -26,6 +26,11 @@ Car-Rental-Bench aims to establish a reproducible, vendor-neutral evaluation sta
 
 The research repository is being established. A standalone simulator, reference operators, evaluation protocol and validation suite are planned for the initial release. Official AI-agent performance results will be published when the evaluation protocol and environment have been validated.
 
+## Research documents
+
+- [Research roadmap](docs/research-roadmap.md)
+- [Proposed evaluation protocol](docs/evaluation-protocol-draft.md)
+
 ## Related research
 
 - [Microsoft STATE-Bench](https://github.com/microsoft/STATE-Bench)
