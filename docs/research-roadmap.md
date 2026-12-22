@@ -25,10 +25,6 @@ The public development environment and verification methodology will be open. Pr
 ## Related research
 
 - [SWE-bench](https://www.swebench.com/) — verifiable real-world tasks and versioned benchmark variants.
-- [Microsoft STATE-Bench](https://github.com/microsoft/STATE-Bench) — stateful enterprise workflows, simulated users and repeatability.
-- [Vending-Bench 3](https://andonlabs.com/evals/vending-bench-3) — long-horizon business operation and agent collaboration.
-- [Prosus Vending Bench](https://github.com/ProsusAI/vending-bench) — open simulation, MCP and Harbor packaging.
 - [StoreBench](https://arxiv.org/abs/2610.10942) — operational shocks, reference strategies, human comparisons and reward integrity.
-- [Agentic Benchmark Checklist](https://arxiv.org/abs/2507.02825) — evaluation validity and rigor.
 
 See the [proposed evaluation protocol](evaluation-protocol-draft.md) for planned measurement rules. Milestones are release goals. Official scores are pending validation.
