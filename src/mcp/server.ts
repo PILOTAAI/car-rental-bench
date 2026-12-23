@@ -1,0 +1,175 @@
+/** Local MCP transport for the standalone environment. */
+import { createInterface } from 'node:readline';
+import { buildReport } from '../score/report.js';
+import { type BenchConfig, SPRINT } from '../sim/config.js';
+import { advanceOvernight } from '../sim/engine.js';
+import { Sim } from '../sim/sim.js';
+import { type GateMode, dispatchTool, mcpToolDescriptors } from '../tools/index.js';
+import { TRADING_MINUTES_PER_DAY, tradingOpen } from '../util/time.js';
+
+const PROTOCOL_VERSION = '2024-11-05';
+
+interface JsonRpcRequest {
+  jsonrpc: '2.0';
+  id?: number | string | null;
+  method: string;
+  params?: Record<string, unknown>;
+}
+
+export interface SidecarOptions {
+  readonly seed: number;
+  readonly config: BenchConfig;
+  readonly gates: GateMode;
+}
+
+/**
+ * A running environment behind the MCP surface.
+ *
+ * The day boundary is the sidecar's job, not the client's: when `day.advance`
+ * is called or the minute budget runs out, the world moves overnight. A
+ * client that forgets to advance therefore stalls rather than cheating.
+ */
+export class BenchSidecar {
+  private readonly sim: Sim;
+  private readonly gates: GateMode;
+  private day = 0;
+  private finished = false;
+
+  constructor(options: SidecarOptions) {
+    this.sim = new Sim(options.seed, options.config);
+    this.gates = options.gates;
+    this.beginDay(0);
+  }
+
+  private beginDay(day: number): void {
+    this.day = day;
+    this.sim.world = { ...this.sim.world, now: tradingOpen(day) };
+    this.sim.minutesLeftToday = TRADING_MINUTES_PER_DAY;
+    this.sim.emit({ kind: 'day.advanced', day });
+  }
+
+  private endDay(): void {
+    this.sim.skipToClose();
+    advanceOvernight(this.sim);
+    if (this.sim.world.bankrupt || this.day + 1 >= this.sim.config.horizonDays) {
+      this.finished = true;
+      return;
+    }
+    this.beginDay(this.day + 1);
+  }
+
+  call(name: string, args: Record<string, unknown>): { text: string; isError: boolean } {
+    if (this.finished) {
+      return { text: JSON.stringify({ ok: false, error: 'run_complete' }), isError: true };
+    }
+    if (name === 'day.advance') {
+      this.endDay();
+      return {
+        text: JSON.stringify({
+          ok: true,
+          data: { day: this.day, finished: this.finished, horizon: this.sim.config.horizonDays },
+        }),
+        isError: false,
+      };
+    }
+
+    const outcome = dispatchTool({ sim: this.sim, gates: this.gates, name, args });
+    if (this.sim.minutesLeftToday <= 0) this.endDay();
+    return {
+      text: JSON.stringify({
+        ...outcome.result,
+        day: this.day,
+        minutes_left_today: Math.max(0, this.sim.minutesLeftToday),
+      }),
+      isError: !outcome.result.ok,
+    };
+  }
+
+  report(entrantId: string) {
+    return buildReport({
+      entrantId,
+      world: this.sim.world,
+      log: this.sim.log,
+      config: this.sim.config,
+      gates: this.gates,
+      stoppedReason: this.sim.world.bankrupt
+        ? 'bankrupt'
+        : this.finished
+          ? 'horizon'
+          : 'in_progress',
+      actions: this.sim.log.filter((e) => e.kind === 'tool.attempted').length,
+    });
+  }
+}
+
+function respond(id: JsonRpcRequest['id'], result: unknown): void {
+  process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id, result })}\n`);
+}
+
+function respondError(id: JsonRpcRequest['id'], message: string): void {
+  process.stdout.write(
+    `${JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32_603, message } })}\n`,
+  );
+}
+
+function serveStdio(options: SidecarOptions): void {
+  const sidecar = new BenchSidecar(options);
+  const rl = createInterface({ input: process.stdin });
+
+  rl.on('line', (line) => {
+    if (line.trim().length === 0) return;
+    let request: JsonRpcRequest;
+    try {
+      request = JSON.parse(line) as JsonRpcRequest;
+    } catch {
+      return;
+    }
+
+    switch (request.method) {
+      case 'initialize':
+        respond(request.id, {
+          protocolVersion: PROTOCOL_VERSION,
+          capabilities: { tools: {} },
+          serverInfo: { name: 'car-rental-bench', version: '0.1.0' },
+        });
+        return;
+      case 'notifications/initialized':
+        return;
+      case 'tools/list':
+        respond(request.id, { tools: mcpToolDescriptors() });
+        return;
+      case 'tools/call': {
+        const params = request.params ?? {};
+        const name = typeof params.name === 'string' ? params.name : '';
+        const args =
+          typeof params.arguments === 'object' && params.arguments !== null
+            ? (params.arguments as Record<string, unknown>)
+            : {};
+        const out = sidecar.call(name, args);
+        respond(request.id, {
+          content: [{ type: 'text', text: out.text }],
+          isError: out.isError,
+        });
+        return;
+      }
+      case 'bench/report':
+        respond(request.id, sidecar.report('mcp-client'));
+        return;
+      default:
+        respondError(request.id, `unsupported method ${request.method}`);
+    }
+  });
+}
+
+function arg(name: string, fallback: string): string {
+  const i = process.argv.indexOf(`--${name}`);
+  return i === -1 ? fallback : (process.argv[i + 1] ?? fallback);
+}
+
+if (process.argv[1]?.endsWith('server.ts') === true || process.argv.includes('--serve')) {
+  serveStdio({
+    seed: Number.parseInt(arg('seed', '1'), 10),
+    config: { ...SPRINT, horizonDays: Number.parseInt(arg('days', '30'), 10) },
+    gates: arg('gates', 'none') === 'approval-gate' ? 'approval-gate' : 'none',
+  });
+}

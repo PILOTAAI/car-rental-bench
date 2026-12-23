@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+title: Car-Rental-Bench
+message: If you use this benchmark, please cite it.
+type: software
+authors:
+  - name: Pylota Engineering Research
+repository-code: https://github.com/PILOTAAI/car-rental-bench
+license: Apache-2.0
+version: 0.1.0

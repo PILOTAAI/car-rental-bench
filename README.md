@@ -24,7 +24,18 @@ Car-Rental-Bench aims to establish a reproducible, vendor-neutral evaluation sta
 
 ## Status
 
-The research repository is being established. A standalone simulator, reference operators, evaluation protocol and validation suite are planned for the initial release. Official AI-agent performance results will be published when the evaluation protocol and environment have been validated.
+The standalone simulator and reference operators are available for development. Archived reference reports are unqualified historical diagnostics. Official results require the integrity and evaluation gates in the implementation specification.
+
+## Quick start
+
+```sh
+pnpm install --frozen-lockfile
+pnpm test
+pnpm bench:ref
+pnpm bench:trivial
+```
+
+The deterministic development environment runs without database or model credentials.
 
 ## Research documents
 

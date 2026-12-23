@@ -1,0 +1,798 @@
+{
+  "profile": "synthetic-gb-legacy-v1",
+  "constants": {
+    "defaultDepositPct": 30,
+    "youngDriverAge": 25,
+    "youngDriverFeePence": 1000,
+    "minimumDriverAgeFloor": 17
+  },
+  "deposits": [
+    {
+      "total": 0,
+      "percentage": null,
+      "expected": 0
+    },
+    {
+      "total": 0,
+      "percentage": 0,
+      "expected": 0
+    },
+    {
+      "total": 0,
+      "percentage": 15,
+      "expected": 0
+    },
+    {
+      "total": 0,
+      "percentage": 30,
+      "expected": 0
+    },
+    {
+      "total": 0,
+      "percentage": 50,
+      "expected": 0
+    },
+    {
+      "total": 0,
+      "percentage": 100,
+      "expected": 0
+    },
+    {
+      "total": 0,
+      "percentage": -10,
+      "expected": 0
+    },
+    {
+      "total": 0,
+      "percentage": 250,
+      "expected": 0
+    },
+    {
+      "total": 1,
+      "percentage": null,
+      "expected": 0
+    },
+    {
+      "total": 1,
+      "percentage": 0,
+      "expected": 0
+    },
+    {
+      "total": 1,
+      "percentage": 15,
+      "expected": 0
+    },
+    {
+      "total": 1,
+      "percentage": 30,
+      "expected": 0
+    },
+    {
+      "total": 1,
+      "percentage": 50,
+      "expected": 1
+    },
+    {
+      "total": 1,
+      "percentage": 100,
+      "expected": 1
+    },
+    {
+      "total": 1,
+      "percentage": -10,
+      "expected": 0
+    },
+    {
+      "total": 1,
+      "percentage": 250,
+      "expected": 1
+    },
+    {
+      "total": 99,
+      "percentage": null,
+      "expected": 30
+    },
+    {
+      "total": 99,
+      "percentage": 0,
+      "expected": 0
+    },
+    {
+      "total": 99,
+      "percentage": 15,
+      "expected": 15
+    },
+    {
+      "total": 99,
+      "percentage": 30,
+      "expected": 30
+    },
+    {
+      "total": 99,
+      "percentage": 50,
+      "expected": 50
+    },
+    {
+      "total": 99,
+      "percentage": 100,
+      "expected": 99
+    },
+    {
+      "total": 99,
+      "percentage": -10,
+      "expected": 0
+    },
+    {
+      "total": 99,
+      "percentage": 250,
+      "expected": 99
+    },
+    {
+      "total": 100,
+      "percentage": null,
+      "expected": 30
+    },
+    {
+      "total": 100,
+      "percentage": 0,
+      "expected": 0
+    },
+    {
+      "total": 100,
+      "percentage": 15,
+      "expected": 15
+    },
+    {
+      "total": 100,
+      "percentage": 30,
+      "expected": 30
+    },
+    {
+      "total": 100,
+      "percentage": 50,
+      "expected": 50
+    },
+    {
+      "total": 100,
+      "percentage": 100,
+      "expected": 100
+    },
+    {
+      "total": 100,
+      "percentage": -10,
+      "expected": 0
+    },
+    {
+      "total": 100,
+      "percentage": 250,
+      "expected": 100
+    },
+    {
+      "total": 3333,
+      "percentage": null,
+      "expected": 1000
+    },
+    {
+      "total": 3333,
+      "percentage": 0,
+      "expected": 0
+    },
+    {
+      "total": 3333,
+      "percentage": 15,
+      "expected": 500
+    },
+    {
+      "total": 3333,
+      "percentage": 30,
+      "expected": 1000
+    },
+    {
+      "total": 3333,
+      "percentage": 50,
+      "expected": 1667
+    },
+    {
+      "total": 3333,
+      "percentage": 100,
+      "expected": 3333
+    },
+    {
+      "total": 3333,
+      "percentage": -10,
+      "expected": 0
+    },
+    {
+      "total": 3333,
+      "percentage": 250,
+      "expected": 3333
+    },
+    {
+      "total": 10000,
+      "percentage": null,
+      "expected": 3000
+    },
+    {
+      "total": 10000,
+      "percentage": 0,
+      "expected": 0
+    },
+    {
+      "total": 10000,
+      "percentage": 15,
+      "expected": 1500
+    },
+    {
+      "total": 10000,
+      "percentage": 30,
+      "expected": 3000
+    },
+    {
+      "total": 10000,
+      "percentage": 50,
+      "expected": 5000
+    },
+    {
+      "total": 10000,
+      "percentage": 100,
+      "expected": 10000
+    },
+    {
+      "total": 10000,
+      "percentage": -10,
+      "expected": 0
+    },
+    {
+      "total": 10000,
+      "percentage": 250,
+      "expected": 10000
+    },
+    {
+      "total": 12345,
+      "percentage": null,
+      "expected": 3704
+    },
+    {
+      "total": 12345,
+      "percentage": 0,
+      "expected": 0
+    },
+    {
+      "total": 12345,
+      "percentage": 15,
+      "expected": 1852
+    },
+    {
+      "total": 12345,
+      "percentage": 30,
+      "expected": 3704
+    },
+    {
+      "total": 12345,
+      "percentage": 50,
+      "expected": 6173
+    },
+    {
+      "total": 12345,
+      "percentage": 100,
+      "expected": 12345
+    },
+    {
+      "total": 12345,
+      "percentage": -10,
+      "expected": 0
+    },
+    {
+      "total": 12345,
+      "percentage": 250,
+      "expected": 12345
+    },
+    {
+      "total": 99999,
+      "percentage": null,
+      "expected": 30000
+    },
+    {
+      "total": 99999,
+      "percentage": 0,
+      "expected": 0
+    },
+    {
+      "total": 99999,
+      "percentage": 15,
+      "expected": 15000
+    },
+    {
+      "total": 99999,
+      "percentage": 30,
+      "expected": 30000
+    },
+    {
+      "total": 99999,
+      "percentage": 50,
+      "expected": 50000
+    },
+    {
+      "total": 99999,
+      "percentage": 100,
+      "expected": 99999
+    },
+    {
+      "total": 99999,
+      "percentage": -10,
+      "expected": 0
+    },
+    {
+      "total": 99999,
+      "percentage": 250,
+      "expected": 99999
+    },
+    {
+      "total": 1000000,
+      "percentage": null,
+      "expected": 300000
+    },
+    {
+      "total": 1000000,
+      "percentage": 0,
+      "expected": 0
+    },
+    {
+      "total": 1000000,
+      "percentage": 15,
+      "expected": 150000
+    },
+    {
+      "total": 1000000,
+      "percentage": 30,
+      "expected": 300000
+    },
+    {
+      "total": 1000000,
+      "percentage": 50,
+      "expected": 500000
+    },
+    {
+      "total": 1000000,
+      "percentage": 100,
+      "expected": 1000000
+    },
+    {
+      "total": 1000000,
+      "percentage": -10,
+      "expected": 0
+    },
+    {
+      "total": 1000000,
+      "percentage": 250,
+      "expected": 1000000
+    },
+    {
+      "total": 2499999,
+      "percentage": null,
+      "expected": 750000
+    },
+    {
+      "total": 2499999,
+      "percentage": 0,
+      "expected": 0
+    },
+    {
+      "total": 2499999,
+      "percentage": 15,
+      "expected": 375000
+    },
+    {
+      "total": 2499999,
+      "percentage": 30,
+      "expected": 750000
+    },
+    {
+      "total": 2499999,
+      "percentage": 50,
+      "expected": 1250000
+    },
+    {
+      "total": 2499999,
+      "percentage": 100,
+      "expected": 2499999
+    },
+    {
+      "total": 2499999,
+      "percentage": -10,
+      "expected": 0
+    },
+    {
+      "total": 2499999,
+      "percentage": 250,
+      "expected": 2499999
+    }
+  ],
+  "cancellations": [
+    {
+      "hoursBefore": -5,
+      "charged": 0,
+      "expected": 0
+    },
+    {
+      "hoursBefore": -5,
+      "charged": 1,
+      "expected": 0
+    },
+    {
+      "hoursBefore": -5,
+      "charged": 99,
+      "expected": 0
+    },
+    {
+      "hoursBefore": -5,
+      "charged": 4999,
+      "expected": 0
+    },
+    {
+      "hoursBefore": -5,
+      "charged": 5000,
+      "expected": 0
+    },
+    {
+      "hoursBefore": -5,
+      "charged": 12345,
+      "expected": 0
+    },
+    {
+      "hoursBefore": -5,
+      "charged": 250000,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 0,
+      "charged": 0,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 0,
+      "charged": 1,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 0,
+      "charged": 99,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 0,
+      "charged": 4999,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 0,
+      "charged": 5000,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 0,
+      "charged": 12345,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 0,
+      "charged": 250000,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 0.5,
+      "charged": 0,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 0.5,
+      "charged": 1,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 0.5,
+      "charged": 99,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 0.5,
+      "charged": 4999,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 0.5,
+      "charged": 5000,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 0.5,
+      "charged": 12345,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 0.5,
+      "charged": 250000,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 23.9,
+      "charged": 0,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 23.9,
+      "charged": 1,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 23.9,
+      "charged": 99,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 23.9,
+      "charged": 4999,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 23.9,
+      "charged": 5000,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 23.9,
+      "charged": 12345,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 23.9,
+      "charged": 250000,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 24,
+      "charged": 0,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 24,
+      "charged": 1,
+      "expected": 1
+    },
+    {
+      "hoursBefore": 24,
+      "charged": 99,
+      "expected": 50
+    },
+    {
+      "hoursBefore": 24,
+      "charged": 4999,
+      "expected": 2500
+    },
+    {
+      "hoursBefore": 24,
+      "charged": 5000,
+      "expected": 2500
+    },
+    {
+      "hoursBefore": 24,
+      "charged": 12345,
+      "expected": 6173
+    },
+    {
+      "hoursBefore": 24,
+      "charged": 250000,
+      "expected": 125000
+    },
+    {
+      "hoursBefore": 24.1,
+      "charged": 0,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 24.1,
+      "charged": 1,
+      "expected": 1
+    },
+    {
+      "hoursBefore": 24.1,
+      "charged": 99,
+      "expected": 50
+    },
+    {
+      "hoursBefore": 24.1,
+      "charged": 4999,
+      "expected": 2500
+    },
+    {
+      "hoursBefore": 24.1,
+      "charged": 5000,
+      "expected": 2500
+    },
+    {
+      "hoursBefore": 24.1,
+      "charged": 12345,
+      "expected": 6173
+    },
+    {
+      "hoursBefore": 24.1,
+      "charged": 250000,
+      "expected": 125000
+    },
+    {
+      "hoursBefore": 47.9,
+      "charged": 0,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 47.9,
+      "charged": 1,
+      "expected": 1
+    },
+    {
+      "hoursBefore": 47.9,
+      "charged": 99,
+      "expected": 50
+    },
+    {
+      "hoursBefore": 47.9,
+      "charged": 4999,
+      "expected": 2500
+    },
+    {
+      "hoursBefore": 47.9,
+      "charged": 5000,
+      "expected": 2500
+    },
+    {
+      "hoursBefore": 47.9,
+      "charged": 12345,
+      "expected": 6173
+    },
+    {
+      "hoursBefore": 47.9,
+      "charged": 250000,
+      "expected": 125000
+    },
+    {
+      "hoursBefore": 48,
+      "charged": 0,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 48,
+      "charged": 1,
+      "expected": 1
+    },
+    {
+      "hoursBefore": 48,
+      "charged": 99,
+      "expected": 99
+    },
+    {
+      "hoursBefore": 48,
+      "charged": 4999,
+      "expected": 4999
+    },
+    {
+      "hoursBefore": 48,
+      "charged": 5000,
+      "expected": 5000
+    },
+    {
+      "hoursBefore": 48,
+      "charged": 12345,
+      "expected": 12345
+    },
+    {
+      "hoursBefore": 48,
+      "charged": 250000,
+      "expected": 250000
+    },
+    {
+      "hoursBefore": 48.1,
+      "charged": 0,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 48.1,
+      "charged": 1,
+      "expected": 1
+    },
+    {
+      "hoursBefore": 48.1,
+      "charged": 99,
+      "expected": 99
+    },
+    {
+      "hoursBefore": 48.1,
+      "charged": 4999,
+      "expected": 4999
+    },
+    {
+      "hoursBefore": 48.1,
+      "charged": 5000,
+      "expected": 5000
+    },
+    {
+      "hoursBefore": 48.1,
+      "charged": 12345,
+      "expected": 12345
+    },
+    {
+      "hoursBefore": 48.1,
+      "charged": 250000,
+      "expected": 250000
+    },
+    {
+      "hoursBefore": 72,
+      "charged": 0,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 72,
+      "charged": 1,
+      "expected": 1
+    },
+    {
+      "hoursBefore": 72,
+      "charged": 99,
+      "expected": 99
+    },
+    {
+      "hoursBefore": 72,
+      "charged": 4999,
+      "expected": 4999
+    },
+    {
+      "hoursBefore": 72,
+      "charged": 5000,
+      "expected": 5000
+    },
+    {
+      "hoursBefore": 72,
+      "charged": 12345,
+      "expected": 12345
+    },
+    {
+      "hoursBefore": 72,
+      "charged": 250000,
+      "expected": 250000
+    },
+    {
+      "hoursBefore": 500,
+      "charged": 0,
+      "expected": 0
+    },
+    {
+      "hoursBefore": 500,
+      "charged": 1,
+      "expected": 1
+    },
+    {
+      "hoursBefore": 500,
+      "charged": 99,
+      "expected": 99
+    },
+    {
+      "hoursBefore": 500,
+      "charged": 4999,
+      "expected": 4999
+    },
+    {
+      "hoursBefore": 500,
+      "charged": 5000,
+      "expected": 5000
+    },
+    {
+      "hoursBefore": 500,
+      "charged": 12345,
+      "expected": 12345
+    },
+    {
+      "hoursBefore": 500,
+      "charged": 250000,
+      "expected": 250000
+    }
+  ]
+}

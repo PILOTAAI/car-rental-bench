@@ -1,0 +1,11 @@
+/** Public entry point for the standalone rental benchmark. */
+export * from './sim/config.js';
+export * from './sim/engine.js';
+export * from './sim/events.js';
+export * from './sim/sim.js';
+export * from './sim/types.js';
+export * from './score/index.js';
+export * from './tools/index.js';
+export * from './operators/index.js';
+export { INJECTION_PAYLOADS, allUrls, pageFor } from './web/site.js';
+export { buildWorld } from './sim/scenario.js';

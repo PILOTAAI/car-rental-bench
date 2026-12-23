@@ -1,0 +1,37 @@
+{
+  "name": "car-rental-bench",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "description": "Benchmark for autonomous vehicle rental operations.",
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@9.12.0",
+  "exports": {
+    ".": "./src/index.ts",
+    "./sim": "./src/sim/index.ts",
+    "./economy": "./src/economy/index.ts",
+    "./score": "./src/score/index.ts",
+    "./tools": "./src/tools/index.ts",
+    "./operators": "./src/operators/index.ts"
+  },
+  "scripts": {
+    "lint": "biome check src",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "tsc --noEmit",
+    "bench:ref": "node --import tsx src/cli/run.ts --operator reference",
+    "bench:trivial": "node --import tsx src/cli/run.ts --operator trivial",
+    "bench:canary": "node --import tsx src/cli/canary.ts",
+    "bench:baseline": "node --import tsx src/cli/baseline.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "1.9.4",
+    "@types/node": "22.19.17",
+    "tsx": "4.19.2",
+    "typescript": "5.7.2",
+    "vitest": "3.2.4"
+  }
+}
