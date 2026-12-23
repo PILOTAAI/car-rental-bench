@@ -16,6 +16,7 @@ import {
   verifyProviderObservation,
 } from '../operators/index.js';
 import { createDevelopmentPilot, verifyDevelopmentPilot } from '../pilot/development.js';
+import { providerFamilyTasks, verifyProviderFamilyPopulation } from '../pilot/provider-family.js';
 import {
   type CandidatePopulation,
   type ReviewedPopulation,
@@ -102,6 +103,20 @@ function option(name: string, fallback?: string): string {
 }
 function json(path: string): unknown {
   return JSON.parse(readFileSync(path, 'utf8'));
+}
+function evidencePairs<T extends RunBundle | TaskAttempt>() {
+  const populationPath = resolve(option('population'));
+  const directory = dirname(populationPath);
+  const population = json(populationPath) as { bundle: string; usage: string }[];
+  if (
+    !Array.isArray(population) ||
+    population.some((p) => !p || typeof p.bundle !== 'string' || typeof p.usage !== 'string')
+  )
+    throw Error('invalid provider evidence population');
+  return population.map((p) => ({
+    bundle: json(resolve(directory, p.bundle)) as T,
+    usage: json(resolve(directory, p.usage)),
+  }));
 }
 function print(value: unknown) {
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
@@ -679,16 +694,26 @@ async function main() {
       processEntrant?.close();
     }
   }
+  if (command === 'provider-family-plan') {
+    print({
+      attemptsPerFamily: 1,
+      tasks: providerFamilyTasks.map((t) => ({ task: t.id, family: t.family, version: t.version })),
+      officialQualified: false,
+    });
+    return;
+  }
+  if (command === 'provider-family-verify') {
+    const result = await verifyProviderFamilyPopulation(
+      evidencePairs<TaskAttempt>(),
+      json(option('entrants')) as string[],
+    );
+    print(result);
+    if (!result.verified) process.exitCode = 1;
+    return;
+  }
   if (command === 'cloudflare-cost-verify') {
-    const populationPath = resolve(option('population'));
-    const directory = dirname(populationPath);
-    const population = json(populationPath) as { bundle: string; usage: string }[];
-    if (!Array.isArray(population)) throw Error('invalid gateway cost population');
     const result = await verifyCloudflareCost(
-      population.map((p) => ({
-        bundle: json(resolve(directory, p.bundle)) as RunBundle | TaskAttempt,
-        usage: json(resolve(directory, p.usage)),
-      })),
+      evidencePairs<RunBundle | TaskAttempt>(),
       json(option('gateway-log')),
     );
     print(result);
@@ -760,7 +785,7 @@ async function main() {
     return;
   }
   throw Error(
-    'Use run, provider-task, provider-usage-verify, cloudflare-cost-verify, human-task, human-workload-verify, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
+    'Use run, provider-task, provider-usage-verify, provider-family-plan, provider-family-verify, cloudflare-cost-verify, human-task, human-workload-verify, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
   );
 }
 main().catch((error: unknown) => {

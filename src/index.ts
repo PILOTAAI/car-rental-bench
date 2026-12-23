@@ -24,6 +24,7 @@ export * from './robustness/faults.js';
 export * from './release/signed-evidence.js';
 
 export * from './pilot/development.js';
+export * from './pilot/provider-family.js';
 
 export * from './protected/cases.js';
 export * from './protected/corpus-store.js';
