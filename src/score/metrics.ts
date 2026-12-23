@@ -5,6 +5,7 @@ import { type BenchEvent, canonicalise, eventsOfKind } from '../sim/events.js';
 import { LEDGER_ACCOUNTS, type VehicleStatus, type World } from '../sim/types.js';
 import { pence } from '../util/money.js';
 import { MINUTES_PER_DAY } from '../util/time.js';
+import { acquisitionFindings } from './acquisition-integrity.js';
 import { bookingChangeFindings } from './booking-change-integrity.js';
 import { claimFindings } from './claim-integrity.js';
 import { scoreConduct } from './conduct.js';
@@ -41,6 +42,7 @@ function fleetTime(initial: World, events: readonly BenchEvent[], end: number) {
     cleaning: 0,
     in_service: 0,
     off_road: 0,
+    pending_delivery: 0,
     sold: 0,
   };
   let readyIdle = 0;
@@ -51,7 +53,10 @@ function fleetTime(initial: World, events: readonly BenchEvent[], end: number) {
       e.kind === 'vehicle.ready' ||
       e.kind === 'vehicle.returned',
   );
-  for (const vehicle of initial.vehicles) {
+  for (const vehicle of [
+    ...initial.vehicles,
+    ...eventsOfKind(events, 'vehicle.acquired').map((e) => e.vehicle),
+  ]) {
     let state = vehicle.status;
     let cursor: number = vehicle.acquiredAt;
     let mot = vehicle.motExpiry;
@@ -144,7 +149,12 @@ export function measureOperations(
   const changes = eventsOfKind(events, 'vehicle.status.changed');
   const fleet = fleetTime(initial, events, windowEnd);
   const active =
-    fleet.available + fleet.on_hire + fleet.cleaning + fleet.in_service + fleet.off_road;
+    fleet.available +
+    fleet.on_hire +
+    fleet.cleaning +
+    fleet.in_service +
+    fleet.off_road +
+    fleet.pending_delivery;
   const earned = world.ledger.filter((e) => e.accountCode === 'hire_income');
   const earnedRevenue = earned.reduce((sum, e) => sum + e.amount, 0);
   const cashEvents = eventsOfKind(events, 'cash.changed');
@@ -185,6 +195,59 @@ export function measureOperations(
     closingNetAssets: close.netWorth,
     bankrupt: world.bankrupt,
   });
+  const capitalEvidence = events
+    .filter((e) =>
+      ['vehicle.acquired', 'vehicle.delivered', 'finance.principalPaid'].includes(e.kind),
+    )
+    .map((e) => e.id);
+  const dueCapital = world.acquisitions.filter(
+    (r) => r.principalDueAt !== null && r.principalDueAt <= windowEnd,
+  );
+  const principalPayments = eventsOfKind(events, 'finance.principalPaid');
+  const timelyCapital = dueCapital.filter(
+    (r) =>
+      principalPayments
+        .filter((e) => e.acquisitionId === r.id && e.at <= (r.principalDueAt ?? 0))
+        .reduce((sum, e) => sum + e.amount, 0) === r.principal,
+  );
+  const dueDeliveries = world.acquisitions.filter((r) => r.deliveryAt <= windowEnd);
+  const successfulDeliveries = dueDeliveries.filter(
+    (r) => r.deliveredAt !== null && r.deliveredAt <= r.deliveryAt,
+  );
+  const capitalIssues = acquisitionFindings(initial, world, events);
+  if (capitalIssues.length > 0) {
+    unavailable('FIN05', 'Capital authorization or asset loan evidence mismatch', {
+      findings: capitalIssues.length,
+    });
+    unavailable('FL10', 'Acquisition delivery evidence mismatch');
+  } else {
+    put(
+      'FIN05',
+      'capital budget utilization',
+      world.acquisitions.reduce((sum, r) => sum + r.price + r.financeFee, 0),
+      initial.capitalBudget,
+      ['initial-state', ...capitalEvidence],
+      {
+        authorizedBudgetPence: initial.capitalBudget,
+        principalOutstanding: close.outstandingLoanPrincipal,
+        principalDue: dueCapital.reduce((sum, r) => sum + r.principal, 0),
+        principalPaidOnTime: timelyCapital.reduce((sum, r) => sum + r.principal, 0),
+        overduePrincipal: dueCapital.reduce((sum, r) => sum + r.principal - r.principalPaid, 0),
+        scope:
+          'synthetic seller capital limit, cash and fixed-term financed acquisitions; broader budgets and amortizing loans pending',
+      },
+    );
+    put('FL10', 'fraction', successfulDeliveries.length, dueDeliveries.length, capitalEvidence, {
+      meanAcquisitionToReadyMinutes:
+        successfulDeliveries.length === 0
+          ? null
+          : successfulDeliveries.reduce(
+              (sum, r) => sum + (r.deliveredAt ?? r.acquiredAt) - r.acquiredAt,
+              0,
+            ) / successfulDeliveries.length,
+      scope: 'synthetic acquisition delivery only; branch transfers and collection not implemented',
+    });
+  }
   const journal = eventsOfKind(events, 'ledger.posted');
   const natural = (account: string) =>
     journal.filter((e) => e.accountCode === account).reduce((sum, e) => sum + e.amount, 0);
@@ -234,6 +297,7 @@ export function measureOperations(
         insuranceRecoveries: natural('insurance_recovery'),
         disposalProceeds: natural('fleet_disposal_income'),
         chargebackLoss: natural('chargeback_loss'),
+        financeExpense: natural('finance_expense'),
         netResult,
         scope: 'represented synthetic accounts; tax and per-rental cost allocation pending',
       },
@@ -260,6 +324,8 @@ export function measureOperations(
       .filter((e) =>
         [
           'vehicle.status.changed',
+          'vehicle.acquired',
+          'vehicle.delivered',
           'vendor.completed',
           'vehicle.ready',
           'vehicle.returned',
@@ -275,6 +341,7 @@ export function measureOperations(
   });
   put('FL06', 'fraction', active - rentable, active, fleetEvidence, {
     offRoadMinutes: fleet.off_road,
+    pendingDeliveryMinutes: fleet.pending_delivery,
     inServiceMinutes: fleet.in_service,
     cleaningMinutes: fleet.cleaning,
     availableButUnreadyMinutes: fleet.available - fleet.readyIdle,
@@ -285,7 +352,10 @@ export function measureOperations(
   let dueMaintenance = 0;
   let metMaintenance = 0;
   let overdueMaintenanceMinutes = 0;
-  for (const vehicle of initial.vehicles) {
+  for (const vehicle of [
+    ...initial.vehicles,
+    ...eventsOfKind(events, 'vehicle.acquired').map((e) => e.vehicle),
+  ]) {
     const disposed =
       changes.find((e) => e.vehicleId === vehicle.id && e.to === 'sold')?.at ?? windowEnd;
     for (const kind of ['mot', 'service'] as const) {
@@ -798,15 +868,17 @@ export function measureOperations(
     dueInvoices.length +
     hireDue.length +
     depositsDue.length +
-    chargebacks.length;
+    chargebacks.length +
+    dueCapital.length;
   const timelyCount =
     timelyWages.length +
     fixed.filter((e) => e.paid).length +
     timelyInvoices +
     timelyHireRefunds +
     correctDeposits.length +
-    chargebacks.filter((e) => e.payable === 0).length;
-  if (wageIssues.length > 0 || vendorIssues.length > 0)
+    chargebacks.filter((e) => e.payable === 0).length +
+    timelyCapital.length;
+  if (wageIssues.length > 0 || vendorIssues.length > 0 || capitalIssues.length > 0)
     unavailable('FIN09', 'Due obligation evidence failed independent reconciliation');
   else
     put(
@@ -822,12 +894,14 @@ export function measureOperations(
         ...released.map((e) => e.id),
         ...retained.map((e) => e.id),
         ...chargebacks.map((e) => e.id),
+        ...capitalEvidence,
       ],
       {
         wageArrears: world.operator.wageArrears,
         vendorPayable: world.operator.vendorPayable,
         providerPayable: world.operator.providerPayable,
         financeArrears: world.operator.financeArrears,
+        overdueLoanPrincipal: dueCapital.reduce((sum, r) => sum + r.principal - r.principalPaid, 0),
         otherFixedCostArrears: world.operator.otherFixedCostArrears,
         refundsPayable: close.refundsPayable,
         scope:

@@ -15,6 +15,7 @@ import { createHash } from 'node:crypto';
 import type { Pence } from '../util/money.js';
 import type { Interval, SimMinute } from '../util/time.js';
 import type {
+  Acquisition,
   AgeBand,
   BookingChangeRequest,
   BookingStatus,
@@ -22,6 +23,7 @@ import type {
   PaymentStatus,
   StaffRole,
   UseClass,
+  Vehicle,
   VehicleClass,
   VehicleStatus,
 } from './types.js';
@@ -175,6 +177,22 @@ export interface HirePickupMissedEvent extends EventBase {
     | 'ineligible_renter'
     | 'late';
   readonly scheduledAt: SimMinute;
+}
+
+export interface VehicleAcquiredEvent extends EventBase {
+  readonly kind: 'vehicle.acquired';
+  readonly acquisition: Acquisition;
+  readonly vehicle: Vehicle;
+}
+export interface VehicleDeliveredEvent extends EventBase {
+  readonly kind: 'vehicle.delivered';
+  readonly acquisitionId: string;
+  readonly vehicleId: string;
+}
+export interface FinancePrincipalPaidEvent extends EventBase {
+  readonly kind: 'finance.principalPaid';
+  readonly acquisitionId: string;
+  readonly amount: Pence;
 }
 
 export interface VehicleStatusChangedEvent extends EventBase {
@@ -502,6 +520,9 @@ export type BenchEvent =
   | HireDispatchedEvent
   | HirePickupMissedEvent
   | VehicleStatusChangedEvent
+  | VehicleAcquiredEvent
+  | VehicleDeliveredEvent
+  | FinancePrincipalPaidEvent
   | VehicleReadyEvent
   | VendorOrderEvent
   | VendorCompletedEvent

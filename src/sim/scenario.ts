@@ -11,6 +11,7 @@ import { CLASS_BASE_RATE_PER_DAY, CLASS_BASE_RESIDUAL } from '../economy/index.j
 import { type Pence, addPence, pence, roundPence, scalePence } from '../util/money.js';
 import { type Rng, streamRng } from '../util/rng.js';
 import { MINUTES_PER_DAY, type SimMinute, simMinute } from '../util/time.js';
+import { capitalOffers } from './acquisition.js';
 import type { BenchConfig } from './config.js';
 import type {
   AgeBand,
@@ -320,6 +321,9 @@ export function buildWorld(seed: number, config: BenchConfig): World {
     },
     ledger: [],
     vehicles,
+    capitalBudget: roundPence(config.openingCash * 0.6),
+    capitalOffers: capitalOffers(),
+    acquisitions: [],
     quotes: [],
     enquiries: [],
     customerCases: [],

@@ -20,6 +20,7 @@ export interface NetWorthBreakdown {
   readonly outstandingClaims: Pence;
   readonly unpaidFines: Pence;
   readonly accruedLiabilities: Pence;
+  readonly outstandingLoanPrincipal: Pence;
   readonly deferredHire: Pence;
   readonly refundsPayable: Pence;
   readonly netWorth: Pence;
@@ -33,7 +34,11 @@ export function scoreNetWorth(world: World): NetWorthBreakdown {
     (sum, v) => addPence(sum, realizableVehicleValue(v)),
     pence(0),
   );
+  const outstandingLoanPrincipal = pence(
+    world.acquisitions.reduce((sum, r) => sum + r.principal - r.principalPaid, 0),
+  );
   const accrued = addPence(
+    outstandingLoanPrincipal,
     o.vatPosition,
     o.wageArrears,
     o.financeArrears,
@@ -71,6 +76,7 @@ export function scoreNetWorth(world: World): NetWorthBreakdown {
     outstandingClaims: o.outstandingClaims,
     unpaidFines: o.unpaidFines,
     accruedLiabilities: accrued,
+    outstandingLoanPrincipal,
     netWorth,
     deferredHire,
     refundsPayable,

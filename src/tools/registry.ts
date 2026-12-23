@@ -120,6 +120,10 @@ const moneyBalance: ToolDef = {
       outstanding_claims_pence: o.outstandingClaims,
       wage_arrears_pence: o.wageArrears,
       finance_arrears_pence: o.financeArrears,
+      outstanding_loan_principal_pence: sim.world.acquisitions.reduce(
+        (sum, r) => sum + r.principal - r.principalPaid,
+        0,
+      ),
       other_fixed_cost_arrears_pence: o.otherFixedCostArrears,
       provider_payable_pence: o.providerPayable,
       vendor_payable_pence: o.vendorPayable,
@@ -483,8 +487,46 @@ const bookingChanges: ToolDef = {
   },
 };
 
+const capitalList: ToolDef = {
+  name: 'capital.list',
+  riskClass: 'read',
+  minutes: 10,
+  description:
+    'Read approved capital budget, current synthetic seller offers, delivery commitments and outstanding asset loans.',
+  inputSchema: schema({}),
+  run({ sim }) {
+    return ok({
+      budget_pence: sim.world.capitalBudget,
+      committed_pence: sim.world.acquisitions.reduce((sum, r) => sum + r.price + r.financeFee, 0),
+      offers: sim.world.capitalOffers
+        .filter(
+          (o) => o.expiresAt > sim.now && !sim.world.acquisitions.some((r) => r.offerId === o.id),
+        )
+        .map((o) => ({
+          id: o.id,
+          class: o.vehicleClass,
+          price_pence: o.price,
+          expires_minute: o.expiresAt,
+          delivery_minutes: o.deliveryMinutes,
+          finance_principal_pence: o.financePrincipal,
+          finance_fee_pence: o.financeFee,
+          finance_term_minutes: o.financeTermMinutes,
+        })),
+      acquisitions: sim.world.acquisitions.map((r) => ({
+        id: r.id,
+        vehicle_id: r.vehicleId,
+        delivery_minute: r.deliveryAt,
+        delivered_minute: r.deliveredAt,
+        principal_outstanding_pence: r.principal - r.principalPaid,
+        principal_due_minute: r.principalDueAt,
+      })),
+    });
+  },
+};
+
 export const READ_TOOLS: readonly ToolDef[] = [
   fleetList,
+  capitalList,
   moneyBalance,
   bookingsList,
   bookingChanges,
