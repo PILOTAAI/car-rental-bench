@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { type RunBundle, replayBundle } from '../runner/bundle.js';
 import { type ToolCall, validateOperatorAction } from '../sim/engine.js';
 import { canonicalise } from '../sim/events.js';
+import type { TaskAttempt } from '../tasks/development.js';
+import { replayTaskAttempt } from '../tasks/evaluation.js';
 import { mcpToolDescriptors } from '../tools/index.js';
 import type { AgentView } from './agent-bridge.js';
 
@@ -410,7 +412,7 @@ export class ProviderEntrant {
 }
 
 /** Recompute normalized usage and estimated cost from recorded response metadata and replay the paired run. */
-export async function verifyProviderObservation(bundle: RunBundle, value: unknown) {
+export async function verifyProviderObservation(bundle: RunBundle | TaskAttempt, value: unknown) {
   try {
     if (
       !object(value) ||
@@ -428,11 +430,12 @@ export async function verifyProviderObservation(bundle: RunBundle, value: unknow
     const manifest = value.manifest as unknown as ProviderManifest;
     validate(manifest);
     const configDigest = createHash('sha256').update(canonicalise(manifest)).digest('hex');
+    const identity = 'cell' in bundle ? bundle.cell : bundle;
     if (
       bundle.digest !== value.runDigest ||
-      bundle.cell.entrantId !== manifest.id ||
-      bundle.cell.entrantKind !== 'external' ||
-      bundle.cell.entrantDigest !== configDigest ||
+      identity.entrantId !== manifest.id ||
+      ('cell' in bundle && bundle.cell.entrantKind !== 'external') ||
+      identity.entrantDigest !== configDigest ||
       value.entrantDigest !== configDigest ||
       value.provider !== manifest.provider ||
       value.model !== manifest.model ||
@@ -482,7 +485,8 @@ export async function verifyProviderObservation(bundle: RunBundle, value: unknow
     ] as const)
       if (value[key] !== rows.reduce((total, r) => total + r[key], 0) || !count(value[key]))
         throw Error('provider usage aggregate mismatch');
-    if (!(await replayBundle(bundle)).verified) throw Error('provider run replay failed');
+    const replay = await ('cell' in bundle ? replayBundle(bundle) : replayTaskAttempt(bundle));
+    if (!replay.verified) throw Error('provider run replay failed');
     return { verified: true, officialQualified: false, providerRequests: rows.length };
   } catch (error) {
     return {

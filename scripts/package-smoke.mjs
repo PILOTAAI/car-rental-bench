@@ -91,6 +91,31 @@ try {
   assert.equal(JSON.parse(run(bin, ['team-verify', '--bundle', 'teams.json'], consumer)).verified, true);
   run(bin, ['robustness-tasks', '--task', 'reservation.1', '--attempts', '2', '--output', 'faults.json'], consumer);
   assert.equal(JSON.parse(run(bin, ['robustness-verify', '--bundle', 'faults.json'], consumer)).verified, true);
+  // Exercise the installed model-only Tasks command without credentials or network.
+  const mockProvider = join(consumer, 'mock-provider.mjs');
+  writeFileSync(mockProvider, `
+    process.env.CRB_PACKAGE_TEST_KEY = 'synthetic-package-test';
+    globalThis.fetch = async (url) => {
+      if (url !== 'https://api.together.ai/v1/chat/completions') throw Error('unexpected provider URL');
+      return new Response(JSON.stringify({id:'package-test',model:'synthetic-test-model',choices:[{finish_reason:'stop',message:{content:'{"action":null}'}}],usage:{prompt_tokens:10,completion_tokens:1,total_tokens:11}}));
+    };
+  `);
+  writeFileSync(join(consumer, 'provider.json'), JSON.stringify({
+    id:'package-test', provider:'together', model:'synthetic-test-model', timeoutMs:1000,
+    maxRequests:1, maxOutputTokens:100, maxObservedTokens:1000, contextTurns:0,
+    rateSource:'https://example.com/synthetic-rates', rateEffectiveDate:'2026-12-23',
+    rates:{inputMicroUsdPerMillion:1000000,cachedInputMicroUsdPerMillion:1000000,cacheCreationMicroUsdPerMillion:1000000,outputMicroUsdPerMillion:1000000},
+    maxEstimatedMicroUsd:1000,
+  }));
+  const providerResult = JSON.parse(run(process.execPath, [
+    '--import', mockProvider, join(installed, 'dist/src/cli/bench.js'),
+    'provider-task', '--task', 'approved-disposal.1', '--provider-manifest', 'provider.json',
+    '--provider-key-env', 'CRB_PACKAGE_TEST_KEY', '--output', 'model-task.json',
+    '--provider-usage-output', 'model-usage.json',
+  ], consumer));
+  assert.equal(providerResult.officialQualified, false);
+  assert.equal(providerResult.pass, false);
+  assert.equal(JSON.parse(run(bin, ['provider-usage-verify', '--bundle', 'model-task.json', '--usage', 'model-usage.json'], consumer)).verified, true);
   const sidecar = join(consumer, 'node_modules', '.bin', 'crb-mcp');
   const toolList = JSON.parse(
     run(sidecar, ['--days', '1'], consumer, '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n'),

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { makeBundle, replayBundle } from '../runner/bundle.js';
 import { SPRINT } from '../sim/config.js';
+import { developmentTasks, runTask } from '../tasks/development.js';
 import {
   ProviderEntrant,
   type ProviderManifest,
@@ -270,4 +271,29 @@ it('rejects missing or inappropriate gateway routing before sending credentials'
   expect(
     () => new ProviderEntrant({ ...manifest, gatewayProvider: 'openai' }, 'test-key'),
   ).toThrow();
+});
+
+it('replays a model-only task with the same metering evidence as an Operations run', async () => {
+  const task = developmentTasks[0];
+  if (!task) throw Error('missing development task');
+  const entrant = new ProviderEntrant(
+    { ...manifest, provider: 'together' },
+    'test-key',
+    async () =>
+      new Response(
+        JSON.stringify({
+          id: 'task-response',
+          model: 'test-pinned',
+          choices: [{ finish_reason: 'stop', message: { content: '{"action":null}' } }],
+          usage: { prompt_tokens: 20, completion_tokens: 1, total_tokens: 21 },
+        }),
+      ),
+  );
+  const record = await runTask(task, entrant, 1);
+  expect(record.pass).toBe(false);
+  const usage = entrant.observation(record.digest);
+  expect((await verifyProviderObservation(record, usage)).verified).toBe(true);
+  expect((await verifyProviderObservation({ ...record, entrantId: 'other' }, usage)).verified).toBe(
+    false,
+  );
 });
