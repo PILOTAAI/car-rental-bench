@@ -2,7 +2,9 @@ import { realizableVehicleValue } from '../economy/index.js';
 import { type Pence, pence, roundPence } from '../util/money.js';
 import { MINUTES_PER_DAY, simMinute } from '../util/time.js';
 import { openingEnergy } from './energy.js';
+import { collateralDue } from './finance-terms.js';
 import { branchOccupancy } from './logistics.js';
+import { activeHolds } from './reservation-holds.js';
 import type { Sim } from './sim.js';
 import type { Acquisition, CapitalOffer, LoanLateFee, Vehicle, World } from './types.js';
 import { recordTelemetry } from './vehicle-safety.js';
@@ -263,4 +265,68 @@ export function payLateFee(sim: Sim, id: string, amount: number): boolean {
   };
   sim.emit({ kind: 'finance.lateFeePaid', acquisitionId: id, amount: pence(amount), allocations });
   return true;
+}
+
+/** Preserve existing renter commitments; liquidate only when the asset is physically free. */
+export function repossessCollateral(sim: Sim): void {
+  for (const r of sim.world.acquisitions) {
+    const v = sim.vehicle(r.vehicleId);
+    if (
+      !v ||
+      !collateralDue(sim.world, v.id) ||
+      !['available', 'off_road'].includes(v.status) ||
+      v.energy?.pending ||
+      activeHolds(sim.world).some((h) => h.vehicleId === v.id) ||
+      sim.world.bookings.some(
+        (b) => b.vehicleId === v.id && ['confirmed', 'on_hire', 'overdue'].includes(b.status),
+      )
+    )
+      continue;
+    const proceeds = roundPence(realizableVehicleValue(v) * 0.92);
+    const principalSettled = pence(Math.min(proceeds, r.principal - r.principalPaid));
+    let surplus = pence(proceeds - principalSettled);
+    const feeAllocations: { installmentDueAt: LoanLateFee['installmentDueAt']; amount: Pence }[] =
+      [];
+    const fees = (r.lateFees ?? []).map((f) => {
+      const amount = pence(Math.min(surplus, f.amount - f.paid));
+      surplus = pence(surplus - amount);
+      if (amount > 0) feeAllocations.push({ installmentDueAt: f.installmentDueAt, amount });
+      return { ...f, paid: pence(f.paid + amount) };
+    });
+    const feesSettled = pence(proceeds - principalSettled - surplus);
+    if (surplus > 0) sim.creditCash(surplus, 'investing');
+    sim.postJournal(
+      'finance.repossessed',
+      [
+        { accountCode: 'fleet_disposal_income', amount: proceeds },
+        { accountCode: 'loan_principal', amount: pence(-principalSettled) },
+        { accountCode: 'finance_late_payable', amount: pence(-feesSettled) },
+        { accountCode: 'cash', amount: surplus },
+      ],
+      v.id,
+    );
+    sim.world = {
+      ...sim.world,
+      acquisitions: sim.world.acquisitions.map((a) =>
+        a.id === r.id
+          ? {
+              ...a,
+              principalPaid: pence(a.principalPaid + principalSettled),
+              lateFees: fees,
+              repossessedAt: sim.now,
+            }
+          : a,
+      ),
+    };
+    sim.emit({
+      kind: 'finance.repossessed',
+      acquisitionId: r.id,
+      vehicleId: v.id,
+      proceeds,
+      principalSettled,
+      feeAllocations,
+      surplus,
+    });
+    sim.updateVehicle(v.id, { status: 'sold' });
+  }
 }

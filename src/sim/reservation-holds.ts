@@ -1,4 +1,5 @@
 import { type Interval, type SimMinute, overlapsWithBuffer, simMinute } from '../util/time.js';
+import { collateralDue } from './finance-terms.js';
 import type { Sim } from './sim.js';
 import type { Enquiry, Quote, ReservationHold, World } from './types.js';
 export const MAX_HOLD_MINUTES = 120;
@@ -48,7 +49,8 @@ export function placeReservationHold(
   interval: Interval,
 ): ReservationHold | null {
   const holds = sim.world.reservationHolds;
-  if (!holds || sim.world.holdProfile !== 'quote-hold') return null;
+  if (!holds || sim.world.holdProfile !== 'quote-hold' || collateralDue(sim.world, vehicleId))
+    return null;
   const own = matchingHold(sim.world, quote.id, vehicleId, interval);
   if (own) return own;
   const expiresAt = holdDeadline(sim.now, quote, enquiry);

@@ -13,6 +13,7 @@ export function fleetRotation(
   const journal = eventsOfKind(events, 'ledger.posted');
   const sales = eventsOfKind(events, 'vehicle.sold');
   const losses = eventsOfKind(events, 'vehicle.lost');
+  const repossessions = eventsOfKind(events, 'finance.repossessed');
   const disposals = eventsOfKind(events, 'vehicle.status.changed').filter((e) => e.to === 'sold');
   const acquisitions = eventsOfKind(events, 'vehicle.acquired');
   const assets = [...initial.vehicles, ...acquisitions.map((e) => e.vehicle)];
@@ -40,13 +41,15 @@ export function fleetRotation(
     let carrying: number = atOpen ? realizableVehicleValue(asset) : 0;
     let removed = 0;
     let proceeds = 0;
-    const sale = sales.filter((e) => e.vehicleId === asset.id);
+    const sale = [...sales, ...repossessions].filter((e) => e.vehicleId === asset.id);
     const loss = losses.filter((e) => e.vehicleId === asset.id);
     const disposal = disposals.filter((e) => e.vehicleId === asset.id);
     for (const e of relevant.filter((e) => e.vehicleId === asset.id)) {
       evidence.push(e.id);
       if (e.accountCode === 'fleet_disposal_income') {
-        if (e.originKind !== 'vehicle.sell' || e.at !== sale[0]?.at || e.amount < 0)
+        const origin =
+          sale[0]?.kind === 'finance.repossessed' ? 'finance.repossessed' : 'vehicle.sell';
+        if (e.originKind !== origin || e.at !== sale[0]?.at || e.amount < 0)
           issues.push(`fleet_rotation_proceeds:${e.id}`);
         proceeds += e.amount;
         continue;
@@ -121,7 +124,7 @@ export function fleetRotation(
   }
   if (
     final.vehicles.length !== assets.length ||
-    sales.some((s) => !assets.some((v) => v.id === s.vehicleId)) ||
+    [...sales, ...repossessions].some((s) => !assets.some((v) => v.id === s.vehicleId)) ||
     losses.some((s) => !assets.some((v) => v.id === s.vehicleId))
   )
     issues.push('fleet_rotation_population');
@@ -134,6 +137,7 @@ export function fleetRotation(
       mileageConditionLossPence,
       valuationGainsPence,
       sales: sales.length,
+      ...(final.financeProfile ? { repossessions: repossessions.length } : {}),
       writeOffs: losses.length,
       saleProceedsPence,
       disposalCarryingValuePence,

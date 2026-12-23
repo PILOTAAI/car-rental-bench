@@ -1,5 +1,6 @@
 import { type Pence, addPence, pence, scalePence, subPence } from '../util/money.js';
 import { MINUTES_PER_DAY, simMinute } from '../util/time.js';
+import { collateralDue } from './finance-terms.js';
 import { vehicleReadinessFailure } from './readiness.js';
 import type { Sim } from './sim.js';
 import type { ServiceOrder } from './types.js';
@@ -23,6 +24,7 @@ export function orderService(
   const vendor = sim.world.vendors.find((v) => v.id === vendorId);
   if (
     !vehicle ||
+    collateralDue(sim.world, vehicleId) ||
     (kind === 'recall' &&
       (!vehicle.recall || vehicle.recall.repairedAt !== null || paymentTerms !== 'prepaid')) ||
     !['available', 'off_road'].includes(vehicle.status) ||

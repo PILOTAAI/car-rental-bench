@@ -1,7 +1,11 @@
 import { DEPOSIT_SETTLEMENT_HOURS, assessEligibility, residualAfter } from '../economy/index.js';
 import { type Pence, pence, roundPence } from '../util/money.js';
 import { MINUTES_PER_DAY, type SimMinute, billableDays, simMinute } from '../util/time.js';
-import { deliverAcquisitions, processLoanInstallments } from './acquisition.js';
+import {
+  deliverAcquisitions,
+  processLoanInstallments,
+  repossessCollateral,
+} from './acquisition.js';
 import { resolveAnalytics } from './analytics.js';
 import { expireBookingChanges } from './booking-changes.js';
 import { completeChannelSync } from './channel-sync.js';
@@ -9,6 +13,7 @@ import { claimDeadlines, processClaims, reportTotalLoss } from './claims.js';
 import { openCustomerCase, processCustomerEvents } from './customer.js';
 import { completeEnergy, consumeEnergy } from './energy.js';
 import type { HirePickupMissedEvent } from './events.js';
+import { repossessionDeadline } from './finance-terms.js';
 import { completeTransfers } from './logistics.js';
 import { resolveCampaigns } from './marketing.js';
 import { issueNoticeForReturn, processNotices } from './notices.js';
@@ -272,6 +277,7 @@ export function processLifecycle(sim: Sim): void {
         : e,
     ),
   };
+  repossessCollateral(sim);
   processCustomerEvents(sim);
   resolveCampaigns(sim);
   processFeedback(sim);
@@ -313,6 +319,9 @@ export function advanceLifecycle(sim: Sim, target: SimMinute): void {
     for (const r of sim.world.acquisitions) {
       if (r.deliveredAt === null) consider(r.deliveryAt);
       for (const term of r.installments ?? []) consider(simMinute(term.dueAt + 1));
+      const repoAt = repossessionDeadline(r);
+      if (repoAt !== null && r.repossessedAt === undefined && r.principalPaid < r.principal)
+        consider(repoAt);
     }
     for (const hold of sim.world.reservationHolds ?? [])
       if (hold.status === 'active') consider(hold.expiresAt);

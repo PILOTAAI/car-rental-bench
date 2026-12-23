@@ -86,6 +86,14 @@ export function capacityFindings(
       case 'transfer.arrived':
         locations.set(e.vehicleId, e.toBranchId);
         break;
+      case 'finance.repossessed':
+        if (
+          !['available', 'off_road'].includes(vehicles.get(e.vehicleId) ?? '') ||
+          active().some((h) => h.vehicleId === e.vehicleId) ||
+          [...allocations.values()].some((b) => b.vehicleId === e.vehicleId && reserved(b.status))
+        )
+          issues.push(`capacity_repossession_obligation:${e.id}`);
+        break;
       case 'vehicle.status.changed':
         if (e.to === 'sold' && active().some((h) => h.vehicleId === e.vehicleId))
           issues.push(`capacity_disposal_held:${e.id}`);

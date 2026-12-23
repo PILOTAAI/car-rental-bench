@@ -1,5 +1,6 @@
 import { pence } from '../util/money.js';
 import { simMinute } from '../util/time.js';
+import { collateralDue } from './finance-terms.js';
 import { vehicleReadinessFailure } from './readiness.js';
 import type { Sim } from './sim.js';
 import type { EnergyState, Vehicle } from './types.js';
@@ -44,6 +45,7 @@ export function replenishEnergy(sim: Sim, id: string, acceptedCost: number): boo
   const energy = vehicle?.energy;
   if (
     !vehicle ||
+    collateralDue(sim.world, id) ||
     !energy ||
     !['available', 'off_road'].includes(vehicle.status) ||
     vehicle.needsCleaning ||

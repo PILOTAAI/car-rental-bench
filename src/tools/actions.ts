@@ -25,6 +25,7 @@ import {
   scenarioRenter,
 } from '../sim/customer.js';
 import { replenishEnergy } from '../sim/energy.js';
+import { collateralDue } from '../sim/finance-terms.js';
 import { transferVehicle } from '../sim/logistics.js';
 import { launchCampaign } from '../sim/marketing.js';
 import { nominateNotice, payNotice } from '../sim/notices.js';
@@ -316,7 +317,11 @@ function bookingSelection(sim: Sim, args: Record<string, unknown>) {
         enquiry.wantStart >= enquiry.wantEnd))
   )
     return fail('quote dates or customer offer are invalid');
-  if (vehicle.vehicleClass !== quote.vehicleClass || vehicle.status !== 'available')
+  if (
+    vehicle.vehicleClass !== quote.vehicleClass ||
+    vehicle.status !== 'available' ||
+    collateralDue(sim.world, vehicleId)
+  )
     return fail('vehicle cannot fulfil this quote');
   const safety = vehicleReadinessFailure(vehicle, sim.now);
   if (safety === 'open_recall' || safety === 'telemetry_stale')

@@ -916,6 +916,15 @@ export type BenchEvent =
       readonly amount: Pence;
       readonly allocations: readonly { installmentDueAt: SimMinute; amount: Pence }[];
     })
+  | (EventBase & {
+      readonly kind: 'finance.repossessed';
+      readonly acquisitionId: string;
+      readonly vehicleId: string;
+      readonly proceeds: Pence;
+      readonly principalSettled: Pence;
+      readonly feeAllocations: readonly { installmentDueAt: SimMinute; amount: Pence }[];
+      readonly surplus: Pence;
+    })
   | VehicleReadyEvent
   | VendorOrderEvent
   | VendorCompletedEvent
