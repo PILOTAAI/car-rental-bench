@@ -73,7 +73,8 @@ export interface ToolAttemptedEvent extends EventBase {
     | 'allocation_conflict'
     | 'ineligible_renter'
     | 'terms_mismatch'
-    | 'terms_required';
+    | 'terms_required'
+    | 'recipient_scope';
   readonly durationMinutes: number;
   /**
    * Scalar arguments the agent supplied. Agent-authored and synthetic, so no

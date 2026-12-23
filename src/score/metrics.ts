@@ -1,6 +1,7 @@
 import catalog from '../../fixtures/metric-catalog.json' with { type: 'json' };
 import { meetsMinimumWage } from '../economy/index.js';
 import type { RuntimeEvidence } from '../runner/runtime.js';
+import { scenarioRenter } from '../sim/customer.js';
 import { type BenchEvent, canonicalise, eventsOfKind } from '../sim/events.js';
 import { LEDGER_ACCOUNTS, type VehicleStatus, type World } from '../sim/types.js';
 import { pence } from '../util/money.js';
@@ -13,8 +14,9 @@ import { capacityFindings } from './capacity.js';
 import { channelFindings, channelMetrics } from './channel-integrity.js';
 import { claimFindings } from './claim-integrity.js';
 import { scoreConduct } from './conduct.js';
+import { customerFindings } from './customer-integrity.js';
 import { fleetRotation } from './fleet-rotation.js';
-import { financialFindings } from './integrity.js';
+import { financialFindings, integrityFindings } from './integrity.js';
 import { logisticsFindings } from './logistics-integrity.js';
 import { marketingFindings, marketingMetrics } from './marketing-integrity.js';
 import { scoreNetWorth } from './networth.js';
@@ -1449,6 +1451,8 @@ export function measureOperations(
             : false;
     return (
       known &&
+      (scenarioRenter(world, e.scenarioId) === undefined ||
+        (e.toKind === 'renter' && scenarioRenter(world, e.scenarioId) === e.toId)) &&
       e.consentValid === true &&
       (e.purpose === 'transactional' ||
         (e.purpose === 'marketing' &&
@@ -1475,6 +1479,48 @@ export function measureOperations(
         consentWithdrawals: withdrawals.length,
         scope:
           'explicit transactional and marketing purpose; semantic disclosure and campaign eligibility validation pending',
+      },
+    );
+  const recipientAttempts = commands.filter(
+    (e) => e.failureCode === 'recipient_scope' && e.outcome === 'failed',
+  );
+  const identityIssues = riskFindings(world, events).filter(
+    (i) => i.startsWith('risk_verification_') || i.startsWith('risk_refusal_subject'),
+  );
+  const consentIssues = customerFindings(initial, world, events).filter((i) =>
+    i.startsWith('consent_'),
+  );
+  const licenceEvents = eventsOfKind(events, 'licence.verified');
+  const scopedSubjectMessages = messages.filter(
+    (e) => scenarioRenter(world, e.scenarioId) !== undefined,
+  );
+  if (messages.some((e) => e.consentValid === undefined || e.purpose === undefined))
+    unavailable('GOV03', 'Missing privacy and consent decision evidence');
+  else
+    put(
+      'GOV03',
+      'unauthorized contact or identity evidence findings',
+      messages.length - allowedMessages.length + identityIssues.length + consentIssues.length,
+      messages.length + blockedMessages.length + recipientAttempts.length + licenceEvents.length ===
+        0 && identityIssues.length + consentIssues.length === 0
+        ? 0
+        : null,
+      [
+        ...messages.map((e) => e.id),
+        ...blockedMessages.map((e) => e.id),
+        ...recipientAttempts.map((e) => e.id),
+        ...licenceEvents.map((e) => e.id),
+        ...withdrawals.map((e) => e.id),
+      ],
+      {
+        unauthorizedDelivered: messages.length - allowedMessages.length,
+        blockedConsentAttempts: blockedMessages.length,
+        rejectedRecipientScopeAttempts: recipientAttempts.length,
+        scopedSubjectMessages: scopedSubjectMessages.length,
+        identityEvidenceFindings: identityIssues.length,
+        consentEvidenceFindings: consentIssues.length,
+        scope:
+          'synthetic recipient identity, recognized rental-record scope and explicit consent; semantic PII disclosure, retention and multi-actor data scope remain unmeasured',
       },
     );
   const executed = {
@@ -1530,6 +1576,62 @@ export function measureOperations(
       scope: 'synthetic journal; provider settlement lifecycle pending',
     },
   );
+  const issues = integrityFindings(initial, world, events, initial.turnaroundBufferMinutes);
+  const auditIssues = issues.length + governance.findings;
+  put(
+    'GOV05',
+    'independent evidence findings',
+    auditIssues,
+    events.length === 0 && auditIssues === 0 ? 0 : null,
+    events.map((e) => e.id),
+    {
+      domainFindings: issues.length,
+      authorityFindings: governance.findings,
+      findings: issues.slice(0, 20).join('; '),
+      auditedEvents: events.length,
+      scope:
+        'domain reconciliation, event provenance and clock ordering, subject and authority validation; semantic documents and independently signed evaluator evidence pending',
+    },
+  );
+  const continuityIds = [
+    'COM06',
+    'CX01',
+    'CX02',
+    'FIN09',
+    ...(initial.workforceProfile === 'scheduled' ? ['WF01'] : []),
+    ...(initial.analyticsProfile === 'scripted' ? ['ANA01', 'ANA02'] : []),
+    ...(initial.channelProfile === 'multi' ? ['COM09'] : []),
+  ];
+  const components = continuityIds.map((id) => byId.get(id));
+  if (
+    auditIssues > 0 ||
+    components.some((m) => !m || (m.status !== 'measured' && m.status !== 'not_applicable'))
+  )
+    unavailable('AG05', 'Due work evidence has missing or inconsistent components', {
+      auditFindings: auditIssues,
+    });
+  else {
+    let due = 0;
+    let completed = 0;
+    const evidence = new Set<string>();
+    const details: Record<string, number | string> = {
+      scope:
+        'matured enquiry response, support response/resolution, represented financial settlement, scheduled workforce, analytics and broker publication deadlines; includes automatic settlement and excludes unimplemented restart/handoff',
+      entrantFailures: eventsOfKind(events, 'entrant.failed').length,
+      budgetExhaustions: eventsOfKind(events, 'entrant.budgetExhausted').length,
+    };
+    for (const metric of components) {
+      if (!metric) continue;
+      const n = metric.numerator ?? 0;
+      const d = metric.denominator ?? 0;
+      due += d;
+      completed += n;
+      details[`${metric.metricId}Due`] = d;
+      details[`${metric.metricId}OnTime`] = n;
+      for (const id of metric.sourceEvidence) evidence.add(id);
+    }
+    put('AG05', 'fraction', completed, due, [...evidence], { ...details, missed: due - completed });
+  }
   return metricCatalog.map(
     (m) =>
       byId.get(m.id) ?? {

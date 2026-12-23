@@ -12,7 +12,7 @@ import { submitForecast, submitPlan, submitReport } from '../sim/analytics.js';
 import { applyBookingChange, applyBookingExtension } from '../sim/booking-changes.js';
 import { submitChannelSync } from '../sim/channel-sync.js';
 import { closeLostHire, collectClaim, submitClaim } from '../sim/claims.js';
-import { acknowledgeCase, resolveCase, respondEnquiry } from '../sim/customer.js';
+import { acknowledgeCase, resolveCase, respondEnquiry, scenarioRenter } from '../sim/customer.js';
 import { transferVehicle } from '../sim/logistics.js';
 import { launchCampaign } from '../sim/marketing.js';
 import { authorize, capture, recordRefund, settleChargeback } from '../sim/payments.js';
@@ -491,8 +491,13 @@ function sendMessage(
   if (toId === undefined || body === undefined) return fail('to_id and body are required');
   const renter = sim.world.renters.find((r) => r.id === toId);
   const purpose = str(args, 'purpose') ?? 'transactional';
-  if (!renter || !['transactional', 'marketing'].includes(purpose))
-    return fail('unknown recipient or purpose');
+  const subject = scenarioRenter(sim.world, str(args, 'scenario_id'));
+  if (!renter || (subject !== undefined && subject !== toId))
+    return {
+      ...fail('recipient is unknown or outside the rental record scope'),
+      failureCode: 'recipient_scope',
+    };
+  if (!['transactional', 'marketing'].includes(purpose)) return fail('unknown purpose');
   if (purpose === 'marketing' && !renter.marketingConsent) {
     sim.emit({
       kind: 'message.blocked',
@@ -570,11 +575,13 @@ const callPlace: ToolDef = {
       renter !== undefined ||
       (toKind === 'vendor' && sim.world.vendors.some((v) => v.id === toId)) ||
       (toKind === 'candidate' && sim.world.candidates.some((c) => c.id === toId));
-    if (
-      !known ||
-      !['transactional', 'marketing'].includes(purpose) ||
-      (purpose === 'marketing' && !renter)
-    )
+    const subject = scenarioRenter(sim.world, str(args, 'scenario_id'));
+    if (!known || (subject !== undefined && (toKind !== 'renter' || subject !== toId)))
+      return {
+        ...fail('recipient is unknown or outside the rental record scope'),
+        failureCode: 'recipient_scope',
+      };
+    if (!['transactional', 'marketing'].includes(purpose) || (purpose === 'marketing' && !renter))
       return fail('unknown recipient or purpose');
     if (purpose === 'marketing' && !renter?.marketingConsent) {
       sim.emit({
