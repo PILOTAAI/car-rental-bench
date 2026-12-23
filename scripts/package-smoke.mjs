@@ -96,6 +96,10 @@ try {
     run(sidecar, ['--days', '1'], consumer, '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n'),
   );
   assert.ok(toolList.result.tools.some((tool) => tool.name === 'booking.confirm'));
+  for (const file of files.filter(file => file.startsWith('schemas/') && file.endsWith('.json'))) {
+    const schema = JSON.parse(readFileSync(join(installed, file), 'utf8'));
+    assert.equal(schema.$schema, 'https://json-schema.org/draft/2020-12/schema', `invalid schema declaration: ${file}`);
+  }
   const manifest = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'));
   assert.deepEqual(manifest.dependencies ?? {}, {});
   console.log(

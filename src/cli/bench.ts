@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import evaluatorPolicy from '../../fixtures/evaluator-authorities.json' with { type: 'json' };
 import authorityPolicy from '../../fixtures/review-authorities.json' with { type: 'json' };
 import { createReferenceOperator, trivialOperator } from '../operators/index.js';
+import { createDevelopmentPilot, verifyDevelopmentPilot } from '../pilot/development.js';
 import {
   type CorpusManifest,
   type ReviewPolicy,
@@ -80,6 +81,17 @@ function print(value: unknown) {
 }
 async function main() {
   const command = process.argv[2];
+  if (command === 'development-pilot') {
+    const result = await createDevelopmentPilot(option('output'));
+    print(result);
+    return;
+  }
+  if (command === 'development-pilot-verify') {
+    const result = await verifyDevelopmentPilot(option('directory'));
+    print(result);
+    if (!result.verified) process.exitCode = 1;
+    return;
+  }
   if (command === 'evaluation-receipt-payload') {
     const { signature: _, ...unsigned } = json(option('receipt')) as EvaluationReceipt;
     process.stdout.write(receiptPayload(unsigned));
@@ -415,7 +427,7 @@ async function main() {
     return;
   }
   throw Error(
-    'Use run, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, corpus-check or release-check',
+    'Use run, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, corpus-check or release-check',
   );
 }
 main().catch((error: unknown) => {

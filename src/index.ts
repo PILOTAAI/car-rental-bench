@@ -22,3 +22,5 @@ export * from './teams/population.js';
 export * from './robustness/faults.js';
 
 export * from './release/signed-evidence.js';
+
+export * from './pilot/development.js';

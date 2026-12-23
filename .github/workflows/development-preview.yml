@@ -1,0 +1,36 @@
+name: Development preview
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/development-preview.yml'
+      - 'src/pilot/**'
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.12.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: mkdir "$RUNNER_TEMP/crb-preview"
+      - run: npm pack --offline --ignore-scripts --pack-destination "$RUNNER_TEMP/crb-preview"
+      - run: node dist/src/cli/bench.js development-pilot --output "$RUNNER_TEMP/crb-preview/pilot"
+      - run: node dist/src/cli/bench.js development-pilot-verify --directory "$RUNNER_TEMP/crb-preview/pilot"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: car-rental-bench-development-preview-${{ github.sha }}
+          path: ${{ runner.temp }}/crb-preview/
+          if-no-files-found: error
+          retention-days: 30

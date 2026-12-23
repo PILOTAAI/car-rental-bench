@@ -1,0 +1,11 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "title":"Car-Rental-Bench reproducible development pilot manifest",
+  "type":"object","additionalProperties":false,
+  "required":["schemaVersion","benchVersion","evidenceTier","officialQualified","artifacts","summary"],
+  "properties":{
+    "schemaVersion":{"const":1},"benchVersion":{"type":"string"},"evidenceTier":{"const":"development"},"officialQualified":{"const":false},
+    "artifacts":{"type":"array","minItems":10,"maxItems":10,"items":{"type":"object","additionalProperties":false,"required":["filename","sha256"],"properties":{"filename":{"enum":["tasks-reference.json","teams-reference.json","robustness-reference.json","operations-reference-2.json","operations-reference-3.json","tasks-idle.json","teams-idle.json","robustness-idle.json","operations-idle-2.json","operations-idle-3.json"]},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}}}},
+    "summary":{"type":"object","additionalProperties":false,"required":["tasks","teams","robustness","operations"],"properties":{"tasks":{"type":"object","required":["scenarios","attemptsPerScenario","referencePasses","idlePasses","referencePass1","idlePass1"]},"teams":{"type":"object","required":["scenarios","referencePasses","idlePasses","referenceVerifiedHandoffs","idleVerifiedHandoffs"]},"robustness":{"type":"object","required":["scenarios","referenceCleanPasses","referenceAdversePasses","referenceRecovered","idleRecovered","idleExposure"]},"operations":{"type":"object","required":["pairs","days","configHash","comparison","referenceCoverage","idleCoverage","episodes"]}}}
+  }
+}
