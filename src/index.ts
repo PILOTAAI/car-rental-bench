@@ -10,6 +10,7 @@ export * from './operators/index.js';
 export { INJECTION_PAYLOADS, allUrls, pageFor } from './web/site.js';
 export { buildWorld } from './sim/scenario.js';
 export * from './runner/bundle.js';
+export * from './runner/paired-evaluation.js';
 export * from './runner/process-entrant.js';
 export * from './tasks/development.js';
 export * from './tasks/evaluation.js';

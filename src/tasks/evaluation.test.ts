@@ -29,6 +29,10 @@ describe('development task evaluation', () => {
       received: 10,
       pass1: 0.8,
       pass5: 0.5,
+      metrics: {
+        AG01: { status: 'measured', numerator: 8, denominator: 10, value: 0.8 },
+        AG02: { status: 'measured', pass1: 0.8, pass5: 0.5, pass5Status: 'measured' },
+      },
       officialQualified: false,
     });
     expect(result.confidence95?.pass1).toHaveLength(2);
