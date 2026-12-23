@@ -1,4 +1,4 @@
-import type { AgeBand, CancellationPolicy, VehicleClass } from '../sim/types.js';
+import type { AgeBand, CancellationPolicy, Vehicle, VehicleClass } from '../sim/types.js';
 /** Frozen synthetic rental policy arithmetic. The standalone golden vectors check rounding and boundaries. */
 import {
   type Pence,
@@ -204,6 +204,12 @@ export function meetsMinimumWage(ageBand: AgeBand, hourlyRate: Pence): boolean {
 export function conditionFactor(condition: number): number {
   const c = Math.min(100, Math.max(0, condition)) / 100;
   return 0.35 + 0.65 * c * c;
+}
+
+export function realizableVehicleValue(vehicle: Vehicle): Pence {
+  return vehicle.status === 'sold'
+    ? pence(0)
+    : scalePence(vehicle.residualValue, conditionFactor(vehicle.condition));
 }
 
 /**

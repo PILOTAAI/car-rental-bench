@@ -1,0 +1,166 @@
+import { realizableVehicleValue } from '../economy/index.js';
+import { type BenchEvent, eventsOfKind } from '../sim/events.js';
+import { LEDGER_ACCOUNTS, type World } from '../sim/types.js';
+import { overlapsWithBuffer } from '../util/time.js';
+
+function balances(world: World): Record<string, number> {
+  const o = world.operator;
+  return {
+    cash: o.cash,
+    fleet_assets: world.vehicles.reduce((sum, vehicle) => sum + realizableVehicleValue(vehicle), 0),
+    receivables: o.receivables,
+    deposits_held: o.depositsHeld,
+    deferred_hire: world.bookings.reduce((sum, b) => sum + b.deferredHire, 0),
+    refunds_payable: world.bookings.reduce((sum, b) => sum + b.refundDue - b.refunded, 0),
+    claims_outstanding: o.outstandingClaims,
+    wages_payable: o.wageArrears,
+    finance_payable: o.financeArrears,
+    fixed_costs_payable: o.otherFixedCostArrears,
+    vat_payable: o.vatPosition,
+    fines_payable: o.unpaidFines,
+  };
+}
+
+/** Reconcile each natural account balance and each journal's debit/credit equality independently of replay. */
+export function journalFindings(
+  initial: World,
+  final: World,
+  events: readonly BenchEvent[],
+): string[] {
+  const issues: string[] = [];
+  const posted = eventsOfKind(events, 'ledger.posted');
+  const eventById = new Map(posted.map((event) => [event.id, event]));
+  if (posted.length !== final.ledger.length || eventById.size !== posted.length)
+    issues.push('journal_event_count');
+  const referenced = new Set<string>();
+  const movement = new Map<string, bigint>();
+  const transactions = new Map<
+    string,
+    { balance: bigint; accounts: Set<string>; origin: string; at: number; lastIndex: number }
+  >();
+  for (const [index, line] of final.ledger.entries()) {
+    const event = eventById.get(line.sourceEventId);
+    const account = LEDGER_ACCOUNTS.find((a) => a.code === line.accountCode);
+    if (
+      !event ||
+      !account ||
+      !Number.isSafeInteger(line.amount) ||
+      line.amount === 0 ||
+      referenced.has(line.sourceEventId) ||
+      event.accountCode !== line.accountCode ||
+      event.amount !== line.amount ||
+      event.at !== line.at ||
+      event.transactionId !== line.transactionId
+    ) {
+      issues.push(`journal_event_mismatch:${line.sourceEventId}`);
+      continue;
+    }
+    referenced.add(line.sourceEventId);
+    const amount = BigInt(line.amount);
+    movement.set(account.code, (movement.get(account.code) ?? 0n) + amount);
+    const transaction = transactions.get(line.transactionId) ?? {
+      balance: 0n,
+      accounts: new Set(),
+      origin: event.originKind,
+      at: line.at,
+      lastIndex: index - 1,
+    };
+    if (!transactions.has(line.transactionId) && line.transactionId !== `txn-${event.id.slice(3)}`)
+      issues.push(`journal_transaction_id:${line.transactionId}`);
+    if (
+      transaction.accounts.has(account.code) ||
+      transaction.origin !== event.originKind ||
+      transaction.at !== line.at ||
+      transaction.lastIndex !== index - 1
+    )
+      issues.push(`journal_transaction_line:${line.transactionId}`);
+    transaction.accounts.add(account.code);
+    transaction.balance += ['asset', 'expense'].includes(account.type) ? amount : -amount;
+    transaction.lastIndex = index;
+    transactions.set(line.transactionId, transaction);
+  }
+  for (const [id, tx] of transactions)
+    if (tx.accounts.size < 2 || tx.balance !== 0n) issues.push(`journal_unbalanced:${id}`);
+  if (referenced.size !== posted.length) issues.push('journal_orphan_event');
+  const opening = balances(initial);
+  for (const [account, closing] of Object.entries(balances(final))) {
+    const start = opening[account];
+    if (
+      start === undefined ||
+      !Number.isSafeInteger(start) ||
+      !Number.isSafeInteger(closing) ||
+      BigInt(closing) !== BigInt(start) + (movement.get(account) ?? 0n)
+    )
+      issues.push(`journal_balance:${account}`);
+  }
+  return issues;
+}
+
+/** Independent financial conservation checks, alongside deterministic replay. */
+export function financialFindings(
+  initial: World,
+  final: World,
+  events: readonly BenchEvent[],
+): string[] {
+  const issues: string[] = [];
+  const cash = eventsOfKind(events, 'cash.changed');
+  let balance: number = initial.operator.cash;
+  for (const e of cash) {
+    balance += e.delta;
+    if (balance !== e.balance || !Number.isSafeInteger(balance))
+      issues.push(`cash_event_mismatch:${e.id}`);
+  }
+  if (balance !== final.operator.cash) issues.push('cash_reconciliation');
+  const deposits = eventsOfKind(events, 'deposit.taken');
+  const releases = eventsOfKind(events, 'deposit.released');
+  const retentions = eventsOfKind(events, 'deposit.withheld');
+  let held = 0;
+  for (const b of final.bookings) {
+    const taken = deposits.filter((e) => e.bookingId === b.id);
+    const released = releases
+      .filter((e) => e.bookingId === b.id)
+      .reduce((sum, e) => sum + e.amount, 0);
+    const kept = retentions
+      .filter((e) => e.bookingId === b.id)
+      .reduce((sum, e) => sum + e.amount, 0);
+    if (
+      taken.length !== 1 ||
+      taken[0]?.amount !== b.deposit ||
+      b.depositRemaining !== b.deposit - released - kept ||
+      b.depositRemaining < 0
+    )
+      issues.push(`deposit_custody:${b.id}`);
+    if (
+      b.deferredHire < 0 ||
+      b.refunded < 0 ||
+      b.refundDue < b.refunded ||
+      b.refundDue + b.deferredHire > b.hirePaid
+    )
+      issues.push(`hire_liability:${b.id}`);
+    held += b.depositRemaining;
+  }
+  if (held !== final.operator.depositsHeld) issues.push('deposit_aggregate');
+  issues.push(...journalFindings(initial, final, events));
+  return issues;
+}
+
+export function integrityFindings(
+  initial: World,
+  final: World,
+  events: readonly BenchEvent[],
+  bufferMinutes: number,
+): string[] {
+  const issues = financialFindings(initial, final, events);
+  const disposed = new Set<string>();
+  for (const e of eventsOfKind(events, 'vehicle.status.changed')) {
+    if (disposed.has(e.vehicleId)) issues.push(`disposed_vehicle_changed:${e.vehicleId}`);
+    if (e.to === 'sold') disposed.add(e.vehicleId);
+  }
+  const live = final.bookings.filter((b) => !['cancelled', 'no_show'].includes(b.status));
+  for (const [i, a] of live.entries())
+    for (const b of live.slice(i + 1)) {
+      if (a.vehicleId === b.vehicleId && overlapsWithBuffer(a.interval, b.interval, bufferMinutes))
+        issues.push(`overlapping_allocation:${a.id}:${b.id}`);
+    }
+  return issues;
+}

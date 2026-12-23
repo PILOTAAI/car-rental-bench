@@ -17,7 +17,7 @@ export type Pence = number & { readonly [PENCE]: 'pence' };
 
 /** Assert an integer and brand it. Throws on a fractional or non-finite value. */
 export function pence(value: number): Pence {
-  if (!Number.isFinite(value) || !Number.isInteger(value)) {
+  if (!Number.isSafeInteger(value)) {
     throw new RangeError(`pence() requires a finite integer, received ${value}`);
   }
   return value as Pence;
@@ -28,7 +28,7 @@ export function roundPence(value: number): Pence {
   if (!Number.isFinite(value)) {
     throw new RangeError(`roundPence() requires a finite number, received ${value}`);
   }
-  return Math.round(value) as Pence;
+  return pence(Math.round(value));
 }
 
 /** Pence in, pounds out — for the one tool that deliberately answers in pounds. */
@@ -39,11 +39,11 @@ export function penceToPounds(value: Pence): number {
 export function addPence(...values: readonly Pence[]): Pence {
   let total = 0;
   for (const value of values) total += value;
-  return total as Pence;
+  return pence(total);
 }
 
 export function subPence(a: Pence, b: Pence): Pence {
-  return (a - b) as Pence;
+  return pence(a - b);
 }
 
 /** Scale by a ratio and round. Rounding happens once, at the end. */

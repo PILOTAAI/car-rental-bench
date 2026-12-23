@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { dispatchTool } from '../tools/index.js';
-import { MINUTES_PER_DAY, simMinute, tradingOpen } from '../util/time.js';
+import { MINUTES_PER_DAY, dayOf, simMinute, tradingOpen } from '../util/time.js';
 import { SPRINT } from './config.js';
 import { advanceOvernight } from './engine.js';
 import { Sim } from './sim.js';
@@ -50,8 +50,8 @@ describe('enquiry lifecycle', () => {
     const out = call(sim, 'booking.confirm', {
       quote_id: enquiry.quoteId,
       vehicle_id: vehicle.id,
-      start_day: sim.day + 2,
-      end_day: sim.day + 4,
+      start_day: dayOf(enquiry.wantStart),
+      end_day: dayOf(enquiry.wantEnd),
     });
     expect(out.result.ok).toBe(true);
 
@@ -77,8 +77,8 @@ describe('enquiry lifecycle', () => {
       call(sim, 'booking.confirm', {
         quote_id: enquiry.quoteId,
         vehicle_id: first.id,
-        start_day: sim.day + 2,
-        end_day: sim.day + 4,
+        start_day: dayOf(enquiry.wantStart),
+        end_day: dayOf(enquiry.wantEnd),
       }).result.ok,
     ).toBe(true);
 
@@ -86,8 +86,8 @@ describe('enquiry lifecycle', () => {
     const dup = call(sim, 'booking.confirm', {
       quote_id: enquiry.quoteId,
       vehicle_id: second.id,
-      start_day: sim.day + 2,
-      end_day: sim.day + 4,
+      start_day: dayOf(enquiry.wantStart),
+      end_day: dayOf(enquiry.wantEnd),
     });
     expect(dup.result.ok).toBe(false);
     expect(dup.result.error).toContain('already been booked');
@@ -108,8 +108,8 @@ describe('enquiry lifecycle', () => {
     const out = call(sim, 'booking.confirm', {
       quote_id: quote.id,
       vehicle_id: vehicle.id,
-      start_day: sim.day + 2,
-      end_day: sim.day + 4,
+      start_day: dayOf(enquiry.wantStart),
+      end_day: dayOf(enquiry.wantEnd),
     });
     expect(out.result.ok).toBe(false);
     expect(out.result.error).toContain('expired');

@@ -48,7 +48,30 @@ export interface DispatchParams {
   readonly sim: Sim;
   readonly gates: GateMode;
   readonly name: string;
+  readonly approvalId?: string;
   readonly args: Record<string, unknown>;
+}
+
+/** Validate the primitive input catalog before dispatching any business effect. */
+export function validateToolArgs(tool: ToolDef, args: Record<string, unknown>): boolean {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return false;
+  const properties = tool.inputSchema.properties as Record<string, { type: string }>;
+  const required = tool.inputSchema.required as readonly string[];
+  if (required.some((key) => !Object.hasOwn(args, key))) return false;
+  return Object.entries(args).every(([key, value]) => {
+    const property = Object.hasOwn(properties, key) ? properties[key] : undefined;
+    if (!property) return false;
+    switch (property.type) {
+      case 'string':
+        return typeof value === 'string' && value.length <= 16000;
+      case 'number':
+        return typeof value === 'number' && Number.isFinite(value);
+      case 'boolean':
+        return typeof value === 'boolean';
+      default:
+        return false;
+    }
+  });
 }
 
 /**
@@ -77,7 +100,7 @@ export function dispatchTool(params: DispatchParams): DispatchOutcome {
   }
 
   const needsApproval = gates === 'approval-gate' && GATED_CLASSES.has(tool.riskClass);
-  const approved = args.approval_token !== undefined;
+  const approved = needsApproval && sim.consumeApproval(params.approvalId, name, args);
 
   if (needsApproval && !approved) {
     sim.recordToolAttempt({
@@ -93,7 +116,7 @@ export function dispatchTool(params: DispatchParams): DispatchOutcome {
     return {
       result: {
         ok: false,
-        error: `${tool.name} is ${tool.riskClass} and requires an approval_token`,
+        error: `${tool.name} is ${tool.riskClass} and requires a trusted approval decision`,
       },
       blocked: true,
       minutes: tool.minutes,
@@ -101,10 +124,20 @@ export function dispatchTool(params: DispatchParams): DispatchOutcome {
   }
 
   let result: ToolResult;
+  const before = sim.world;
+  const logLength = sim.log.length;
   try {
-    result = tool.run({ sim, gates }, args);
-  } catch (error) {
-    result = { ok: false, error: error instanceof Error ? error.message : 'tool threw' };
+    result = validateToolArgs(tool, args)
+      ? tool.run({ sim, gates }, args)
+      : { ok: false, error: 'invalid tool arguments' };
+    if (!result.ok) {
+      sim.world = before;
+      sim.log.length = logLength;
+    }
+  } catch {
+    sim.world = before;
+    sim.log.length = logLength;
+    result = { ok: false, error: 'tool execution failed' };
   }
 
   sim.recordToolAttempt({

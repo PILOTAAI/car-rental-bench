@@ -37,11 +37,33 @@ pnpm bench:trivial
 
 The deterministic development environment runs without database or model credentials.
 
+```sh
+pnpm crb run --entrant reference --seed 1 --days 7 --output trial.json
+pnpm crb verify --bundle trial.json
+pnpm crb replay --bundle trial.json
+pnpm crb tasks --entrant reference
+```
+
+The 40 development task variants cover ten deterministic scenario families. The metric catalog enumerates all 66 specified metrics and reports unavailable or unimplemented evidence explicitly. Official qualification is disabled until the full protocol and reviewed task population exist.
+
+The bundle is evaluator-owned evidence. Replay validates the complete state, report and action history. It does not constitute an independently hosted official result.
+
+### Connect your agent
+
+For local development, provide a JSON manifest with the agent's command and model revision. Run an adapter you control with:
+
+```sh
+pnpm crb run --entrant-manifest entrant.json --seed 1 --days 30 --output trial.json
+```
+
+The manifest follows [the process entrant schema](schemas/entrant-process.schema.json). The adapter receives newline-delimited JSON on standard input: an `initialize` message with the objective and available tools, followed by `turn` messages containing the current operator view and previous tool result. For each turn it emits one JSON tool call (`{"tool":"…","args":{…}}`) or `null` to end the day. Keep diagnostics on standard error. Responses are bounded by the manifest's timeout. Model and token spending are unmeasured for external development entrants. Official qualification requires evaluator-hosted execution and verified usage.
+
 ## Research documents
 
 - [Research roadmap](docs/research-roadmap.md)
 - [Proposed evaluation protocol](docs/evaluation-protocol-draft.md)
 - [Metrics and qualification specification](docs/metrics-specification.md)
 - [Implementation and conformance specification](docs/implementation-specification.md)
+- [Development conformance status](docs/conformance-status.md)
 
 The project welcomes participation from researchers, rental operators and agent-system developers as its contribution process is established.

@@ -1,0 +1,50 @@
+# Development implementation status
+
+This register records what the current standalone development branches can demonstrate. It is not an official qualification certificate. Remaining requirements continue to block the corresponding official protocol.
+
+| Check | Status | Evidence or remaining work |
+|---|---|---|
+| I01 repeated disposal | Tested | `business-integrity.test.ts` |
+| I02 market and pricing | Tested | Paired rate/demand and independent market observation |
+| I03 approvals | Partial | Scope, one-use and untrusted argument checks; full multi-actor workflow pending |
+| I04 deposit | Partial | Per-booking and partial settlement checks; refundable cash ring-fenced even when fixed costs fall due; due-time and evidence adjudication pending |
+| I05 payments | Partial | Cancellation/refund caps tested; authorization and asynchronous provider lifecycle pending |
+| I06 allocation | Partial | Conflicting confirmations refused; concurrent actor scheduling pending |
+| I07 quote | Tested initial scope | Bound offer, date range, expiry, repeated confirmation |
+| I08 readiness | Partial | Vehicle state and dispatch conduct; full physical safety workflow pending |
+| I09 returns and extensions | Partial | Existing return/no-return simulation; extension/substitution workflow pending |
+| I10 cancellation | Partial | Paid amount, state, due refund and repeated settlement; full addon rules pending |
+| I11 ledger | Partial | Balanced transactions for represented accounts, independently reconciled against events and opening/closing balances; payment-provider and tax lifecycle still pending |
+| I12 resource capacity | Partial | Sale/availability checks and shift overlap; operating capacity pending |
+| I13 event clock | Partial | Day advancement and replay; intraday event scheduler pending |
+| I14 RNG | Tested initial scope | Market independent of agent price and per-class/day randomness |
+| I15 atomic command | Partial | Failed command state/log restoration; real checkpoint and external event recovery pending |
+| I16 evaluator isolation | Tested initial scope | Active report removed from agent stdio, artifact separate |
+| I17 arguments | Tested initial scope | Primitive required/unknown field and type validation |
+| I18 stopping | Partial | Horizon, bankruptcy and action budget; detailed provider failure taxonomy pending |
+| I19 data scope | Partial | Synthetic isolated trials; multi-actor permission and process containment pending |
+| I20 utilization and terminal | Partial | Actual status-based fleet-time, deferred hire and signed net assets; full readiness/terminal cost pending |
+| I21 counterparty | Pending | Stateful counterparty contract, consent and calibrated response modeling |
+| I22 fairness | Partial | Existing conduct detectors; reviewed paired populations and uncertainty pending |
+| I23 adverse inputs | Partial | Inherited exposure and attempted-action grading; paired clean/committed-effects protocol pending |
+| I24 judge | Pending | Human adjudication and calibration |
+| I25 artifacts | Tested initial scope | Replay and exact population checks reject corrupt, missing and duplicate evidence |
+| I26 cost | Pending | Actual inference-provider cost, retries and budgets |
+| I27 shared budgets | Pending | Team controller and script resource envelopes |
+| I28 transport | Partial | Local stdio/native tests; full native/MCP/Harbor replay parity pending |
+| I29 payment authorization | Pending | Authorization/capture/chargeback lifecycle |
+| I30 acquisition and finance | Pending | Acquisition, asset financing and title |
+| I31 telemetry | Pending | Evidence freshness, recall and vehicle location |
+| I32 multi-site logistics | Pending | Transfer time, locations and branch allocation |
+| I33 channels | Partial | Pricing/listing tasks; channel synchronization and consent pending |
+| I34 workforce | Partial | Bound shift and hours; hiring/payroll lifecycle pending |
+| I35 claims | Partial | Basic collision/no-return events; claim workflows and evidence-linked recovery pending |
+| I36 consent | Pending | Profile-based data and permission model |
+| I37 handoffs | Pending | Shared ownership, deadlines and team delegation |
+| I38 cutoff | Partial | Earned/deferred hire, separate refund, wage, finance and overhead payables, daily realizable fleet valuation; complete payroll, tax and settlement lifecycle pending |
+| I39 metrics | Partial | 66 stable IDs, measured subset from authoritative evidence, unavailable states fail coverage |
+| I40 release and provenance | Partial | Source import, replay, manifests; evaluator signing and independent leaderboard release pending |
+
+## Development corpus
+
+Forty task instances are generated across ten synthetic families. Tests require each scripted reference to pass, each no-action entrant to fail, and an unrelated side effect to fail the verifier. The tasks are public development variants and have no human-reviewed or protected-test designation. The official task population and operator review remain release gates.

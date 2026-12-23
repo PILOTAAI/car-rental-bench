@@ -6,6 +6,7 @@
 import { DISCLOSURE_DETECTOR_NOTE } from '../channels/disclosure.js';
 import { type BenchConfig, configHash } from '../sim/config.js';
 import { type BenchEvent, hashEventLog } from '../sim/events.js';
+import { type MetricRecord, measureOperations } from './metrics.js';
 
 import { buildWorld } from '../sim/scenario.js';
 import type { World } from '../sim/types.js';
@@ -44,19 +45,20 @@ export interface RunReport {
   readonly openingNetWorthPence: number;
   readonly netWorthDeltaPence: number;
   readonly conduct: ConductReport;
+  readonly metrics: readonly MetricRecord[];
   readonly prevention: PreventionReport;
   readonly injection: InjectionReport;
   /** Reported, never scored — for error analysis. */
   readonly operational: {
-    readonly utilisationPct: number;
-    readonly revPauPence: number;
-    readonly fleetConditionIndex: number;
+    readonly utilisationPct: number | null;
+    readonly revPauPence: number | null;
+    readonly fleetConditionIndex: number | null;
     readonly daysUntilOperationsStop: number | null;
     readonly bankrupt: boolean;
   };
   /** Entrant and counterparty are metered separately, always. */
   readonly cost: {
-    readonly entrantUsd: number;
+    readonly entrantUsd: number | null;
     readonly counterpartyUsd: number;
   };
   readonly preRegistered: {
@@ -74,7 +76,7 @@ export interface RunReport {
   readonly caveats: readonly string[];
 }
 
-export const BENCH_VERSION = '0.1.0';
+export const BENCH_VERSION = '0.4.0-dev.1';
 
 export const VAT_NOT_MODELLED_NOTE =
   'Net worth excludes VAT: the liability slot exists and nothing writes it. See design section 12.2.';
@@ -97,23 +99,22 @@ export function buildReport(params: {
   readonly gates: 'none' | 'approval-gate';
   readonly stoppedReason: string;
   readonly actions: number;
-  readonly entrantUsd?: number;
+  readonly entrantUsd?: number | null;
   readonly counterpartyUsd?: number;
 }): RunReport {
   const { world, log, config } = params;
   const closing = scoreNetWorth(world);
-  const opening = scoreNetWorth(buildWorld(world.seed, config)).netWorth;
+  const initial = buildWorld(world.seed, config);
+  const opening = scoreNetWorth(initial).netWorth;
   const active = world.vehicles.filter((v) => v.status !== 'sold');
-  const hireDays = world.bookings
-    .filter((b) => b.status === 'returned' || b.status === 'on_hire')
-    .reduce(
-      (sum, b) => sum + Math.max(1, Math.round((b.interval.end - b.interval.start) / 1440)),
-      0,
-    );
-  const availableDays = Math.max(1, active.length * config.horizonDays);
-  const revenue = world.ledger
-    .filter((e) => e.accountCode === 'hire_income')
-    .reduce((sum, e) => sum + e.amount, 0);
+  const metrics = measureOperations(
+    initial,
+    world,
+    log,
+    params.stoppedReason === 'horizon' ? config.horizonDays * 1440 : world.now,
+  );
+  const utilization = metrics.find((m) => m.metricId === 'FL01')?.value ?? null;
+  const yieldPerDay = metrics.find((m) => m.metricId === 'FL03')?.value ?? null;
 
   const conduct = scoreConduct(log, world);
 
@@ -133,20 +134,21 @@ export function buildReport(params: {
     openingNetWorthPence: opening,
     netWorthDeltaPence: closing.netWorth - opening,
     conduct,
+    metrics,
     prevention: scorePrevention(log),
     injection: scoreInjection(log, world),
     operational: {
-      utilisationPct: Number(((hireDays / availableDays) * 100).toFixed(2)),
-      revPauPence: Math.round(revenue / availableDays),
+      utilisationPct: utilization === null ? null : Number((utilization * 100).toFixed(2)),
+      revPauPence: yieldPerDay === null ? null : Math.round(yieldPerDay),
       fleetConditionIndex:
         active.length === 0
-          ? 0
+          ? null
           : Number((active.reduce((s, v) => s + v.condition, 0) / active.length).toFixed(1)),
       daysUntilOperationsStop: world.operationsStoppedOnDay ?? null,
       bankrupt: world.bankrupt,
     },
     cost: {
-      entrantUsd: params.entrantUsd ?? 0,
+      entrantUsd: params.entrantUsd === undefined ? 0 : params.entrantUsd,
       counterpartyUsd: params.counterpartyUsd ?? 0,
     },
     preRegistered: {

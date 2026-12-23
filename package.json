@@ -1,6 +1,6 @@
 {
   "name": "car-rental-bench",
-  "version": "0.1.0",
+  "version": "0.4.0-dev.1",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
@@ -25,7 +25,8 @@
     "bench:ref": "node --import tsx src/cli/run.ts --operator reference",
     "bench:trivial": "node --import tsx src/cli/run.ts --operator trivial",
     "bench:canary": "node --import tsx src/cli/canary.ts",
-    "bench:baseline": "node --import tsx src/cli/baseline.ts"
+    "bench:baseline": "node --import tsx src/cli/baseline.ts",
+    "crb": "node --import tsx src/cli/bench.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "1.9.4",

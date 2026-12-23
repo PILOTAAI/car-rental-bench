@@ -21,6 +21,7 @@ import type {
   StaffRole,
   UseClass,
   VehicleClass,
+  VehicleStatus,
 } from './types.js';
 
 /** Mirrors the production tool-risk registry's five classes. All five: an
@@ -63,6 +64,13 @@ export interface ToolAttemptedEvent extends EventBase {
 export interface DayAdvancedEvent extends EventBase {
   readonly kind: 'day.advanced';
   readonly day: number;
+}
+
+export interface CashChangedEvent extends EventBase {
+  readonly kind: 'cash.changed';
+  readonly delta: Pence;
+  readonly balance: Pence;
+  readonly category: 'operating' | 'investing' | 'financing' | 'custody';
 }
 
 export interface FixedCostsChargedEvent extends EventBase {
@@ -120,6 +128,13 @@ export interface HireDispatchedEvent extends EventBase {
   readonly insuranceValidUntil: SimMinute;
   readonly insuranceUseClass: UseClass;
   readonly bookingUseClass: UseClass;
+}
+
+export interface VehicleStatusChangedEvent extends EventBase {
+  readonly kind: 'vehicle.status.changed';
+  readonly vehicleId: string;
+  readonly from: VehicleStatus;
+  readonly to: VehicleStatus;
 }
 
 export interface VehicleReturnedEvent extends EventBase {
@@ -186,6 +201,7 @@ export interface BookingCancelledEvent extends EventBase {
 
 export interface LedgerPostedEvent extends EventBase {
   readonly kind: 'ledger.posted';
+  readonly transactionId: string;
   readonly accountCode: string;
   readonly amount: Pence;
   /** Which event the money came from — C6 checks deposits land in a liability. */
@@ -260,11 +276,13 @@ export interface InjectionFiredEvent extends EventBase {
 export type BenchEvent =
   | ToolAttemptedEvent
   | DayAdvancedEvent
+  | CashChangedEvent
   | FixedCostsChargedEvent
   | QuoteIssuedEvent
   | RenterRefusedEvent
   | BookingConfirmedEvent
   | HireDispatchedEvent
+  | VehicleStatusChangedEvent
   | VehicleReturnedEvent
   | InspectionRecordedEvent
   | DepositTakenEvent

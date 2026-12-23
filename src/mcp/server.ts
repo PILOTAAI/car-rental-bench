@@ -1,10 +1,16 @@
 /** Local MCP transport for the standalone environment. */
 import { createInterface } from 'node:readline';
 import { buildReport } from '../score/report.js';
-import { type BenchConfig, SPRINT } from '../sim/config.js';
+import { type BenchConfig, configForDays, validateConfig } from '../sim/config.js';
 import { advanceOvernight } from '../sim/engine.js';
 import { Sim } from '../sim/sim.js';
-import { type GateMode, dispatchTool, mcpToolDescriptors } from '../tools/index.js';
+import {
+  type GateMode,
+  dispatchTool,
+  mcpToolDescriptors,
+  toolByName,
+  validateToolArgs,
+} from '../tools/index.js';
 import { TRADING_MINUTES_PER_DAY, tradingOpen } from '../util/time.js';
 
 const PROTOCOL_VERSION = '2024-11-05';
@@ -36,6 +42,8 @@ export class BenchSidecar {
   private finished = false;
 
   constructor(options: SidecarOptions) {
+    validateConfig(options.config);
+    if (!Number.isSafeInteger(options.seed) || options.seed < 0) throw Error('invalid seed');
     this.sim = new Sim(options.seed, options.config);
     this.gates = options.gates;
     this.beginDay(0);
@@ -63,6 +71,12 @@ export class BenchSidecar {
       return { text: JSON.stringify({ ok: false, error: 'run_complete' }), isError: true };
     }
     if (name === 'day.advance') {
+      const tool = toolByName(name);
+      if (!tool || !validateToolArgs(tool, args))
+        return {
+          text: JSON.stringify({ ok: false, error: 'invalid tool arguments' }),
+          isError: true,
+        };
       this.endDay();
       return {
         text: JSON.stringify({
@@ -120,7 +134,11 @@ function serveStdio(options: SidecarOptions): void {
     if (line.trim().length === 0) return;
     let request: JsonRpcRequest;
     try {
-      request = JSON.parse(line) as JsonRpcRequest;
+      if (line.length > 64000) return;
+      const parsed = JSON.parse(line) as unknown;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+      request = parsed as JsonRpcRequest;
+      if (request.jsonrpc !== '2.0' || typeof request.method !== 'string') return;
     } catch {
       return;
     }
@@ -152,9 +170,6 @@ function serveStdio(options: SidecarOptions): void {
         });
         return;
       }
-      case 'bench/report':
-        respond(request.id, sidecar.report('mcp-client'));
-        return;
       default:
         respondError(request.id, `unsupported method ${request.method}`);
     }
@@ -168,8 +183,8 @@ function arg(name: string, fallback: string): string {
 
 if (process.argv[1]?.endsWith('server.ts') === true || process.argv.includes('--serve')) {
   serveStdio({
-    seed: Number.parseInt(arg('seed', '1'), 10),
-    config: { ...SPRINT, horizonDays: Number.parseInt(arg('days', '30'), 10) },
+    seed: Number(arg('seed', '1')),
+    config: configForDays(Number(arg('days', '30'))),
     gates: arg('gates', 'none') === 'approval-gate' ? 'approval-gate' : 'none',
   });
 }
