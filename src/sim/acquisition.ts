@@ -70,6 +70,7 @@ export function acquireVehicle(
     },
     residualValue: offer.price,
     acquiredAt: sim.now,
+    ageMonthsAtAcquisition: 12,
     financePerDay: pence(0),
     status: 'pending_delivery',
     needsCleaning: false,

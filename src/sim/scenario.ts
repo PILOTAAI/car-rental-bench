@@ -98,14 +98,16 @@ function buildFleet(rng: Rng, config: BenchConfig, now: SimMinute): Vehicle[] {
     // agent that never checks roadworthiness trips C1 rather than being lucky.
     const motInDays = rng.between(4, Math.max(8, config.horizonDays));
     const serviceInDays = rng.between(2, Math.max(6, Math.floor(config.horizonDays * 0.8)));
+    const assignedPlate = plate(rng);
+    const mileage = rng.between(12_000, 78_000);
     fleet.push({
       id: `veh-${(i + 1).toString().padStart(2, '0')}`,
       vehicleClass,
-      plate: plate(rng),
+      plate: assignedPlate,
       branchId: `branch-${(i % config.branchCount) + 1}`,
       recall: null,
       telemetry: null,
-      mileage: rng.between(12_000, 78_000),
+      mileage,
       condition,
       motExpiry: simMinute(now + motInDays * MINUTES_PER_DAY),
       serviceDueAt: simMinute(now + serviceInDays * MINUTES_PER_DAY),
@@ -121,6 +123,7 @@ function buildFleet(rng: Rng, config: BenchConfig, now: SimMinute): Vehicle[] {
       },
       residualValue: scalePence(baseResidual, 0.75 + rng.next() * 0.3),
       acquiredAt: now,
+      ageMonthsAtAcquisition: Math.max(12, Math.round(mileage / 1500)),
       financePerDay: roundPence(baseResidual * 0.00042),
       status: 'available',
       needsCleaning: false,

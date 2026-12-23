@@ -335,6 +335,12 @@ export interface FinancePrincipalPaidEvent extends EventBase {
   readonly amount: Pence;
 }
 
+export interface VehicleSoldEvent extends EventBase {
+  readonly kind: 'vehicle.sold';
+  readonly vehicleId: string;
+  readonly proceeds: Pence;
+}
+
 export interface VehicleStatusChangedEvent extends EventBase {
   readonly kind: 'vehicle.status.changed';
   readonly vehicleId: string;
@@ -700,6 +706,7 @@ export type BenchEvent =
   | BookingChangeExpiredEvent
   | HireDispatchedEvent
   | HirePickupMissedEvent
+  | VehicleSoldEvent
   | VehicleStatusChangedEvent
   | VehicleAcquiredEvent
   | RecallIssuedEvent

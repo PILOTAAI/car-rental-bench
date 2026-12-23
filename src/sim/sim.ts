@@ -212,14 +212,18 @@ export class Sim {
     return this.world.bookings.find((b) => b.id === id);
   }
 
-  updateVehicle(id: string, patch: Partial<Vehicle>): void {
+  updateVehicle(
+    id: string,
+    patch: Partial<Vehicle>,
+    valuationOrigin: 'fleet.valuation' | 'fleet.depreciation' = 'fleet.valuation',
+  ): void {
     const original = this.vehicle(id);
     if (!original) throw Error('unknown vehicle');
     const updated = { ...original, ...patch };
     const movement = subPence(realizableVehicleValue(updated), realizableVehicleValue(original));
     if (movement !== 0)
       this.postJournal(
-        updated.status === 'sold' ? 'fleet.disposal' : 'fleet.valuation',
+        updated.status === 'sold' ? 'fleet.disposal' : valuationOrigin,
         [
           { accountCode: 'fleet_assets', amount: movement },
           {
