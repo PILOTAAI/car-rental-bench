@@ -37,6 +37,14 @@ pnpm bench:trivial
 
 The deterministic development environment runs without database or model credentials.
 
+```sh
+pnpm crb run --entrant reference --seed 1 --days 7 --output trial.json
+pnpm crb verify --bundle trial.json
+pnpm crb replay --bundle trial.json
+```
+
+The bundle is evaluator-owned evidence. Replay validates the complete state, report and action history. It does not constitute an independently hosted official result.
+
 ## Research documents
 
 - [Research roadmap](docs/research-roadmap.md)

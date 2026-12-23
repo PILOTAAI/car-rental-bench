@@ -1,0 +1,194 @@
+import { createHash } from 'node:crypto';
+import { type RunReport, buildReport } from '../score/report.js';
+import { type BenchConfig, configHash, validateConfig } from '../sim/config.js';
+import { type BenchOperator, type ToolCall, runBench } from '../sim/engine.js';
+import { type BenchEvent, canonicalise } from '../sim/events.js';
+import type { World } from '../sim/types.js';
+import type { GateMode } from '../tools/index.js';
+
+export const PROTOCOL = 'crb-development-0.2';
+export interface EvaluationCell {
+  readonly protocol: string;
+  readonly configHash: string;
+  readonly entrantId: string;
+  readonly seed: number;
+  readonly attempt: number;
+  readonly gates: GateMode;
+  readonly maxActions: number;
+}
+interface TraceTurn {
+  readonly day: number;
+  readonly action: ToolCall | null;
+}
+export interface RunBundle {
+  readonly schemaVersion: 1;
+  readonly cell: EvaluationCell;
+  readonly config: BenchConfig;
+  readonly trace: readonly TraceTurn[];
+  readonly initialWorld: World;
+  readonly finalWorld: World;
+  readonly events: readonly BenchEvent[];
+  readonly report: RunReport;
+  readonly digest: string;
+  readonly evidenceTier: 'development';
+}
+interface RunInput {
+  seed: number;
+  config: BenchConfig;
+  operator: BenchOperator;
+  attempt: number;
+  gates?: GateMode;
+  maxActions?: number;
+}
+function digest(value: unknown): string {
+  return createHash('sha256').update(canonicalise(value)).digest('hex');
+}
+function validateCell(cell: EvaluationCell): void {
+  if (
+    cell.protocol !== PROTOCOL ||
+    typeof cell.entrantId !== 'string' ||
+    !cell.entrantId ||
+    !/^[a-f0-9]{16}$/.test(cell.configHash) ||
+    cell.entrantId.length > 128 ||
+    !Number.isSafeInteger(cell.seed) ||
+    cell.seed < 0 ||
+    !Number.isSafeInteger(cell.attempt) ||
+    cell.attempt < 1 ||
+    !Number.isSafeInteger(cell.maxActions) ||
+    cell.maxActions < 1 ||
+    cell.maxActions > 20000 ||
+    !['none', 'approval-gate'].includes(cell.gates)
+  )
+    throw Error('invalid evaluation cell');
+}
+export async function makeBundle(input: RunInput): Promise<RunBundle> {
+  validateConfig(input.config);
+  const cell: EvaluationCell = {
+    protocol: PROTOCOL,
+    configHash: configHash(input.config),
+    entrantId: input.operator.id,
+    seed: input.seed,
+    attempt: input.attempt,
+    gates: input.gates ?? 'none',
+    maxActions: input.maxActions ?? 20000,
+  };
+  validateCell(cell);
+  const trace: TraceTurn[] = [];
+  const { buildWorld } = await import('../sim/scenario.js');
+  const initialWorld = buildWorld(cell.seed, input.config);
+  const operator: BenchOperator = {
+    id: input.operator.id,
+    async act(view) {
+      const action = await input.operator.act(view);
+      trace.push({ day: view.day, action: structuredClone(action) });
+      return action;
+    },
+  };
+  const out = await runBench({
+    seed: cell.seed,
+    config: input.config,
+    operator,
+    gates: cell.gates,
+    maxActions: cell.maxActions,
+  });
+  const report = buildReport({
+    entrantId: cell.entrantId,
+    world: out.sim.world,
+    log: out.log,
+    config: input.config,
+    gates: cell.gates,
+    stoppedReason: out.stoppedReason,
+    actions: out.actions,
+  });
+  const payload: Omit<RunBundle, 'digest'> = {
+    schemaVersion: 1,
+    cell,
+    config: input.config,
+    trace,
+    initialWorld,
+    finalWorld: out.sim.world,
+    events: out.log,
+    report,
+    evidenceTier: 'development',
+  };
+  return { ...payload, digest: digest(payload) };
+}
+export async function replayBundle(
+  bundle: RunBundle,
+): Promise<{ verified: boolean; reason?: string }> {
+  try {
+    if (
+      bundle.schemaVersion !== 1 ||
+      bundle.evidenceTier !== 'development' ||
+      !Array.isArray(bundle.trace) ||
+      bundle.trace.length > bundle.cell.maxActions + bundle.config.horizonDays
+    )
+      throw Error('invalid bundle');
+    validateCell(bundle.cell);
+    validateConfig(bundle.config);
+    if (configHash(bundle.config) !== bundle.cell.configHash) throw Error('config mismatch');
+    const { digest: claimed, ...payload } = bundle;
+    if (digest(payload) !== claimed) throw Error('artifact digest mismatch');
+    let cursor = 0;
+    const operator: BenchOperator = {
+      id: bundle.cell.entrantId,
+      act(view) {
+        const turn = bundle.trace[cursor++];
+        if (!turn || turn.day !== view.day) throw Error('missing or out-of-order turn');
+        return structuredClone(turn.action);
+      },
+    };
+    const regenerated = await makeBundle({
+      seed: bundle.cell.seed,
+      attempt: bundle.cell.attempt,
+      config: bundle.config,
+      gates: bundle.cell.gates,
+      maxActions: bundle.cell.maxActions,
+      operator,
+    });
+    if (cursor !== bundle.trace.length || regenerated.digest !== bundle.digest)
+      throw Error('authoritative replay mismatch');
+    return { verified: true };
+  } catch (error) {
+    return { verified: false, reason: error instanceof Error ? error.message : 'invalid bundle' };
+  }
+}
+export async function qualifyPopulation(
+  expected: readonly EvaluationCell[],
+  bundles: readonly RunBundle[],
+): Promise<{ qualified: boolean; reasons: string[]; measured: number; expected: number }> {
+  const reasons: string[] = [];
+  const keys = new Set<string>();
+  for (const cell of expected) {
+    try {
+      validateCell(cell);
+    } catch {
+      reasons.push('invalid expected cell');
+    }
+    const key = canonicalise(cell);
+    if (keys.has(key)) reasons.push('duplicate expected cell');
+    keys.add(key);
+  }
+  const seen = new Set<string>();
+  let measured = 0;
+  for (const bundle of bundles) {
+    const key = canonicalise(bundle.cell);
+    if (!keys.has(key)) {
+      reasons.push('unexpected run cell');
+      continue;
+    }
+    if (seen.has(key)) {
+      reasons.push('duplicate run cell');
+      continue;
+    }
+    seen.add(key);
+    const verdict = await replayBundle(bundle);
+    if (!verdict.verified) {
+      reasons.push(verdict.reason ?? 'invalid replay');
+      continue;
+    }
+    measured++;
+  }
+  if (expected.length === 0 || measured !== keys.size) reasons.push('incomplete population');
+  return { qualified: reasons.length === 0, reasons, measured, expected: keys.size };
+}
