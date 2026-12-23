@@ -13,17 +13,24 @@ interface Allocation {
   shorteningCredit: number;
 }
 const same = (a: Interval, b: Interval) => a.start === b.start && a.end === b.end;
-function cutSegments(segments: Booking['hireSegments'], end: number) {
+function cutSegments(segments: Booking['hireSegments'], end: number, hourly = false) {
   return segments.flatMap((segment) => {
     if (segment.interval.start >= end) return [];
     if (segment.interval.end <= end) return [segment];
+    const basis = segment.pricingBasis ?? {
+      gross: segment.amount,
+      minutes: segment.interval.end - segment.interval.start,
+    };
     const amount = pence(
-      Number(
-        (BigInt(segment.amount) * BigInt(end - segment.interval.start)) /
-          BigInt(segment.interval.end - segment.interval.start),
-      ),
+      Number((BigInt(basis.gross) * BigInt(end - segment.interval.start)) / BigInt(basis.minutes)),
     );
-    return [{ interval: { start: segment.interval.start, end: simMinute(end) }, amount }];
+    return [
+      {
+        interval: { start: segment.interval.start, end: simMinute(end) },
+        amount,
+        ...(hourly ? { pricingBasis: basis } : {}),
+      },
+    ];
   });
 }
 const sumSegments = (segments: Booking['hireSegments']) =>
@@ -34,6 +41,10 @@ export function bookingChangeFindings(
   events: readonly BenchEvent[],
 ): string[] {
   const issues: string[] = [];
+  const hourly = initial.amendmentProfile === 'hourly';
+  if (initial.amendmentProfile !== final.amendmentProfile)
+    issues.push('booking_amendment_profile_changed');
+  const amendmentMinutes = hourly ? 60 : MINUTES_PER_DAY;
   const allocations = new Map<string, Allocation>();
   const requests = new Map(initial.bookingChanges.map((r) => [r.id, r]));
   const captures = eventsOfKind(events, 'payment.captured');
@@ -77,6 +88,11 @@ export function bookingChangeFindings(
       const extension = r.kind === 'extension';
       const shortening = r.kind === 'shortening';
       const base = b?.segments[0];
+      const originalBasis =
+        base?.pricingBasis ??
+        (base
+          ? { gross: base.amount, minutes: base.interval.end - base.interval.start }
+          : undefined);
       const quote = final.quotes.find((q) => q.id === r.extensionQuoteId);
       const duration = r.requestedInterval.end - r.originalInterval.end;
       if (
@@ -103,6 +119,7 @@ export function bookingChangeFindings(
         (extension
           ? r.shorteningCredit !== undefined ||
             !base ||
+            !originalBasis ||
             !quote ||
             quote.purpose !== 'extension' ||
             quote.renterId !== r.renterId ||
@@ -110,10 +127,17 @@ export function bookingChangeFindings(
             quote.expiresAt !== r.expiresAt ||
             quote.issuedAt !== r.issuedAt ||
             duration <= 0 ||
-            duration % MINUTES_PER_DAY !== 0 ||
+            duration % amendmentMinutes !== 0 ||
             r.requestedInterval.start !== r.originalInterval.start ||
             r.extraHire !==
-              ((base.amount / billableDays(base.interval)) * duration) / MINUTES_PER_DAY
+              (hourly
+                ? Math.round(
+                    (originalBasis.gross * duration) /
+                      (Math.ceil(originalBasis.minutes / MINUTES_PER_DAY) * MINUTES_PER_DAY),
+                  )
+                : ((base.amount / billableDays(base.interval)) * duration) / MINUTES_PER_DAY) ||
+            r.extraHire === undefined ||
+            r.extraHire <= 0
           : shortening
             ? !b ||
               r.extraHire !== undefined ||
@@ -121,12 +145,12 @@ export function bookingChangeFindings(
               r.requestedInterval.start !== r.originalInterval.start ||
               r.requestedInterval.end <= Math.max(e.at, r.originalInterval.start) ||
               duration >= 0 ||
-              duration % MINUTES_PER_DAY !== 0 ||
+              duration % amendmentMinutes !== 0 ||
               r.shorteningCredit === undefined ||
               r.shorteningCredit <= 0 ||
               r.shorteningCredit !==
                 sumSegments(b.segments) -
-                  sumSegments(cutSegments(b.segments, r.requestedInterval.end))
+                  sumSegments(cutSegments(b.segments, r.requestedInterval.end, hourly))
             : r.shorteningCredit !== undefined ||
               r.extraHire !== undefined ||
               r.extensionQuoteId !== undefined ||
@@ -190,7 +214,7 @@ export function bookingChangeFindings(
           },
         ];
       } else if (shortening) {
-        segments = cutSegments(b.segments, e.interval.end);
+        segments = cutSegments(b.segments, e.interval.end, hourly);
         const credit = sumSegments(b.segments) - sumSegments(segments);
         const refunds = eventsOfKind(events, 'refund.issued').filter(
           (f) =>

@@ -274,7 +274,11 @@ export interface Booking {
   readonly depositRemaining: Pence;
   readonly hirePaid: Pence;
   readonly shorteningCredit?: Pence;
-  readonly hireSegments: readonly { interval: Interval; amount: Pence }[];
+  readonly hireSegments: readonly {
+    interval: Interval;
+    amount: Pence;
+    pricingBasis?: { gross: Pence; minutes: number };
+  }[];
   readonly deferredHire: Pence;
   readonly vatDeferred?: Pence;
   readonly refundDue: Pence;
@@ -661,6 +665,7 @@ export interface World {
   readonly weeklyManualActionBudget?: number;
   readonly marketProfile?: 'bounded';
   readonly taxProfile: 'none' | 'output-vat' | 'vendor-input-vat';
+  readonly amendmentProfile?: 'hourly';
   readonly vatReturns: readonly VatReturn[];
   readonly seed: number;
   readonly analyticsProfile: 'basic' | 'scripted';
