@@ -47,10 +47,14 @@ export function transferVehicle(sim: Sim, vehicleId: string, toBranchId: string)
     cost,
   };
   sim.debitCash(cost);
-  sim.postJournal('fleet.transfer', [
-    { accountCode: 'cash', amount: pence(-cost) },
-    { accountCode: 'operating_expense', amount: cost },
-  ]);
+  sim.postJournal(
+    'fleet.transfer',
+    [
+      { accountCode: 'cash', amount: pence(-cost) },
+      { accountCode: 'operating_expense', amount: cost },
+    ],
+    vehicleId,
+  );
   sim.world = { ...sim.world, transfers: [...sim.world.transfers, t] };
   sim.updateVehicle(vehicleId, { status: 'in_transfer' });
   sim.emit({ kind: 'transfer.started', transfer: t });

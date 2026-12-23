@@ -41,6 +41,7 @@ export interface LedgerEntry {
   /** Increase or decrease in the account's normal balance, in pence. */
   readonly amount: Pence;
   readonly sourceEventId: string;
+  readonly vehicleId?: string;
 }
 
 /** The chart of accounts. Frozen synthetic rental accounts. */

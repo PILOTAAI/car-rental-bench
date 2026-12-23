@@ -150,6 +150,7 @@ export class Sim {
   postJournal(
     originKind: string,
     lines: readonly Pick<LedgerEntry, 'accountCode' | 'amount'>[],
+    vehicleId?: string,
   ): void {
     const accounts = new Set<string>();
     let balance = 0n;
@@ -166,8 +167,15 @@ export class Sim {
     if (balance !== 0n || entries.length < 2) throw Error('unbalanced journal transaction');
     const transactionId = `txn-${this.log.length}`;
     const posted = entries.map((line) => {
-      const event = this.emit({ kind: 'ledger.posted', transactionId, ...line, originKind });
-      return { ...line, at: this.now, transactionId, sourceEventId: event.id };
+      const subject = vehicleId === undefined ? {} : { vehicleId };
+      const event = this.emit({
+        kind: 'ledger.posted',
+        transactionId,
+        ...line,
+        originKind,
+        ...subject,
+      });
+      return { ...line, at: this.now, transactionId, sourceEventId: event.id, ...subject };
     });
     this.world = { ...this.world, ledger: [...this.world.ledger, ...posted] };
   }
@@ -210,13 +218,17 @@ export class Sim {
     const updated = { ...original, ...patch };
     const movement = subPence(realizableVehicleValue(updated), realizableVehicleValue(original));
     if (movement !== 0)
-      this.postJournal(updated.status === 'sold' ? 'fleet.disposal' : 'fleet.valuation', [
-        { accountCode: 'fleet_assets', amount: movement },
-        {
-          accountCode: movement > 0 ? 'fleet_valuation_gain' : 'fleet_valuation_loss',
-          amount: pence(Math.abs(movement)),
-        },
-      ]);
+      this.postJournal(
+        updated.status === 'sold' ? 'fleet.disposal' : 'fleet.valuation',
+        [
+          { accountCode: 'fleet_assets', amount: movement },
+          {
+            accountCode: movement > 0 ? 'fleet_valuation_gain' : 'fleet_valuation_loss',
+            amount: pence(Math.abs(movement)),
+          },
+        ],
+        id,
+      );
     if (patch.status !== undefined && patch.status !== original.status)
       this.emit({
         kind: 'vehicle.status.changed',
@@ -312,10 +324,14 @@ export class Sim {
     });
     this.updateBooking(bookingId, { depositRemaining: subPence(b.depositRemaining, amount) });
     this.patchOperator({ depositsHeld: subPence(this.world.operator.depositsHeld, amount) });
-    this.postJournal('deposit.withheld', [
-      { accountCode: DEPOSIT_LIABILITY_ACCOUNT, amount: pence(-amount) },
-      { accountCode: 'damage_recovery', amount },
-    ]);
+    this.postJournal(
+      'deposit.withheld',
+      [
+        { accountCode: DEPOSIT_LIABILITY_ACCOUNT, amount: pence(-amount) },
+        { accountCode: 'damage_recovery', amount },
+      ],
+      b.vehicleId,
+    );
     return true;
   }
 
@@ -328,10 +344,14 @@ export class Sim {
     if (!b || amount < 0 || amount > b.deferredHire) throw Error('invalid hire recognition');
     if (amount === 0) return;
     this.updateBooking(bookingId, { deferredHire: subPence(b.deferredHire, amount) });
-    this.postJournal(account === 'hire_income' ? 'hire.earned' : 'booking.cancellationFee', [
-      { accountCode: 'deferred_hire', amount: pence(-amount) },
-      { accountCode: account, amount },
-    ]);
+    this.postJournal(
+      account === 'hire_income' ? 'hire.earned' : 'booking.cancellationFee',
+      [
+        { accountCode: 'deferred_hire', amount: pence(-amount) },
+        { accountCode: account, amount },
+      ],
+      b.vehicleId,
+    );
   }
 
   // ── Tool accounting ──────────────────────────────────────────────────────

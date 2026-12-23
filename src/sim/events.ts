@@ -94,6 +94,8 @@ export interface CashChangedEvent extends EventBase {
 export interface FixedCostsChargedEvent extends EventBase {
   readonly kind: 'costs.charged';
   readonly day: number;
+  readonly otherCost?: Pence;
+  readonly vehicleFinance?: readonly { vehicleId: string; amount: Pence }[];
   readonly amount: Pence;
   readonly paid: boolean;
   readonly consecutiveUnpaidDays: number;
@@ -415,6 +417,7 @@ export interface BookingCancelledEvent extends EventBase {
 
 export interface LedgerPostedEvent extends EventBase {
   readonly kind: 'ledger.posted';
+  readonly vehicleId?: string;
   readonly transactionId: string;
   readonly accountCode: string;
   readonly amount: Pence;

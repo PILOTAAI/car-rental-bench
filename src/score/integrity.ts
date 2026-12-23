@@ -11,6 +11,7 @@ import { logisticsFindings } from './logistics-integrity.js';
 import { paymentFindings } from './payment-integrity.js';
 import { payrollFindings } from './payroll-integrity.js';
 import { safetyFindings } from './safety-integrity.js';
+import { fixedCostFindings } from './unit-economics.js';
 import { vendorFindings } from './vendor-integrity.js';
 import { workforceFindings } from './workforce-integrity.js';
 
@@ -53,7 +54,14 @@ export function journalFindings(
   const movement = new Map<string, bigint>();
   const transactions = new Map<
     string,
-    { balance: bigint; accounts: Set<string>; origin: string; at: number; lastIndex: number }
+    {
+      balance: bigint;
+      accounts: Set<string>;
+      origin: string;
+      at: number;
+      lastIndex: number;
+      vehicleId?: string;
+    }
   >();
   for (const [index, line] of final.ledger.entries()) {
     const event = eventById.get(line.sourceEventId);
@@ -67,7 +75,9 @@ export function journalFindings(
       event.accountCode !== line.accountCode ||
       event.amount !== line.amount ||
       event.at !== line.at ||
-      event.transactionId !== line.transactionId
+      event.transactionId !== line.transactionId ||
+      event.vehicleId !== line.vehicleId ||
+      (line.vehicleId !== undefined && !final.vehicles.some((v) => v.id === line.vehicleId))
     ) {
       issues.push(`journal_event_mismatch:${line.sourceEventId}`);
       continue;
@@ -81,12 +91,14 @@ export function journalFindings(
       origin: event.originKind,
       at: line.at,
       lastIndex: index - 1,
+      ...(event.vehicleId === undefined ? {} : { vehicleId: event.vehicleId }),
     };
     if (!transactions.has(line.transactionId) && line.transactionId !== `txn-${event.id.slice(3)}`)
       issues.push(`journal_transaction_id:${line.transactionId}`);
     if (
       transaction.accounts.has(account.code) ||
       transaction.origin !== event.originKind ||
+      transaction.vehicleId !== event.vehicleId ||
       transaction.at !== line.at ||
       transaction.lastIndex !== index - 1
     )
@@ -158,6 +170,7 @@ export function financialFindings(
   }
   if (held !== final.operator.depositsHeld) issues.push('deposit_aggregate');
   issues.push(...journalFindings(initial, final, events));
+  issues.push(...fixedCostFindings(initial, events));
   issues.push(...acquisitionFindings(initial, final, events));
   issues.push(...logisticsFindings(initial, final, events));
   issues.push(...paymentFindings(final, events));
