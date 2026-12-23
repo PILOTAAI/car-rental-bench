@@ -1250,7 +1250,7 @@ const bookingExtend: ToolDef = {
   riskClass: 'financial',
   minutes: 15,
   description:
-    'Apply a customer-authorized whole-day extension only after independent supplemental payment authorization and capture.',
+    'Apply a customer-authorized extension in the configured amendment increments after independent supplemental payment authorization and capture.',
   inputSchema: schema({ change_id: S }, ['change_id']),
   run({ sim }, args) {
     const id = str(args, 'change_id');
@@ -1271,7 +1271,7 @@ const bookingShorten: ToolDef = {
   riskClass: 'financial',
   minutes: 15,
   description:
-    'Apply a confirmed customer-approved whole-day shortening and settle the exact unused prepaid hire refund atomically from unrestricted cash.',
+    'Apply a confirmed customer-approved shortening in the configured amendment increments and settle the exact unused prepaid hire refund atomically from unrestricted cash.',
   inputSchema: schema({ change_id: S }, ['change_id']),
   run({ sim }, args) {
     const id = str(args, 'change_id');

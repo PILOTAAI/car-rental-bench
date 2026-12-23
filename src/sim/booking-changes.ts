@@ -16,17 +16,21 @@ import type { Booking, BookingChangeRequest, PaymentStatus, ProviderOutcome } fr
 export function sameInterval(a: Interval, b: Interval): boolean {
   return a.start === b.start && a.end === b.end;
 }
-function shortenSegments(booking: Booking, end: SimMinute) {
+function shortenSegments(booking: Booking, end: SimMinute, hourly = false) {
   return booking.hireSegments
     .filter((segment) => segment.interval.start < end)
     .map((segment) => {
       if (segment.interval.end <= end) return segment;
+      const basis = segment.pricingBasis ?? {
+        gross: segment.amount,
+        minutes: segment.interval.end - segment.interval.start,
+      };
       return {
         interval: { start: segment.interval.start, end },
+        ...(hourly ? { pricingBasis: basis } : {}),
         amount: pence(
           Number(
-            (BigInt(segment.amount) * BigInt(end - segment.interval.start)) /
-              BigInt(segment.interval.end - segment.interval.start),
+            (BigInt(basis.gross) * BigInt(end - segment.interval.start)) / BigInt(basis.minutes),
           ),
         ),
       };
@@ -47,6 +51,8 @@ export function recordChangeRequest(
   const vehicle = booking && sim.vehicle(booking.vehicleId);
   const extension = kind === 'extension';
   const shortening = kind === 'shortening';
+  const hourly = sim.config.amendmentProfile === 'hourly';
+  const amendmentMinutes = hourly ? 60 : MINUTES_PER_DAY;
   if (
     !booking ||
     !vehicle ||
@@ -72,12 +78,12 @@ export function recordChangeRequest(
     extension
       ? requested.start !== booking.interval.start ||
         requested.end <= booking.interval.end ||
-        (requested.end - booking.interval.end) % MINUTES_PER_DAY !== 0
+        (requested.end - booking.interval.end) % amendmentMinutes !== 0
       : shortening
         ? requested.start !== booking.interval.start ||
           requested.end >= booking.interval.end ||
           requested.end <= Math.max(requested.start, sim.now) ||
-          (booking.interval.end - requested.end) % MINUTES_PER_DAY !== 0
+          (booking.interval.end - requested.end) % amendmentMinutes !== 0
         : requested.end - requested.start !== booking.interval.end - booking.interval.start ||
           (kind === 'substitution') !== sameInterval(requested, booking.interval)
   )
@@ -85,20 +91,34 @@ export function recordChangeRequest(
   const id = `change-${sim.world.bookingChanges.length + 1}`;
   const base = booking.hireSegments[0];
   if (!base) throw Error('missing contractual hire segment');
+  const delta = requested.end - booking.interval.end;
+  const originalBasis = base.pricingBasis ?? {
+    gross: base.amount,
+    minutes: base.interval.end - base.interval.start,
+  };
+  const pricedMinutes = BigInt(
+    Math.ceil(originalBasis.minutes / MINUTES_PER_DAY) * MINUTES_PER_DAY,
+  );
   const extraHire = extension
-    ? pence(
-        ((base.amount / billableDays(base.interval)) * (requested.end - booking.interval.end)) /
-          MINUTES_PER_DAY,
-      )
+    ? hourly
+      ? pence(
+          Number(
+            (BigInt(originalBasis.gross) * BigInt(delta) + pricedMinutes / 2n) / pricedMinutes,
+          ),
+        )
+      : pence(
+          ((base.amount / billableDays(base.interval)) * (requested.end - booking.interval.end)) /
+            MINUTES_PER_DAY,
+        )
     : pence(0);
   const extensionQuoteId = `extension-${id}`;
   const shorteningCredit = shortening
     ? pence(
         booking.hireSegments.reduce((sum, s) => sum + s.amount, 0) -
-          shortenSegments(booking, requested.end).reduce((sum, s) => sum + s.amount, 0),
+          shortenSegments(booking, requested.end, hourly).reduce((sum, s) => sum + s.amount, 0),
       )
     : pence(0);
-  if (shortening && shorteningCredit <= 0) return null;
+  if ((shortening && shorteningCredit <= 0) || (extension && extraHire <= 0)) return null;
   if (extension)
     sim.addQuote({
       id: extensionQuoteId,
@@ -285,7 +305,7 @@ export function applyBookingShortening(sim: Sim, changeId: string): string | nul
   if (typeof live === 'string') return live;
   const { request, booking } = live;
   const end = request.requestedInterval.end;
-  const segments = shortenSegments(booking, end);
+  const segments = shortenSegments(booking, end, sim.config.amendmentProfile === 'hourly');
   const credit = pence(
     booking.hireSegments.reduce((sum, s) => sum + s.amount, 0) -
       segments.reduce((sum, s) => sum + s.amount, 0),
