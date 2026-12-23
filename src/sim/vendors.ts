@@ -3,6 +3,7 @@ import { MINUTES_PER_DAY, simMinute } from '../util/time.js';
 import { vehicleReadinessFailure } from './readiness.js';
 import type { Sim } from './sim.js';
 import type { ServiceOrder } from './types.js';
+import { recordVendorInputVat } from './vat.js';
 
 function update(sim: Sim, order: ServiceOrder, patch: Partial<ServiceOrder>): void {
   sim.world = {
@@ -82,10 +83,17 @@ export function completeServices(sim: Sim): void {
     if (!vehicle || vehicle.status !== 'in_service') throw Error('invalid service work state');
     const invoiceDueAt =
       order.paymentTerms === 'invoice' ? simMinute(sim.now + 7 * MINUTES_PER_DAY) : null;
+    const inputTax =
+      sim.world.taxProfile === 'vendor-input-vat' && order.kind === 'service'
+        ? recordVendorInputVat(sim, order.id, order.cost)
+        : pence(0);
     sim.postJournal(
       'vendor.serviceCompleted',
       [
-        { accountCode: 'operating_expense', amount: order.cost },
+        { accountCode: 'operating_expense', amount: pence(order.cost - inputTax) },
+        ...(inputTax > 0
+          ? [{ accountCode: 'vat_payable' as const, amount: pence(-inputTax) }]
+          : []),
         {
           accountCode: order.paymentTerms === 'prepaid' ? 'vendor_prepayments' : 'vendor_payable',
           amount: order.paymentTerms === 'prepaid' ? pence(-order.cost) : order.cost,

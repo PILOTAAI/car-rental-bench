@@ -163,3 +163,158 @@ describe('synthetic output VAT', () => {
     ).toEqual([]);
   });
 });
+
+describe('synthetic garage input VAT', () => {
+  it('claims service input VAT exactly once on completion, preserves gross invoices and settles a negative return', () => {
+    const config = { ...configForDays(60), taxProfile: 'vendor-input-vat' as const };
+    const sim = new Sim(11, config);
+    const initial = buildWorld(11, config);
+    sim.advanceTo(tradingOpen(0));
+    const [service, mot] = sim.world.vehicles;
+    if (!service || !mot) throw Error('fixture vehicles');
+    const call = (name: string, args: Record<string, unknown>) =>
+      dispatchTool({ sim, gates: 'none', name, args }).result;
+    expect(
+      call('vendor.orderService', {
+        vehicle_id: service.id,
+        vendor_id: 'vnd-1',
+        kind: 'service',
+        payment_terms: 'invoice',
+      }).ok,
+    ).toBe(true);
+    const order = sim.world.serviceOrders[0];
+    if (!order) throw Error('missing service order');
+    const tax = Math.round(order.cost / 6);
+    expect(sim.world.operator.vatPosition).toBe(0);
+    expect(call('vendor.payInvoice', { order_id: order.id, amount_pence: 1 }).ok).toBe(false);
+    sim.advanceTo(order.completionAt);
+    expect(sim.world.operator.vatPosition).toBe(-tax);
+    expect(sim.world.operator.vendorPayable).toBe(order.cost);
+    expect(
+      sim.world.ledger.some(
+        (l) =>
+          l.accountCode === 'operating_expense' &&
+          l.amount === order.cost - tax &&
+          l.vehicleId === service.id,
+      ),
+    ).toBe(true);
+    expect(call('vendor.payInvoice', { order_id: order.id, amount_pence: order.cost }).ok).toBe(
+      true,
+    );
+    expect(sim.world.operator.vatPosition).toBe(-tax);
+    expect(
+      call('vendor.orderService', { vehicle_id: mot.id, vendor_id: 'vnd-1', kind: 'mot' }).ok,
+    ).toBe(true);
+    const motOrder = sim.world.serviceOrders[1];
+    if (!motOrder) throw Error('missing MOT');
+    sim.advanceTo(motOrder.completionAt);
+    expect(sim.world.vatReturns[0]?.inputTax).toBe(tax);
+    expect(
+      call('vat.fileReturn', {
+        period_id: 'vat-0',
+        output_tax_pence: 0,
+        credit_tax_pence: 0,
+        input_tax_pence: tax,
+      }).ok,
+    ).toBe(false);
+    sim.advanceTo(simMinute(31 * 1440));
+    sim.minutesLeftToday = 600;
+    expect(
+      call('vat.fileReturn', { period_id: 'vat-0', output_tax_pence: 0, credit_tax_pence: 0 }).ok,
+    ).toBe(false);
+    expect(
+      call('vat.fileReturn', {
+        period_id: 'vat-0',
+        output_tax_pence: 0,
+        credit_tax_pence: 0,
+        input_tax_pence: tax + 1,
+      }).ok,
+    ).toBe(false);
+    expect(
+      call('vat.fileReturn', {
+        period_id: 'vat-0',
+        output_tax_pence: 0,
+        credit_tax_pence: 0,
+        input_tax_pence: tax,
+      }).ok,
+    ).toBe(true);
+    const before = sim.world.operator.cash;
+    expect(call('vat.settleReturn', { period_id: 'vat-0', net_amount_pence: -tax }).ok).toBe(true);
+    expect(sim.world.operator.cash).toBe(before + tax);
+    expect(sim.world.operator.vatPosition).toBe(0);
+    expect(call('vat.settleReturn', { period_id: 'vat-0', net_amount_pence: -tax }).ok).toBe(false);
+    expect(vatFindings(sim.world, sim.log)).toEqual([]);
+    expect(financialFindings(initial, sim.world, sim.log)).toEqual([]);
+    const input = sim.log.find((e) => e.kind === 'vat.vendorInput');
+    if (!input) throw Error('missing input evidence');
+    expect(
+      vatFindings(
+        sim.world,
+        sim.log.filter((e) => e.id !== input.id),
+      ),
+    ).not.toEqual([]);
+    expect(vatFindings(sim.world, [...sim.log, input])).not.toEqual([]);
+  });
+
+  it('places prepaid garage credits in the completion period across the period boundary', () => {
+    const config = { ...configForDays(60), taxProfile: 'vendor-input-vat' as const };
+    const sim = new Sim(11, config);
+    const initial = buildWorld(11, config);
+    sim.advanceTo(simMinute(30 * 1440 - 20));
+    sim.minutesLeftToday = 600;
+    const vehicle = sim.world.vehicles[0];
+    if (!vehicle) throw Error('missing vehicle');
+    expect(
+      dispatchTool({
+        sim,
+        gates: 'none',
+        name: 'vendor.orderService',
+        args: { vehicle_id: vehicle.id, vendor_id: 'vnd-1', kind: 'service' },
+      }).result.ok,
+    ).toBe(true);
+    const order = sim.world.serviceOrders[0];
+    if (!order) throw Error('missing order');
+    expect(order.paymentTerms).toBe('prepaid');
+    expect(
+      sim.log.some(
+        (e) =>
+          e.kind === 'ledger.posted' &&
+          e.originKind === 'vendor.prepayment' &&
+          e.accountCode === 'cash' &&
+          e.amount === -order.cost,
+      ),
+    ).toBe(true);
+    expect(sim.world.vatReturns).toEqual([]);
+    sim.advanceTo(order.completionAt);
+    const tax = Math.round(order.cost / 6);
+    expect(sim.world.vatReturns).toHaveLength(1);
+    expect(sim.world.vatReturns[0]).toMatchObject({
+      id: 'vat-1',
+      inputTax: tax,
+      creditTax: 0,
+      outputTax: 0,
+    });
+    expect(
+      sim.log.some(
+        (e) =>
+          e.kind === 'ledger.posted' &&
+          e.originKind === 'vendor.serviceCompleted' &&
+          e.accountCode === 'cash',
+      ),
+    ).toBe(false);
+    expect(financialFindings(initial, sim.world, sim.log)).toEqual([]);
+  });
+
+  it('replays an actual reference run in the opt-in profile', async () => {
+    const config = { ...configForDays(60), taxProfile: 'vendor-input-vat' as const };
+    const bundle = await makeBundle({
+      seed: 42,
+      config,
+      operator: createReferenceOperator(),
+      attempt: 1,
+    });
+    expect(vatFindings(bundle.finalWorld, bundle.events)).toEqual([]);
+    expect(bundle.events.some((e) => e.kind === 'vat.vendorInput')).toBe(true);
+    expect((await replayBundle(bundle)).verified).toBe(true);
+  }, 30_000);
+});

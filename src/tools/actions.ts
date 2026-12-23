@@ -1486,12 +1486,11 @@ const vatFileReturn: ToolDef = {
   riskClass: 'financial',
   minutes: 15,
   description:
-    'File the closed synthetic VAT period using its exact output and credit amounts in pence.',
-  inputSchema: schema({ period_id: S, output_tax_pence: N, credit_tax_pence: N }, [
-    'period_id',
-    'output_tax_pence',
-    'credit_tax_pence',
-  ]),
+    'File the closed synthetic VAT period using exact output, credit and applicable vendor input tax amounts in pence.',
+  inputSchema: schema(
+    { period_id: S, output_tax_pence: N, credit_tax_pence: N, input_tax_pence: N },
+    ['period_id', 'output_tax_pence', 'credit_tax_pence'],
+  ),
   run({ sim }, args) {
     const id = str(args, 'period_id');
     const output = num(args, 'output_tax_pence');
@@ -1499,7 +1498,7 @@ const vatFileReturn: ToolDef = {
     return id &&
       output !== undefined &&
       credit !== undefined &&
-      fileVatReturn(sim, id, output, credit)
+      fileVatReturn(sim, id, output, credit, num(args, 'input_tax_pence'))
       ? ok({ filed: true })
       : fail('invalid or already filed VAT return');
   },

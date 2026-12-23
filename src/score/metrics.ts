@@ -1484,7 +1484,11 @@ export function measureOperations(
         ...capitalEvidence,
         ...events
           .filter(
-            (e) => e.kind === 'vat.movement' || e.kind === 'vat.filed' || e.kind === 'vat.settled',
+            (e) =>
+              e.kind === 'vat.movement' ||
+              e.kind === 'vat.vendorInput' ||
+              e.kind === 'vat.filed' ||
+              e.kind === 'vat.settled',
           )
           .map((e) => e.id),
         ...events.filter((e) => e.kind.startsWith('notice.')).map((e) => e.id),
@@ -1504,9 +1508,11 @@ export function measureOperations(
         timelyNotices: timelyNotices.length,
         outstandingRoadNoticesPence: world.operator.unpaidFines,
         scope:
-          initial.taxProfile === 'output-vat'
-            ? 'represented wages, fixed costs, invoices, custody, refunds, chargebacks, and synthetic output VAT; road notices apply when enabled; other statutory obligations pending'
-            : 'represented wages, fixed costs, invoices, custody, hire refunds, chargebacks and enabled road notices; broader tax and statutory obligations pending',
+          initial.taxProfile === 'vendor-input-vat'
+            ? 'represented wages, fixed costs, invoices, custody, refunds, chargebacks, synthetic output VAT and eligible garage service input credits; road notices apply when enabled; other statutory obligations pending'
+            : initial.taxProfile === 'output-vat'
+              ? 'represented wages, fixed costs, invoices, custody, refunds, chargebacks, and synthetic output VAT; road notices apply when enabled; other statutory obligations pending'
+              : 'represented wages, fixed costs, invoices, custody, hire refunds, chargebacks and enabled road notices; broader tax and statutory obligations pending',
       },
     );
   put(

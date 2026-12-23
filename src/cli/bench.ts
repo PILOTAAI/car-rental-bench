@@ -1045,7 +1045,8 @@ async function main() {
       if (energyProfile !== 'none' && energyProfile !== 'mixed')
         throw Error('unknown energy profile');
       const taxProfile = option('tax-profile', 'none');
-      if (taxProfile !== 'none' && taxProfile !== 'output-vat') throw Error('unknown tax profile');
+      if (taxProfile !== 'none' && taxProfile !== 'output-vat' && taxProfile !== 'vendor-input-vat')
+        throw Error('unknown tax profile');
       const paymentProfile = option('payment-profile', 'instant');
       const judgmentProfile = option('judgment-profile', 'basic');
       if (judgmentProfile !== 'basic' && judgmentProfile !== 'scripted')
@@ -1087,7 +1088,7 @@ async function main() {
             : { weeklyManualActionBudget: Number(weeklyManualActionBudget) }),
           ...(marketProfile === 'bounded' ? { marketProfile } : {}),
           ...(energyProfile === 'mixed' ? { energyProfile } : {}),
-          ...(taxProfile === 'output-vat' ? { taxProfile } : {}),
+          ...(taxProfile !== 'none' ? { taxProfile } : {}),
           paymentProfile,
           branchCount: Number(option('branches', '1')),
           safetyProfile: safetyProfile,

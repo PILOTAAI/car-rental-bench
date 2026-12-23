@@ -31,7 +31,7 @@ export interface BenchConfig {
   readonly weeklyManualActionBudget?: number;
   readonly marketProfile?: 'legacy' | 'bounded';
   readonly energyProfile?: 'none' | 'mixed';
-  readonly taxProfile?: 'none' | 'output-vat';
+  readonly taxProfile?: 'none' | 'output-vat' | 'vendor-input-vat';
   readonly paymentProfile: 'instant' | 'scripted';
   readonly safetyProfile: 'basic' | 'scripted';
   readonly workforceProfile: 'basic' | 'scheduled';
@@ -101,7 +101,10 @@ export function validateConfig(config: BenchConfig): void {
     throw Error('unknown market profile');
   if (config.energyProfile !== undefined && !['none', 'mixed'].includes(config.energyProfile))
     throw Error('unknown energy profile');
-  if (config.taxProfile !== undefined && !['none', 'output-vat'].includes(config.taxProfile))
+  if (
+    config.taxProfile !== undefined &&
+    !['none', 'output-vat', 'vendor-input-vat'].includes(config.taxProfile)
+  )
     throw Error('unknown tax profile');
   if (config.mode !== 'D' || !config.name || config.name.length > 64)
     throw Error('unsupported configuration');
