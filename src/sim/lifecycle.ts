@@ -17,6 +17,7 @@ import { nextPayrollDeadline, processPayroll } from './payroll.js';
 import { processPhysicalWork, requestCleaning, reserveHandover } from './physical-work.js';
 import { vehicleReadinessFailure } from './readiness.js';
 import { processRefundTransfers } from './refund-delivery.js';
+import { processReservationHolds } from './reservation-holds.js';
 import type { Sim } from './sim.js';
 import { feedbackDeadline, processFeedback } from './transparency.js';
 import type { Booking, Vehicle } from './types.js';
@@ -224,6 +225,7 @@ export function processLifecycle(sim: Sim): void {
   deliverAcquisitions(sim);
   completeTransfers(sim);
   expireBookingChanges(sim);
+  processReservationHolds(sim);
   processPayments(sim);
   processRefundTransfers(sim);
   processClaims(sim);
@@ -308,6 +310,8 @@ export function advanceLifecycle(sim: Sim, target: SimMinute): void {
     }
     for (const r of sim.world.transfers) if (r.arrivedAt === null) consider(r.dueAt);
     for (const r of sim.world.acquisitions) if (r.deliveredAt === null) consider(r.deliveryAt);
+    for (const hold of sim.world.reservationHolds ?? [])
+      if (hold.status === 'active') consider(hold.expiresAt);
     for (const request of sim.world.bookingChanges)
       if (request.status === 'pending') consider(request.expiresAt);
     for (const booking of sim.world.bookings) {

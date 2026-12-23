@@ -216,7 +216,7 @@ export function integrityFindings(
   const issues = financialFindings(initial, final, events);
   issues.push(...customerFindings(initial, final, events));
   issues.push(...bookingChangeFindings(initial, final, events));
-  issues.push(...capacityFindings(initial, events));
+  issues.push(...capacityFindings(initial, events, final));
   issues.push(...safetyFindings(initial, final, events));
   issues.push(...workforceFindings(initial, final, events));
   issues.push(...analyticsFindings(initial, final, events));

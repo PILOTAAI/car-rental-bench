@@ -243,6 +243,20 @@ export type BookingStatus =
   | 'overdue'
   | 'loss_closed';
 
+export interface ReservationHold {
+  readonly id: string;
+  readonly quoteId: string;
+  readonly renterId: string;
+  readonly vehicleId: string;
+  readonly branchId: string;
+  readonly interval: Interval;
+  readonly heldAt: SimMinute;
+  readonly expiresAt: SimMinute;
+  readonly status: 'active' | 'released' | 'expired' | 'converted';
+  readonly closedAt: SimMinute | null;
+  readonly bookingId: string | null;
+}
+
 export interface BookingChangeRequest {
   readonly id: string;
   readonly bookingId: string;
@@ -684,6 +698,8 @@ export interface World {
   readonly taxProfile: 'none' | 'output-vat' | 'vendor-input-vat';
   readonly amendmentProfile?: 'hourly';
   readonly tariffProfile?: 'hourly';
+  readonly holdProfile?: 'quote-hold';
+  readonly reservationHolds?: readonly ReservationHold[];
   readonly vatReturns: readonly VatReturn[];
   readonly seed: number;
   readonly analyticsProfile: 'basic' | 'scripted';
