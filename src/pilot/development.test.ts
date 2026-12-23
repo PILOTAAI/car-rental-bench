@@ -19,6 +19,18 @@ describe('development pilot', () => {
           operations: { pairs: 2 },
         },
       });
+      expect(manifest.summary.metricCoverage).toHaveLength(66);
+      expect(new Set(manifest.summary.metricCoverage.map((m) => m.metricId)).size).toBe(66);
+      expect(
+        manifest.summary.metricCoverage.find((m) => m.metricId === 'AG01')?.measuredTracks,
+      ).toContain('tasks');
+      expect(
+        manifest.summary.metricCoverage.find((m) => m.metricId === 'SYS01')?.measuredTracks,
+      ).toContain('teams');
+      expect(
+        manifest.summary.metricCoverage.find((m) => m.metricId === 'ROB02')?.measuredTracks,
+      ).toContain('robustness');
+      expect(manifest.summary.missingMeasuredMetrics).toContain('EFF01');
       expect(await verifyDevelopmentPilot(dir)).toMatchObject({
         verified: true,
         officialQualified: false,

@@ -79,3 +79,7 @@ The six-seed paired 365-day control profile uses bounded market demand, mixed-fl
 | 46 | 276 | −18,755.47 | 102 | −19,454.62 |
 
 All twelve episodes replayed successfully. Four of six reference runs and all six idle runs became bankrupt. Neither control recorded a deterministic conduct violation after correcting the matched-pair detector to require actual equivalent opportunities and observed decisions. The reference's mean paired net asset change relative to idle was −£7,896.84 (exploratory seed-cluster interval £−12,814.37 to £−3,276.24). The idle policy's earlier bankruptcy shortens its operating exposure, so this result is a business-calibration finding. Independent review of rates, demand, costs, fleet depreciation, survival and same-information reference policy is required before season scoring can qualify. The result provides no evidence about a human, model or Pylota entrant.
+
+### Development metric evidence, 0.9.0-dev.31
+
+The full replay-verified public pilot measures 58 of the 66 catalogued metric IDs across its four tracks. COM10, FL10, FIN08, RSK03, GOV02, ROB01, EFF01 and EFF03 have no measured entry in this particular population. Targeted development tests exercise some of these metrics, including synthetic adverse-input outcomes and scheduled work, but the pilot does not establish their population-level coverage. The manifest carries the per-track evidence inventory and missing IDs, so a successful replay cannot silently imply full metric coverage or official qualification.
