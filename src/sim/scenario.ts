@@ -314,6 +314,7 @@ export function buildWorld(seed: number, config: BenchConfig): World {
 
   return {
     seed,
+    ...(config.noticeProfile === 'scripted' ? { roadNotices: [] } : {}),
     ...(config.automationProfile === 'scheduled' ? { listingAutomations: [] } : {}),
     ...(config.weeklyManualActionBudget === undefined
       ? {}

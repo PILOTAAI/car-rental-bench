@@ -25,6 +25,7 @@ interface VehicleRow {
   workforce_scheduled: boolean;
   analytics_enabled: boolean;
   tax_enabled?: boolean;
+  notices_enabled?: boolean;
   energy_kind?: string;
   energy_level_percent?: number;
   energy_cost_pence?: number;
@@ -57,6 +58,9 @@ interface BookingRow {
   id: string;
   status: string;
   vehicle_id: string;
+  renter_id: string;
+  start_minute: number;
+  end_minute: number;
   end_day: number;
   deposit_remaining_pence: number;
 }
@@ -87,6 +91,15 @@ export function createReferenceOperator(): BenchOperator {
   let vehicles: VehicleRow[] = [];
   let enquiries: EnquiryRow[] = [];
   let bookings: BookingRow[] = [];
+  let notices: {
+    notice_id: string;
+    vehicle_id: string;
+    kind: string;
+    occurred_minute: number;
+    due_minute: number;
+    amount_pence: number;
+    status: string;
+  }[] = [];
   let vat: {
     period_id: string;
     closed: boolean;
@@ -180,6 +193,7 @@ export function createReferenceOperator(): BenchOperator {
           };
         }),
       );
+    else if (call.tool === 'notice.list' && rows) notices = rows as typeof notices;
     else if (call.tool === 'vat.returns' && rows) vat = rows as typeof vat;
     else if (call.tool === 'enquiries.list' && rows) enquiries = rows as EnquiryRow[];
     else if (call.tool === 'enquiry.clarify' && typeof view.lastResult === 'object') {
@@ -221,6 +235,7 @@ export function createReferenceOperator(): BenchOperator {
   function vetPlan(): ToolCall[] {
     const seen = new Set<string>();
     const plan: ToolCall[] = [];
+    if (vehicles.some((v) => v.notices_enabled)) plan.push({ tool: 'notice.list', args: {} });
     if (vehicles.some((v) => v.tax_enabled)) plan.push({ tool: 'vat.returns', args: {} });
     if (vehicles.some((v) => v.workforce_scheduled)) plan.push({ tool: 'staff.rota', args: {} });
     if (vehicles.some((v) => v.analytics_enabled))
@@ -243,6 +258,25 @@ export function createReferenceOperator(): BenchOperator {
   function actPlan(today: number, horizonDays: number): ToolCall[] {
     const plan: ToolCall[] = [];
     const plannedVehicles = new Set<string>();
+    for (const n of notices.filter((n) => n.status === 'open')) {
+      const b = bookings.find(
+        (b) =>
+          b.vehicle_id === n.vehicle_id &&
+          b.status === 'returned' &&
+          b.start_minute <= n.occurred_minute &&
+          b.end_minute > n.occurred_minute,
+      );
+      if (n.kind === 'penalty' && b && n.due_minute > today * 1440 + 600)
+        plan.push({
+          tool: 'notice.nominate',
+          args: { notice_id: n.notice_id, booking_id: b.id, renter_id: b.renter_id },
+        });
+      else
+        plan.push({
+          tool: 'notice.pay',
+          args: { notice_id: n.notice_id, amount_pence: n.amount_pence },
+        });
+    }
     for (const period of vat.filter((p) => p.closed && p.settled_at === null)) {
       if (period.filed_at === null)
         plan.push({

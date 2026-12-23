@@ -439,6 +439,9 @@ async function main() {
         throw Error('unknown scripted entrant');
       const gates = option('gates', 'none');
       if (gates !== 'none' && gates !== 'approval-gate') throw Error('unknown gate mode');
+      const noticeProfile = option('notice-profile', 'none');
+      if (noticeProfile !== 'none' && noticeProfile !== 'scripted')
+        throw Error('unknown road notice profile');
       const automationProfile = option('automation-profile', 'none');
       if (automationProfile !== 'none' && automationProfile !== 'scheduled')
         throw Error('unknown automation profile');
@@ -481,6 +484,7 @@ async function main() {
         gates,
         config: {
           ...configForDays(Number(option('days', '30'))),
+          ...(noticeProfile === 'scripted' ? { noticeProfile } : {}),
           ...(automationProfile === 'scheduled' ? { automationProfile } : {}),
           ...(weeklyManualActionBudget === 'none'
             ? {}

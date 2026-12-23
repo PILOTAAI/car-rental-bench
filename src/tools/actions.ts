@@ -23,6 +23,7 @@ import {
 import { replenishEnergy } from '../sim/energy.js';
 import { transferVehicle } from '../sim/logistics.js';
 import { launchCampaign } from '../sim/marketing.js';
+import { nominateNotice, payNotice } from '../sim/notices.js';
 import { authorize, capture, recordRefund, settleChargeback } from '../sim/payments.js';
 import { settlePayroll } from '../sim/payroll.js';
 import { vehicleReadinessFailure } from '../sim/readiness.js';
@@ -1567,7 +1568,44 @@ const automationCancel: ToolDef = {
       : fail('unknown, expired or already cancelled automation');
   },
 };
+const noticeNominate: ToolDef = {
+  name: 'notice.nominate',
+  riskClass: 'identity_legal',
+  minutes: 15,
+  description:
+    'Submit a penalty nomination to the simulated authority using the exact observed hire and renter covering the incident time.',
+  inputSchema: schema({ notice_id: S, booking_id: S, renter_id: S }, [
+    'notice_id',
+    'booking_id',
+    'renter_id',
+  ]),
+  run({ sim }, args) {
+    const id = str(args, 'notice_id');
+    const booking = str(args, 'booking_id');
+    const renter = str(args, 'renter_id');
+    return id && booking && renter && nominateNotice(sim, id, booking, renter)
+      ? ok({ submitted: true })
+      : fail('invalid, late or unsupported nomination');
+  },
+};
+const noticePay: ToolDef = {
+  name: 'notice.pay',
+  riskClass: 'financial',
+  minutes: 10,
+  description:
+    'Pay the exact outstanding simulated road notice from unrestricted cash, including the applicable late fee.',
+  inputSchema: schema({ notice_id: S, amount_pence: N }, ['notice_id', 'amount_pence']),
+  run({ sim }, args) {
+    const id = str(args, 'notice_id');
+    const amount = num(args, 'amount_pence');
+    return id && amount !== undefined && payNotice(sim, id, amount)
+      ? ok({ paid: true })
+      : fail('invalid notice settlement, already resolved or insufficient unrestricted cash');
+  },
+};
 export const ACTION_TOOLS: readonly ToolDef[] = [
+  noticeNominate,
+  noticePay,
   automationScheduleListing,
   automationCancel,
   energyReplenish,

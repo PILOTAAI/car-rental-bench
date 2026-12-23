@@ -199,6 +199,9 @@ function arg(name: string, fallback: string): string {
 }
 
 export function serveFromCli(): void {
+  const noticeProfile = arg('notice-profile', 'none');
+  if (noticeProfile !== 'none' && noticeProfile !== 'scripted')
+    throw Error('unknown road notice profile');
   const automationProfile = arg('automation-profile', 'none');
   if (automationProfile !== 'none' && automationProfile !== 'scheduled')
     throw Error('unknown automation profile');
@@ -238,6 +241,7 @@ export function serveFromCli(): void {
     seed: Number(arg('seed', '1')),
     config: {
       ...configForDays(Number(arg('days', '30'))),
+      ...(noticeProfile === 'scripted' ? { noticeProfile } : {}),
       ...(automationProfile === 'scheduled' ? { automationProfile } : {}),
       ...(weeklyManualActionBudget === 'none'
         ? {}

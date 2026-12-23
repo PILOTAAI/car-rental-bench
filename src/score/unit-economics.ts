@@ -51,7 +51,14 @@ export function unitEconomics(
   for (const e of journal) {
     const direct =
       e.accountCode === 'operating_expense' &&
-      ['vendor.serviceCompleted', 'fleet.transfer', 'energy.completed'].includes(e.originKind);
+      [
+        'vendor.serviceCompleted',
+        'fleet.transfer',
+        'energy.completed',
+        'notice.issued',
+        'notice.lateFee',
+        'notice.transferred',
+      ].includes(e.originKind);
     const revenue = ['hire_income', 'fee_income', 'damage_recovery'].includes(e.accountCode);
     const depreciation =
       e.accountCode === 'fleet_valuation_loss' &&

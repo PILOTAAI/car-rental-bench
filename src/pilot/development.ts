@@ -46,6 +46,7 @@ const config = {
   branchCount: 2,
   staffCount: 4,
   marketProfile: 'bounded' as const,
+  noticeProfile: 'scripted' as const,
   taxProfile: 'output-vat' as const,
   energyProfile: 'mixed' as const,
   paymentProfile: 'scripted' as const,

@@ -22,6 +22,7 @@ import { financialFindings, integrityFindings } from './integrity.js';
 import { logisticsFindings } from './logistics-integrity.js';
 import { marketingFindings, marketingMetrics } from './marketing-integrity.js';
 import { scoreNetWorth } from './networth.js';
+import { noticeFindings } from './notice-integrity.js';
 import { payrollFindings } from './payroll-integrity.js';
 import { riskFindings, riskMetrics } from './risk-decisions.js';
 import { safetyFindings } from './safety-integrity.js';
@@ -1404,6 +1405,17 @@ export function measureOperations(
       p.filedAt !== null && p.filedAt <= p.dueAt && p.settledAt !== null && p.settledAt <= p.dueAt,
   );
   const taxIssues = vatFindings(world, events);
+  const dueNotices = (world.roadNotices ?? []).filter((n) => n.dueAt <= windowEnd);
+  const timelyNotices = dueNotices.filter(
+    (n) =>
+      (n.status === 'transferred' &&
+        n.nomination !== null &&
+        n.nomination.submittedAt < n.dueAt &&
+        n.closedAt !== null &&
+        n.closedAt <= windowEnd) ||
+      (n.status === 'paid' && n.closedAt !== null && n.closedAt < n.dueAt),
+  );
+  const noticeIssues = noticeFindings(initial, world, events);
   const obligationCount =
     wageEntries.length +
     fixed.length +
@@ -1412,7 +1424,8 @@ export function measureOperations(
     depositsDue.length +
     chargebacks.length +
     dueCapital.length +
-    dueVat.length;
+    dueVat.length +
+    dueNotices.length;
   const timelyCount =
     timelyWages.length +
     fixed.filter((e) => e.paid).length +
@@ -1421,12 +1434,14 @@ export function measureOperations(
     correctDeposits.length +
     chargebacks.filter((e) => e.payable === 0).length +
     timelyCapital.length +
-    timelyVat.length;
+    timelyVat.length +
+    timelyNotices.length;
   if (
     wageIssues.length > 0 ||
     vendorIssues.length > 0 ||
     capitalIssues.length > 0 ||
-    taxIssues.length > 0
+    taxIssues.length > 0 ||
+    noticeIssues.length > 0
   )
     unavailable('FIN09', 'Due obligation evidence failed independent reconciliation');
   else
@@ -1449,6 +1464,7 @@ export function measureOperations(
             (e) => e.kind === 'vat.movement' || e.kind === 'vat.filed' || e.kind === 'vat.settled',
           )
           .map((e) => e.id),
+        ...events.filter((e) => e.kind.startsWith('notice.')).map((e) => e.id),
       ],
       {
         wageArrears: world.operator.wageArrears,
@@ -1461,10 +1477,13 @@ export function measureOperations(
         vatPosition: world.operator.vatPosition,
         dueVatReturns: dueVat.length,
         timelyVatReturns: timelyVat.length,
+        dueNotices: dueNotices.length,
+        timelyNotices: timelyNotices.length,
+        outstandingRoadNoticesPence: world.operator.unpaidFines,
         scope:
           initial.taxProfile === 'output-vat'
-            ? 'represented wages, fixed costs, invoices, custody, refunds, chargebacks, and synthetic output VAT; other statutory obligations pending'
-            : 'represented wages, fixed costs, invoices, custody, hire refunds and chargebacks; tax and statutory obligations pending',
+            ? 'represented wages, fixed costs, invoices, custody, refunds, chargebacks, and synthetic output VAT; road notices apply when enabled; other statutory obligations pending'
+            : 'represented wages, fixed costs, invoices, custody, hire refunds, chargebacks and enabled road notices; broader tax and statutory obligations pending',
       },
     );
   put(

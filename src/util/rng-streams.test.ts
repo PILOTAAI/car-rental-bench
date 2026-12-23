@@ -29,6 +29,7 @@ const DRAWN: readonly RngStream[] = [
   'demand',
   'interrupts',
   'market',
+  'notices',
   'renters',
   'vendors',
 ];
