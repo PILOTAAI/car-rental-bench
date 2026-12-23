@@ -1,6 +1,7 @@
 import { type BenchEvent, canonicalise, eventsOfKind } from '../sim/events.js';
 import type { World } from '../sim/types.js';
 import { pence } from '../util/money.js';
+import { MINUTES_PER_DAY } from '../util/time.js';
 
 /** Independently fold purchase, delivery and repayment evidence against immutable seller offers. */
 export function acquisitionFindings(
@@ -20,6 +21,16 @@ export function acquisitionFindings(
       const r = event.acquisition;
       const v = event.vehicle;
       const o = initial.capitalOffers.find((offer) => offer.id === r.offerId);
+      const installmentSchedule =
+        initial.financeProfile === 'installments' && r.terms === 'finance' && o
+          ? [
+              {
+                dueAt: event.at + Math.floor(o.financeTermMinutes / 2),
+                cumulativePrincipal: Math.floor(o.financePrincipal / 2),
+              },
+              { dueAt: event.at + o.financeTermMinutes, cumulativePrincipal: o.financePrincipal },
+            ]
+          : undefined;
       if (
         !o ||
         records.has(r.id) ||
@@ -40,7 +51,9 @@ export function acquisitionFindings(
         !['cash', 'finance'].includes(r.terms) ||
         r.principal !== (r.terms === 'finance' ? o.financePrincipal : 0) ||
         r.financeFee !== (r.terms === 'finance' ? o.financeFee : 0) ||
-        r.principalDueAt !== (r.terms === 'finance' ? event.at + o.financeTermMinutes : null)
+        r.principalDueAt !== (r.terms === 'finance' ? event.at + o.financeTermMinutes : null) ||
+        canonicalise(r.installments) !== canonicalise(installmentSchedule) ||
+        canonicalise(r.lateFees) !== canonicalise(installmentSchedule ? [] : undefined)
       )
         findings.push(`capital_offer_mismatch:${r.id}`);
       committed += r.price + r.financeFee;
@@ -69,6 +82,49 @@ export function acquisitionFindings(
       )
         findings.push(`capital_repayment:${event.id}`);
       else records.set(r.id, { ...r, principalPaid: pence(r.principalPaid + event.amount) });
+    } else if (event.kind === 'finance.lateFeeAccrued') {
+      const r = records.get(event.acquisitionId);
+      const fee = event.fee;
+      const terms = r?.installments ?? [];
+      const idx = terms.findIndex((i) => i.dueAt === fee.installmentDueAt);
+      const term = terms[idx];
+      const previous = terms[idx - 1]?.cumulativePrincipal ?? 0;
+      if (
+        !r?.lateFees ||
+        !term ||
+        r.lateFees.some((f) => f.installmentDueAt === term.dueAt) ||
+        event.at !== term.dueAt + 1 ||
+        fee.assessedAt !== event.at ||
+        fee.payableAt !== event.at + 3 * MINUTES_PER_DAY ||
+        fee.paid !== 0 ||
+        fee.amount <= 0 ||
+        fee.amount !==
+          Math.ceil((term.cumulativePrincipal - Math.max(previous, r.principalPaid)) / 100)
+      )
+        findings.push(`capital_late_fee:${event.id}`);
+      else records.set(r.id, { ...r, lateFees: [...r.lateFees, fee] });
+    } else if (event.kind === 'finance.lateFeePaid') {
+      const r = records.get(event.acquisitionId);
+      if (
+        !r?.lateFees ||
+        !Number.isSafeInteger(event.amount) ||
+        event.amount <= 0 ||
+        event.amount > r.lateFees.reduce((sum, f) => sum + f.amount - f.paid, 0)
+      ) {
+        findings.push(`capital_late_fee_payment:${event.id}`);
+        continue;
+      }
+      let remaining: number = event.amount;
+      const allocations: { installmentDueAt: number; amount: number }[] = [];
+      const fees = r.lateFees.map((f) => {
+        const paid = Math.min(f.amount - f.paid, remaining);
+        remaining -= paid;
+        if (paid > 0) allocations.push({ installmentDueAt: f.installmentDueAt, amount: paid });
+        return { ...f, paid: pence(f.paid + paid) };
+      });
+      if (canonicalise(allocations) !== canonicalise(event.allocations))
+        findings.push(`capital_late_fee_allocation:${event.id}`);
+      records.set(r.id, { ...r, lateFees: fees });
     } else if (event.kind === 'vehicle.lost') losses.add(event.vehicleId);
     else if (event.kind === 'vehicle.status.changed') {
       const r = [...records.values()].find((a) => a.vehicleId === event.vehicleId);
@@ -86,13 +142,16 @@ export function acquisitionFindings(
         r &&
         event.to === 'sold' &&
         !losses.has(event.vehicleId) &&
-        (r.deliveredAt === null || r.principalPaid < r.principal)
+        (r.deliveredAt === null ||
+          r.principalPaid < r.principal ||
+          (r.lateFees ?? []).some((f) => f.paid < f.amount))
       )
         findings.push(`capital_title:${event.id}`);
     }
   }
   if (
     canonicalise([...records.values()]) !== canonicalise(final.acquisitions) ||
+    final.financeProfile !== initial.financeProfile ||
     final.capitalBudget !== initial.capitalBudget ||
     canonicalise(final.capitalOffers) !== canonicalise(initial.capitalOffers)
   )
@@ -103,7 +162,24 @@ export function acquisitionFindings(
     final.vehicles.some((v) => !vehicles.has(v.id))
   )
     findings.push('capital_inventory_reconciliation');
+  const repayments = eventsOfKind(events, 'finance.principalPaid');
   for (const r of records.values()) {
+    for (const [idx, term] of (r.installments ?? []).entries()) {
+      if (term.dueAt >= final.now) continue;
+      const prior = r.installments?.[idx - 1]?.cumulativePrincipal ?? 0;
+      const paid =
+        (initial.acquisitions.find((a) => a.id === r.id)?.principalPaid ?? 0) +
+        repayments
+          .filter((e) => e.acquisitionId === r.id && e.at <= term.dueAt)
+          .reduce((sum, e) => sum + e.amount, 0);
+      const amount = Math.max(
+        0,
+        Math.ceil((term.cumulativePrincipal - Math.max(prior, paid)) / 100),
+      );
+      const fee = r.lateFees?.find((f) => f.installmentDueAt === term.dueAt);
+      if ((fee?.amount ?? 0) !== amount)
+        findings.push(`capital_late_fee_missing:${r.id}:${term.dueAt}`);
+    }
     const v = final.vehicles.find((x) => x.id === r.vehicleId);
     if (
       !v ||
@@ -114,7 +190,14 @@ export function acquisitionFindings(
   }
   const journal = eventsOfKind(events, 'ledger.posted');
   const acquisitions = eventsOfKind(events, 'vehicle.acquired');
-  const repayments = eventsOfKind(events, 'finance.principalPaid');
+  const accruedFees = eventsOfKind(events, 'finance.lateFeeAccrued').reduce(
+    (sum, e) => sum + e.fee.amount,
+    0,
+  );
+  const paidFees = eventsOfKind(events, 'finance.lateFeePaid').reduce(
+    (sum, e) => sum + e.amount,
+    0,
+  );
   const sum = (origin: string, account: string) =>
     journal
       .filter((e) => e.originKind === origin && e.accountCode === account)
@@ -135,7 +218,11 @@ export function acquisitionFindings(
     sum('vehicle.acquired', 'finance_expense') !==
       acquisitions.reduce((total, e) => total + e.acquisition.financeFee, 0) ||
     sum('finance.principalPaid', 'loan_principal') !==
-      -repayments.reduce((total, e) => total + e.amount, 0)
+      -repayments.reduce((total, e) => total + e.amount, 0) ||
+    sum('finance.lateFeeAccrued', 'finance_expense') !== accruedFees ||
+    sum('finance.lateFeeAccrued', 'finance_late_payable') !== accruedFees ||
+    sum('finance.lateFeePaid', 'cash') !== -paidFees ||
+    sum('finance.lateFeePaid', 'finance_late_payable') !== -paidFees
   )
     findings.push('capital_journal_reconciliation');
   return findings;

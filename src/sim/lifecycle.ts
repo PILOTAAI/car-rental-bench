@@ -1,7 +1,7 @@
 import { DEPOSIT_SETTLEMENT_HOURS, assessEligibility, residualAfter } from '../economy/index.js';
 import { type Pence, pence, roundPence } from '../util/money.js';
 import { MINUTES_PER_DAY, type SimMinute, billableDays, simMinute } from '../util/time.js';
-import { deliverAcquisitions } from './acquisition.js';
+import { deliverAcquisitions, processLoanInstallments } from './acquisition.js';
 import { resolveAnalytics } from './analytics.js';
 import { expireBookingChanges } from './booking-changes.js';
 import { completeChannelSync } from './channel-sync.js';
@@ -223,6 +223,7 @@ export function processLifecycle(sim: Sim): void {
   completeChannelSync(sim);
   processVehicleSafety(sim);
   deliverAcquisitions(sim);
+  processLoanInstallments(sim);
   completeTransfers(sim);
   expireBookingChanges(sim);
   processReservationHolds(sim);
@@ -309,7 +310,10 @@ export function advanceLifecycle(sim: Sim, target: SimMinute): void {
       for (const notice of sim.world.recallPlan) consider(notice.issuedAt);
     }
     for (const r of sim.world.transfers) if (r.arrivedAt === null) consider(r.dueAt);
-    for (const r of sim.world.acquisitions) if (r.deliveredAt === null) consider(r.deliveryAt);
+    for (const r of sim.world.acquisitions) {
+      if (r.deliveredAt === null) consider(r.deliveryAt);
+      for (const term of r.installments ?? []) consider(simMinute(term.dueAt + 1));
+    }
     for (const hold of sim.world.reservationHolds ?? [])
       if (hold.status === 'active') consider(hold.expiresAt);
     for (const request of sim.world.bookingChanges)

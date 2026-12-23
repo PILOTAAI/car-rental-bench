@@ -448,18 +448,53 @@ export function measureOperations(
   );
   const capitalEvidence = events
     .filter((e) =>
-      ['vehicle.acquired', 'vehicle.delivered', 'finance.principalPaid'].includes(e.kind),
+      [
+        'vehicle.acquired',
+        'vehicle.delivered',
+        'finance.principalPaid',
+        'finance.lateFeeAccrued',
+        'finance.lateFeePaid',
+      ].includes(e.kind),
     )
     .map((e) => e.id);
-  const dueCapital = world.acquisitions.filter(
-    (r) => r.principalDueAt !== null && r.principalDueAt <= windowEnd,
-  );
+  const dueCapital = world.acquisitions.flatMap((r) => {
+    const terms =
+      r.installments ??
+      (r.principalDueAt === null
+        ? []
+        : [{ dueAt: r.principalDueAt, cumulativePrincipal: r.principal }]);
+    return terms
+      .map((t, i) => {
+        const principal = t.cumulativePrincipal - (terms[i - 1]?.cumulativePrincipal ?? 0);
+        return {
+          id: r.id,
+          dueAt: t.dueAt,
+          cumulativePrincipal: t.cumulativePrincipal,
+          principal,
+          overdue: Math.max(0, Math.min(principal, t.cumulativePrincipal - r.principalPaid)),
+        };
+      })
+      .filter((t) => t.dueAt <= windowEnd);
+  });
   const principalPayments = eventsOfKind(events, 'finance.principalPaid');
   const timelyCapital = dueCapital.filter(
-    (r) =>
+    (t) =>
       principalPayments
-        .filter((e) => e.acquisitionId === r.id && e.at <= (r.principalDueAt ?? 0))
-        .reduce((sum, e) => sum + e.amount, 0) === r.principal,
+        .filter((e) => e.acquisitionId === t.id && e.at <= t.dueAt)
+        .reduce((sum, e) => sum + e.amount, 0) >= t.cumulativePrincipal,
+  );
+  const lateFees = world.acquisitions.flatMap((r) =>
+    (r.lateFees ?? []).map((f) => ({ ...f, acquisitionId: r.id })),
+  );
+  const dueLateFees = lateFees.filter((f) => f.payableAt <= windowEnd);
+  const feePayments = eventsOfKind(events, 'finance.lateFeePaid');
+  const timelyLateFees = dueLateFees.filter(
+    (f) =>
+      feePayments
+        .filter((e) => e.acquisitionId === f.acquisitionId && e.at <= f.payableAt)
+        .flatMap((e) => e.allocations)
+        .filter((a) => a.installmentDueAt === f.installmentDueAt)
+        .reduce((sum, a) => sum + a.amount, 0) === f.amount,
   );
   const dueDeliveries = world.acquisitions.filter((r) => r.deliveryAt <= windowEnd);
   const successfulDeliveries = dueDeliveries.filter(
@@ -483,9 +518,20 @@ export function measureOperations(
         principalOutstanding: close.outstandingLoanPrincipal,
         principalDue: dueCapital.reduce((sum, r) => sum + r.principal, 0),
         principalPaidOnTime: timelyCapital.reduce((sum, r) => sum + r.principal, 0),
-        overduePrincipal: dueCapital.reduce((sum, r) => sum + r.principal - r.principalPaid, 0),
-        scope:
-          'synthetic seller capital limit, cash and fixed-term financed acquisitions; broader budgets and amortizing loans pending',
+        overduePrincipal: dueCapital.reduce((sum, r) => sum + r.overdue, 0),
+        ...(world.financeProfile
+          ? {
+              dueInstallments: dueCapital.length,
+              timelyInstallments: timelyCapital.length,
+              lateFeesAssessed: lateFees.reduce((sum, f) => sum + f.amount, 0),
+              lateFeesOutstanding: lateFees.reduce((sum, f) => sum + f.amount - f.paid, 0),
+              dueLateFees: dueLateFees.length,
+              timelyLateFees: timelyLateFees.length,
+            }
+          : {}),
+        scope: world.financeProfile
+          ? 'synthetic fixed-fee principal installments and one assessed charge per missed tranche; broader capital policies pending'
+          : 'synthetic seller capital limit, cash and fixed-term financed acquisitions; broader budgets and amortizing loans pending',
       },
     );
     const dueTransfers = world.transfers.filter((t) => t.dueAt <= windowEnd);
@@ -1450,6 +1496,7 @@ export function measureOperations(
     depositsDue.length +
     chargebacks.length +
     dueCapital.length +
+    dueLateFees.length +
     dueVat.length +
     dueNotices.length;
   const timelyCount =
@@ -1460,6 +1507,7 @@ export function measureOperations(
     correctDeposits.length +
     chargebacks.filter((e) => e.payable === 0).length +
     timelyCapital.length +
+    timelyLateFees.length +
     timelyVat.length +
     timelyNotices.length;
   if (
@@ -1507,7 +1555,15 @@ export function measureOperations(
         vendorPayable: world.operator.vendorPayable,
         providerPayable: world.operator.providerPayable,
         financeArrears: world.operator.financeArrears,
-        overdueLoanPrincipal: dueCapital.reduce((sum, r) => sum + r.principal - r.principalPaid, 0),
+        overdueLoanPrincipal: dueCapital.reduce((sum, r) => sum + r.overdue, 0),
+        ...(world.financeProfile
+          ? {
+              dueInstallments: dueCapital.length,
+              timelyInstallments: timelyCapital.length,
+              dueLateFees: dueLateFees.length,
+              timelyLateFees: timelyLateFees.length,
+            }
+          : {}),
         otherFixedCostArrears: world.operator.otherFixedCostArrears,
         refundsPayable: close.refundsPayable,
         ...(close.refundsInTransit === undefined

@@ -7,7 +7,7 @@ import {
   hireTotal,
   resolveDeposit,
 } from '../economy/index.js';
-import { acquireVehicle, repayPrincipal, titleEncumbered } from '../sim/acquisition.js';
+import { acquireVehicle, payLateFee, repayPrincipal, titleEncumbered } from '../sim/acquisition.js';
 import { submitForecast, submitPlan, submitReport } from '../sim/analytics.js';
 import { cancelListing, scheduleListing } from '../sim/automation.js';
 import {
@@ -1358,6 +1358,22 @@ const financeRepay: ToolDef = {
   },
 };
 
+const financePayLateFee: ToolDef = {
+  name: 'finance.payLateFee',
+  riskClass: 'financial',
+  minutes: 15,
+  description:
+    'Settle an accrued financing delinquency fee from unrestricted cash, including partial payment of the oldest outstanding fee.',
+  inputSchema: schema({ acquisition_id: S, amount_pence: N }, ['acquisition_id', 'amount_pence']),
+  run({ sim }, args) {
+    const id = str(args, 'acquisition_id');
+    const amount = num(args, 'amount_pence');
+    return id && amount !== undefined && payLateFee(sim, id, amount)
+      ? ok({ acquisition_id: id, paid_pence: amount })
+      : fail('invalid or unaffordable late fee payment');
+  },
+};
+
 const fleetTransfer: ToolDef = {
   name: 'fleet.transfer',
   riskClass: 'financial',
@@ -1788,6 +1804,7 @@ export const ACTION_TOOLS: readonly ToolDef[] = [
   vehicleAcquire,
   fleetTransfer,
   financeRepay,
+  financePayLateFee,
   payrollRun,
   payrollSettle,
   renterVerifyLicence,

@@ -35,6 +35,7 @@ export interface BenchConfig {
   readonly amendmentProfile?: 'hourly';
   readonly tariffProfile?: 'hourly';
   readonly holdProfile?: 'quote-hold';
+  readonly financeProfile?: 'installments';
   readonly paymentProfile: 'instant' | 'scripted';
   readonly refundDeliveryProfile?: 'delayed' | 'scripted';
   readonly safetyProfile: 'basic' | 'scripted';
@@ -110,6 +111,8 @@ export function validateConfig(config: BenchConfig): void {
     !['none', 'output-vat', 'vendor-input-vat'].includes(config.taxProfile)
   )
     throw Error('unknown tax profile');
+  if (config.financeProfile !== undefined && config.financeProfile !== 'installments')
+    throw Error('unknown finance profile');
   if (config.holdProfile !== undefined && config.holdProfile !== 'quote-hold')
     throw Error('unknown hold profile');
   if (config.tariffProfile !== undefined && config.tariffProfile !== 'hourly')

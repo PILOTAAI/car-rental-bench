@@ -59,6 +59,7 @@ export const LEDGER_ACCOUNTS: readonly LedgerAccount[] = [
   { code: 'claims_outstanding', name: 'Outstanding claims', type: 'liability' },
   { code: 'wages_payable', name: 'Wages payable', type: 'liability' },
   { code: 'loan_principal', name: 'Asset loan principal outstanding', type: 'liability' },
+  { code: 'finance_late_payable', name: 'Accrued loan delinquency fees', type: 'liability' },
   { code: 'finance_expense', name: 'Finance origination expense', type: 'expense' },
   { code: 'finance_payable', name: 'Vehicle finance payable', type: 'liability' },
   { code: 'fixed_costs_payable', name: 'Other fixed costs payable', type: 'liability' },
@@ -94,6 +95,18 @@ export interface CapitalOffer {
   readonly financeTermMinutes: number;
 }
 
+export interface PrincipalInstallment {
+  readonly dueAt: SimMinute;
+  readonly cumulativePrincipal: Pence;
+}
+export interface LoanLateFee {
+  readonly installmentDueAt: SimMinute;
+  readonly assessedAt: SimMinute;
+  readonly payableAt: SimMinute;
+  readonly amount: Pence;
+  readonly paid: Pence;
+}
+
 export interface Acquisition {
   readonly id: string;
   readonly offerId: string;
@@ -107,6 +120,8 @@ export interface Acquisition {
   readonly deliveryAt: SimMinute;
   readonly deliveredAt: SimMinute | null;
   readonly principalDueAt: SimMinute | null;
+  readonly installments?: readonly PrincipalInstallment[];
+  readonly lateFees?: readonly LoanLateFee[];
 }
 
 export interface Branch {
@@ -699,6 +714,7 @@ export interface World {
   readonly amendmentProfile?: 'hourly';
   readonly tariffProfile?: 'hourly';
   readonly holdProfile?: 'quote-hold';
+  readonly financeProfile?: 'installments';
   readonly reservationHolds?: readonly ReservationHold[];
   readonly vatReturns: readonly VatReturn[];
   readonly seed: number;

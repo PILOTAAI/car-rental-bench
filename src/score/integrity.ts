@@ -46,6 +46,10 @@ function balances(world: World): Record<string, number> {
     wages_payable: o.wageArrears,
     finance_payable: o.financeArrears,
     loan_principal: world.acquisitions.reduce((sum, r) => sum + r.principal - r.principalPaid, 0),
+    finance_late_payable: world.acquisitions.reduce(
+      (sum, r) => sum + (r.lateFees ?? []).reduce((n, f) => n + f.amount - f.paid, 0),
+      0,
+    ),
     fixed_costs_payable: o.otherFixedCostArrears,
     provider_payable: o.providerPayable,
     vendor_payable: o.vendorPayable,

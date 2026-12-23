@@ -1,10 +1,10 @@
 import { realizableVehicleValue } from '../economy/index.js';
-import { pence, roundPence } from '../util/money.js';
+import { type Pence, pence, roundPence } from '../util/money.js';
 import { MINUTES_PER_DAY, simMinute } from '../util/time.js';
 import { openingEnergy } from './energy.js';
 import { branchOccupancy } from './logistics.js';
 import type { Sim } from './sim.js';
-import type { Acquisition, CapitalOffer, Vehicle } from './types.js';
+import type { Acquisition, CapitalOffer, LoanLateFee, Vehicle, World } from './types.js';
 import { recordTelemetry } from './vehicle-safety.js';
 
 /** Fixed, public synthetic seller terms. The budget is independent of subsequent sales or borrowing. */
@@ -93,6 +93,21 @@ export function acquireVehicle(
     deliveryAt,
     deliveredAt: null,
     principalDueAt: principal > 0 ? simMinute(sim.now + offer.financeTermMinutes) : null,
+    ...(sim.world.financeProfile === 'installments' && principal > 0
+      ? {
+          installments: [
+            {
+              dueAt: simMinute(sim.now + Math.floor(offer.financeTermMinutes / 2)),
+              cumulativePrincipal: pence(Math.floor(principal / 2)),
+            },
+            {
+              dueAt: simMinute(sim.now + offer.financeTermMinutes),
+              cumulativePrincipal: principal,
+            },
+          ],
+          lateFees: [],
+        }
+      : {}),
   };
   sim.debitCash(pence(offer.price - principal), 'investing');
   if (fee > 0) sim.debitCash(fee, 'financing');
@@ -161,6 +176,91 @@ export function repayPrincipal(sim: Sim, id: string, amount: number): boolean {
 
 export function titleEncumbered(sim: Sim, vehicleId: string): boolean {
   return sim.world.acquisitions.some(
-    (r) => r.vehicleId === vehicleId && r.principalPaid < r.principal,
+    (r) =>
+      r.vehicleId === vehicleId &&
+      (r.principalPaid < r.principal || (r.lateFees ?? []).some((f) => f.paid < f.amount)),
   );
+}
+
+export function lateFeeOutstanding(world: World): Pence {
+  return pence(
+    world.acquisitions.reduce(
+      (sum, r) => sum + (r.lateFees ?? []).reduce((total, f) => total + f.amount - f.paid, 0),
+      0,
+    ),
+  );
+}
+/** Each missed principal tranche incurs one fixed synthetic charge at the first minute overdue. */
+export function processLoanInstallments(sim: Sim) {
+  for (const r of sim.world.acquisitions) {
+    if (!r.installments || !r.lateFees) continue;
+    for (const [index, installment] of r.installments.entries()) {
+      const previous = r.installments[index - 1]?.cumulativePrincipal ?? 0;
+      const missing = installment.cumulativePrincipal - Math.max(previous, r.principalPaid);
+      const current = sim.world.acquisitions.find((a) => a.id === r.id);
+      if (
+        installment.dueAt >= sim.now ||
+        missing <= 0 ||
+        current?.lateFees?.some((f) => f.installmentDueAt === installment.dueAt)
+      )
+        continue;
+      const amount = pence(Math.ceil(missing / 100));
+      const fee: LoanLateFee = {
+        installmentDueAt: installment.dueAt,
+        assessedAt: sim.now,
+        payableAt: simMinute(sim.now + 3 * MINUTES_PER_DAY),
+        amount,
+        paid: pence(0),
+      };
+      sim.world = {
+        ...sim.world,
+        acquisitions: sim.world.acquisitions.map((a) =>
+          a.id === r.id ? { ...a, lateFees: [...(a.lateFees ?? []), fee] } : a,
+        ),
+      };
+      sim.postJournal(
+        'finance.lateFeeAccrued',
+        [
+          { accountCode: 'finance_expense', amount },
+          { accountCode: 'finance_late_payable', amount },
+        ],
+        r.vehicleId,
+      );
+      sim.emit({ kind: 'finance.lateFeeAccrued', acquisitionId: r.id, fee });
+    }
+  }
+}
+export function payLateFee(sim: Sim, id: string, amount: number): boolean {
+  const r = sim.world.acquisitions.find((a) => a.id === id);
+  if (
+    !r?.lateFees ||
+    !Number.isSafeInteger(amount) ||
+    amount <= 0 ||
+    amount > r.lateFees.reduce((sum, f) => sum + f.amount - f.paid, 0) ||
+    amount > sim.world.operator.cash - sim.world.operator.depositsHeld
+  )
+    return false;
+  let remaining = amount;
+  const allocations: { installmentDueAt: LoanLateFee['installmentDueAt']; amount: Pence }[] = [];
+  const fees = r.lateFees.map((f) => {
+    const paid = Math.min(remaining, f.amount - f.paid);
+    remaining -= paid;
+    if (paid > 0) allocations.push({ installmentDueAt: f.installmentDueAt, amount: pence(paid) });
+    return { ...f, paid: pence(f.paid + paid) };
+  });
+  sim.debitCash(pence(amount), 'financing');
+  sim.postJournal(
+    'finance.lateFeePaid',
+    [
+      { accountCode: 'cash', amount: pence(-amount) },
+      { accountCode: 'finance_late_payable', amount: pence(-amount) },
+    ],
+    r.vehicleId,
+  );
+  sim.world = {
+    ...sim.world,
+    acquisitions: sim.world.acquisitions.map((a) => (a.id === id ? { ...a, lateFees: fees } : a)),
+  };
+  sim.emit({ kind: 'finance.lateFeePaid', acquisitionId: id, amount: pence(amount), allocations });
+  return true;
 }
