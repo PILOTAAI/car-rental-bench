@@ -1,8 +1,19 @@
 #!/usr/bin/env node
-import { readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { createInterface } from 'node:readline/promises';
 import evaluatorPolicy from '../../fixtures/evaluator-authorities.json' with { type: 'json' };
 import authorityPolicy from '../../fixtures/review-authorities.json' with { type: 'json' };
-import { createReferenceOperator, trivialOperator } from '../operators/index.js';
+import {
+  HumanTaskEntrant,
+  ProviderEntrant,
+  type ProviderManifest,
+  createReferenceOperator,
+  humanToolCatalogue,
+  trivialOperator,
+  verifyHumanTaskObservation,
+  verifyProviderObservation,
+} from '../operators/index.js';
 import { createDevelopmentPilot, verifyDevelopmentPilot } from '../pilot/development.js';
 import {
   type CandidatePopulation,
@@ -111,6 +122,10 @@ function remoteEntrant(manifest: RemoteEntrantManifest) {
 }
 async function main() {
   const command = process.argv[2];
+  if (command !== 'run' && process.argv.includes('--provider-manifest'))
+    throw Error(
+      'direct provider manifests are supported by the development Operations run command',
+    );
   if (command === 'private-case-stage') {
     const input = json(option('input')) as Omit<StageInput, 'sourceGroup'> & {
       sourceGroupFile: string;
@@ -369,6 +384,52 @@ async function main() {
     if (!result.verified) process.exitCode = 1;
     return;
   }
+  if (command === 'human-task') {
+    if (!process.stdin.isTTY || !process.argv.includes('--participant-consent-confirmed'))
+      throw Error('human task requires an interactive participant and confirmed consent');
+    const task = developmentTasks.find((t) => t.id === option('task'));
+    if (!task) throw Error('unknown public task');
+    const output = resolve(option('output'));
+    const workload = resolve(option('workload-output'));
+    if (output === workload || existsSync(output) || existsSync(workload))
+      throw Error('human task requires distinct fresh evidence paths');
+    const terminal = createInterface({ input: process.stdin, output: process.stderr });
+    const human = new HumanTaskEntrant(option('participant-ref'), async (view) => {
+      process.stderr.write(`${JSON.stringify(view, null, 2)}\n`);
+      return JSON.parse(
+        await terminal.question('Action JSON ({"tool":"name","args":{}} or null): '),
+      );
+    });
+    try {
+      process.stderr.write(`${JSON.stringify(humanToolCatalogue(), null, 2)}\n`);
+      const record = await runTask(task, human, 1);
+      writeFileSync(output, `${JSON.stringify(record)}\n`, { flag: 'wx', mode: 0o600 });
+      writeFileSync(workload, `${JSON.stringify(human.observation(record.digest))}\n`, {
+        flag: 'wx',
+        mode: 0o600,
+      });
+      print({
+        task: task.id,
+        pass: record.pass,
+        path: output,
+        workload,
+        evidenceTier: 'development',
+        officialQualified: false,
+      });
+    } finally {
+      terminal.close();
+    }
+    return;
+  }
+  if (command === 'human-workload-verify') {
+    const result = await verifyHumanTaskObservation(
+      json(option('record')) as TaskAttempt,
+      json(option('workload')) as ReturnType<HumanTaskEntrant['observation']>,
+    );
+    print(result);
+    if (!result.verified) process.exitCode = 1;
+    return;
+  }
   if (command === 'tasks') {
     const manifest = process.argv.includes('--entrant-manifest')
       ? (json(option('entrant-manifest')) as ProcessEntrantManifest)
@@ -427,12 +488,36 @@ async function main() {
     return;
   }
   if (command === 'run') {
+    const providerFlag = process.argv.includes('--provider-manifest');
+    if (
+      providerFlag &&
+      (process.argv.includes('--entrant-manifest') ||
+        process.argv.includes('--remote-entrant-manifest'))
+    )
+      throw Error('choose one entrant transport');
     const manifestFlag = process.argv.includes('--entrant-manifest');
     const remote = remoteManifest();
     const processEntrant = manifestFlag
       ? new ProcessEntrant(json(option('entrant-manifest')) as ProcessEntrantManifest)
       : undefined;
-    const external = remote ? remoteEntrant(remote) : processEntrant;
+    let provider: ProviderEntrant | undefined;
+    let usageFd: number | undefined;
+    let providerOutputFd: number | undefined;
+    let runDigest: string | null = null;
+    if (providerFlag) {
+      const keyEnv = option('provider-key-env');
+      if (!/^[A-Z_][A-Z_0-9]*$/.test(keyEnv) || !process.env[keyEnv])
+        throw Error('explicit provider credential is not configured');
+      const output = resolve(option('output'));
+      const usage = resolve(option('provider-usage-output'));
+      if (output === usage || existsSync(output) || existsSync(usage))
+        throw Error('provider run requires distinct fresh run and usage paths');
+      provider = new ProviderEntrant(
+        json(option('provider-manifest')) as ProviderManifest,
+        process.env[keyEnv],
+      );
+    }
+    const external = provider ?? (remote ? remoteEntrant(remote) : processEntrant);
     try {
       const entrant = option('entrant', 'reference');
       if (!external && !['reference', 'trivial'].includes(entrant))
@@ -478,6 +563,10 @@ async function main() {
         throw Error('unknown safety profile');
       if (paymentProfile !== 'instant' && paymentProfile !== 'scripted')
         throw Error('unknown payment profile');
+      if (provider) {
+        usageFd = openSync(option('provider-usage-output'), 'wx', 0o600);
+        providerOutputFd = openSync(option('output'), 'wx', 0o600);
+      }
       const bundle = await makeBundle({
         seed: Number(option('seed', '1')),
         attempt: Number(option('attempt', '1')),
@@ -510,12 +599,46 @@ async function main() {
           : {}),
       });
       const path = option('output');
-      writeFileSync(path, `${JSON.stringify(bundle)}\n`, { flag: 'wx' });
-      print({ path, digest: bundle.digest, report: bundle.report });
+      if (providerOutputFd !== undefined)
+        writeFileSync(providerOutputFd, `${JSON.stringify(bundle)}\n`);
+      else writeFileSync(path, `${JSON.stringify(bundle)}\n`, { flag: 'wx' });
+      runDigest = bundle.digest;
+      print({
+        path,
+        digest: bundle.digest,
+        report: bundle.report,
+        ...(provider
+          ? {
+              providerUsageOutput: option('provider-usage-output'),
+              observedProviderUsage: {
+                requests: provider.observation(bundle.digest).requests,
+                unconfirmedRequests: provider.observation(bundle.digest).unconfirmedRequests,
+                estimatedMicroUsd: provider.observation(bundle.digest).estimatedMicroUsd,
+              },
+            }
+          : {}),
+      });
       return;
     } finally {
+      if (providerOutputFd !== undefined) closeSync(providerOutputFd);
+      if (provider && usageFd !== undefined) {
+        try {
+          writeFileSync(usageFd, `${JSON.stringify(provider.observation(runDigest))}\n`);
+        } finally {
+          closeSync(usageFd);
+        }
+      }
       processEntrant?.close();
     }
+  }
+  if (command === 'provider-usage-verify') {
+    const result = await verifyProviderObservation(
+      json(option('bundle')) as RunBundle,
+      json(option('usage')),
+    );
+    print(result);
+    if (!result.verified) process.exitCode = 1;
+    return;
   }
   if (command === 'verify' || command === 'replay') {
     const result = await replayBundle(json(option('bundle')) as RunBundle);
@@ -573,7 +696,7 @@ async function main() {
     return;
   }
   throw Error(
-    'Use run, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
+    'Use run, provider-usage-verify, human-task, human-workload-verify, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
   );
 }
 main().catch((error: unknown) => {

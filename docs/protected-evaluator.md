@@ -45,3 +45,32 @@ The published `createAgentBridge` adapter accepts a real asynchronous agent driv
 For a hosted agent system, `RemoteAgentSessions` is the entrant-side handler for the existing `crb-entrant-http-1` request envelope. Bind its `handle` method to the authenticated `/turn` route of the entrant's HTTPS service, with a request-body limit consistent with the evaluator transport. Configure finite session capacity, idle expiration, turn timeout and a driver factory which creates fresh runtime state per session. The manager enforces sequential session turns, rejects unexpected private fields, forwards only the observed view and cleans up abandoned drivers via an abort signal. Call `closeAll()` when the service terminates. The evaluator and its private corpus remain in its separate process or host.
 
 Pylota integration uses this boundary to inject the simulator callback into the actual coordinator and specialist tool executor after the model-independent harness exposes that binding. Provider sessions, specialist identity and routing must come from the shipping Pylota runtime. No live operator database, real payment service or customer communication channel may be mounted in a benchmark entrant. The included callback controls verify the bridge using synthetic business calls; an actual Pylota driver and authenticated provider usage remain required for a Pylota baseline.
+
+### Direct model-only development baseline
+
+For a public Operations pilot, the evaluator can use a direct model-only entrant with the same observed state and action grammar on OpenAI, Anthropic or Z.AI. This is deliberately separate from a full-system Pylota entrant. The provider API endpoints are fixed. Credentials are loaded only from the explicit environment variable named on the command line. No paid requests are made by offline compilation, tests or package verification.
+
+Freeze a manifest specifying `id`, `provider` (`openai`, `anthropic`, or `zai`), the exact returned `model` revision (and optional `requestedModel` alias), `timeoutMs`, `maxRequests`, `maxOutputTokens`, `maxObservedTokens`, `contextTurns` (maximum 32), `rateSource` (HTTPS pricing reference), `rateEffectiveDate` (YYYY-MM-DD), `rates` (integer `inputMicroUsdPerMillion`, `cachedInputMicroUsdPerMillion`, `cacheCreationMicroUsdPerMillion`, `outputMicroUsdPerMillion`), and `maxEstimatedMicroUsd`. Use an explicitly approved pricing snapshot and sufficiently small request, output and observed token limits for the pilot. The request cap is checked before dispatch; provider-reported actual usage is available only after a response and an in-flight request can cross the observed token or estimated cost threshold. The adapter stops at that point and never applies the over-budget model action. A provider billing cap is a separate control.
+
+```sh
+crb run --days 30 --market-profile bounded \
+  --provider-manifest ./approved-model-pilot.json \
+  --provider-key-env CRB_MODEL_PROVIDER_KEY \
+  --output ./model-run.json --provider-usage-output ./model-usage.json
+crb provider-usage-verify --bundle ./model-run.json --usage ./model-usage.json
+```
+
+The two files bind the model revision and configuration, exact authoritative operating trace, native response usage and request identifiers, input/output/caching token counts and the frozen estimated cost arithmetic. The verifier checks all digests, rejects duplicate or unconfirmed provider calls, checks request-to-turn reconciliation, recomputes totals and replays the run. Failed or missing native observations remain visible. Provider-invoiced actual cost and independently signed evaluator receipts are required for official cost qualification. The direct pilot does not claim provider-native invoices, human workload or Pylota results. The `ProviderEntrant` API is also available to a separately authorized public task or remote entrant harness, with a fresh instance per trial and an explicit aggregate resource envelope outside the instance.
+
+### Human public-task pilot
+
+An authorized participant can run a public development task using an interactive terminal. The interface displays the same tool catalogue, instruction and observations available to model entrants and measures each manual decision using the evaluator-side monotonic clock. Use a randomly assigned opaque participant reference, obtain actual consent before invoking the command, and keep the workload evidence private if it identifies a participant. The command requires a real interactive terminal and an explicit consent-confirmation flag.
+
+```sh
+crb human-task --task price.1 --participant-ref participant-001 \
+  --participant-consent-confirmed --output ./human-task.json \
+  --workload-output ./human-workload.json
+crb human-workload-verify --record ./human-task.json --workload ./human-workload.json
+```
+
+The separate workload observation binds each submitted action to the replayable task record and records total observed interaction milliseconds. Independent participant appointment, consent, actual identity/role verification, recruitment methodology, protected task administration and signed evaluator receipts remain necessary for an official human baseline. Automated callback tests demonstrate the adapter contract and never count as actual human results.
