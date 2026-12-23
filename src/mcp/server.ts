@@ -1,6 +1,7 @@
 /** Local MCP transport for the standalone environment. */
 import { createInterface } from 'node:readline';
 import { BENCH_VERSION, buildReport } from '../score/report.js';
+import { issueAnalytics } from '../sim/analytics.js';
 import { type BenchConfig, configForDays, validateConfig } from '../sim/config.js';
 import { advanceOvernight } from '../sim/engine.js';
 import { Sim } from '../sim/sim.js';
@@ -61,6 +62,7 @@ export class BenchSidecar {
     this.sim.advanceTo(tradingOpen(day));
     this.sim.minutesLeftToday = TRADING_MINUTES_PER_DAY;
     this.sim.emit({ kind: 'day.advanced', day });
+    issueAnalytics(this.sim, day);
   }
 
   private endDay(): void {
@@ -194,6 +196,9 @@ function arg(name: string, fallback: string): string {
 
 export function serveFromCli(): void {
   const paymentProfile = arg('payment-profile', 'instant');
+  const analyticsProfile = arg('analytics-profile', 'basic');
+  if (analyticsProfile !== 'basic' && analyticsProfile !== 'scripted')
+    throw Error('unknown analytics profile');
   const workforceProfile = arg('workforce-profile', 'basic');
   if (workforceProfile !== 'basic' && workforceProfile !== 'scheduled')
     throw Error('unknown workforce profile');
@@ -210,6 +215,7 @@ export function serveFromCli(): void {
       branchCount: Number(arg('branches', '1')),
       safetyProfile,
       workforceProfile,
+      analyticsProfile,
       staffCount: Number(arg('staff-count', '2')),
     },
     gates: arg('gates', 'none') === 'approval-gate' ? 'approval-gate' : 'none',

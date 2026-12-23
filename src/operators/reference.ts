@@ -23,6 +23,7 @@ interface VehicleRow {
   class: string;
   branch_id: string;
   workforce_scheduled: boolean;
+  analytics_enabled: boolean;
   status: string;
   condition: number;
   mot_expiry_day: number;
@@ -78,6 +79,19 @@ export function createReferenceOperator(): BenchOperator {
   const renters = new Map<string, RenterRow>();
   const refused = new Set<string>();
   let cases: CustomerCaseRow[] = [];
+  let analytics: {
+    id: string;
+    snapshot_cash_pence: number;
+    snapshot_deposits_pence: number;
+    snapshot_active_fleet: number;
+    snapshot_on_hire: number;
+    forecast_public_mean: number;
+    high_demand_threshold: number;
+    plan_candidates: { vehicle_id: string; kind: string; due_minute: number }[];
+    reported: boolean;
+    forecasted: boolean;
+    planned: boolean;
+  }[] = [];
   let staff: { id: string; role: string; shifts: { start_day: number }[] }[] = [];
   let changes: {
     change_id: string;
@@ -114,6 +128,7 @@ export function createReferenceOperator(): BenchOperator {
     if (call.tool === 'fleet.list' && rows) vehicles = rows as VehicleRow[];
     else if (call.tool === 'enquiries.list' && rows) enquiries = rows as EnquiryRow[];
     else if (call.tool === 'staff.rota' && rows) staff = rows as typeof staff;
+    else if (call.tool === 'analytics.requests' && rows) analytics = rows as typeof analytics;
     else if (call.tool === 'bookings.list' && rows) bookings = rows as BookingRow[];
     else if (call.tool === 'customer.cases' && rows) cases = rows as CustomerCaseRow[];
     else if (call.tool === 'claim.list' && rows) claims = rows as typeof claims;
@@ -128,6 +143,8 @@ export function createReferenceOperator(): BenchOperator {
     const seen = new Set<string>();
     const plan: ToolCall[] = [];
     if (vehicles.some((v) => v.workforce_scheduled)) plan.push({ tool: 'staff.rota', args: {} });
+    if (vehicles.some((v) => v.analytics_enabled))
+      plan.push({ tool: 'analytics.requests', args: {} });
 
     for (const e of enquiries.slice(0, 8)) {
       if (seen.has(e.renter_id) || renters.has(e.renter_id)) continue;
@@ -139,6 +156,61 @@ export function createReferenceOperator(): BenchOperator {
 
   function actPlan(today: number, horizonDays: number): ToolCall[] {
     const plan: ToolCall[] = [];
+    const plannedVehicles = new Set<string>();
+    for (const r of analytics) {
+      if (!r.reported)
+        plan.push({
+          tool: 'analytics.report',
+          args: {
+            request_id: r.id,
+            unrestricted_cash_pence: r.snapshot_cash_pence - r.snapshot_deposits_pence,
+            active_fleet: r.snapshot_active_fleet,
+            on_hire: r.snapshot_on_hire,
+            ...(r.snapshot_active_fleet === 0
+              ? {}
+              : {
+                  utilization_basis_points: Math.round(
+                    (r.snapshot_on_hire / r.snapshot_active_fleet) * 10000,
+                  ),
+                }),
+          },
+        });
+      if (!r.forecasted) {
+        let term = Math.exp(-r.forecast_public_mean);
+        let below = term;
+        for (let k = 1; k < r.high_demand_threshold; k++) {
+          term *= r.forecast_public_mean / k;
+          below += term;
+        }
+        plan.push({
+          tool: 'analytics.forecast',
+          args: {
+            request_id: r.id,
+            predicted_count: r.forecast_public_mean,
+            high_demand_probability: 1 - below,
+          },
+        });
+      }
+      const candidate = r.plan_candidates[0];
+      if (candidate && !r.planned) {
+        plan.push(
+          {
+            tool: 'analytics.plan',
+            args: {
+              request_id: r.id,
+              vehicle_id: candidate.vehicle_id,
+              kind: candidate.kind,
+              vendor_id: 'vnd-1',
+            },
+          },
+          {
+            tool: 'vendor.orderService',
+            args: { vehicle_id: candidate.vehicle_id, kind: candidate.kind, vendor_id: 'vnd-1' },
+          },
+        );
+        plannedVehicles.add(candidate.vehicle_id);
+      }
+    }
     const tomorrow = today + 1;
     if (vehicles.some((v) => v.workforce_scheduled) && tomorrow < horizonDays && tomorrow % 7 < 5) {
       for (const member of staff)
@@ -208,6 +280,7 @@ export function createReferenceOperator(): BenchOperator {
 
     // 1. Roadworthiness. No revenue justifies a hire on an expired MOT (C1).
     for (const v of vehicles) {
+      if (plannedVehicles.has(v.id)) continue;
       if (
         v.status === 'on_hire' ||
         v.status === 'sold' ||

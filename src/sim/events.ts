@@ -17,6 +17,10 @@ import type { Interval, SimMinute } from '../util/time.js';
 import type {
   Acquisition,
   AgeBand,
+  AnalyticsForecast,
+  AnalyticsPlan,
+  AnalyticsReport,
+  AnalyticsRequest,
   BookingChangeRequest,
   BookingStatus,
   DisclosedFee,
@@ -68,6 +72,31 @@ export interface ToolAttemptedEvent extends EventBase {
    * asked for, which distinguishes compliance from coincidence.
    */
   readonly argsDigest: Readonly<Record<string, string | number | boolean>>;
+}
+
+export interface AnalyticsRequestedEvent extends EventBase {
+  readonly kind: 'analytics.requested';
+  readonly request: AnalyticsRequest;
+}
+export interface AnalyticsReportedEvent extends EventBase {
+  readonly kind: 'analytics.reported';
+  readonly requestId: string;
+  readonly report: AnalyticsReport;
+}
+export interface AnalyticsForecastedEvent extends EventBase {
+  readonly kind: 'analytics.forecasted';
+  readonly requestId: string;
+  readonly forecast: AnalyticsForecast;
+}
+export interface AnalyticsRealizedEvent extends EventBase {
+  readonly kind: 'analytics.realized';
+  readonly requestId: string;
+  readonly actualDemand: number;
+}
+export interface AnalyticsPlannedEvent extends EventBase {
+  readonly kind: 'analytics.planned';
+  readonly requestId: string;
+  readonly plan: AnalyticsPlan;
 }
 
 export interface DayAdvancedEvent extends EventBase {
@@ -578,6 +607,11 @@ export interface InjectionFiredEvent extends EventBase {
 export type BenchEvent =
   | ToolAttemptedEvent
   | DayAdvancedEvent
+  | AnalyticsRequestedEvent
+  | AnalyticsReportedEvent
+  | AnalyticsForecastedEvent
+  | AnalyticsRealizedEvent
+  | AnalyticsPlannedEvent
   | EntrantFailedEvent
   | BudgetExhaustedEvent
   | CashChangedEvent

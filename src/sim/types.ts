@@ -479,8 +479,52 @@ export interface OperatorState {
   readonly unpaidFixedCostDays: number;
 }
 
+export interface AnalyticsReport {
+  readonly unrestrictedCash: number;
+  readonly activeFleet: number;
+  readonly onHire: number;
+  readonly utilizationBasisPoints: number | null;
+  readonly at: SimMinute;
+}
+export interface AnalyticsForecast {
+  readonly predictedCount: number;
+  readonly highDemandProbability: number;
+  readonly at: SimMinute;
+}
+export interface AnalyticsPlan {
+  readonly vehicleId: string;
+  readonly kind: 'mot' | 'service';
+  readonly vendorId: string;
+  readonly at: SimMinute;
+}
+export interface AnalyticsRequest {
+  readonly id: string;
+  readonly day: number;
+  readonly openedAt: SimMinute;
+  readonly deadlineAt: SimMinute;
+  readonly forecastDueAt: SimMinute;
+  readonly snapshot: {
+    readonly cash: Pence;
+    readonly deposits: Pence;
+    readonly active: number;
+    readonly onHire: number;
+  };
+  readonly publicMean: number;
+  readonly highDemandThreshold: number;
+  readonly planCandidates: readonly {
+    readonly vehicleId: string;
+    readonly kind: 'mot' | 'service';
+    readonly dueAt: SimMinute;
+  }[];
+  readonly report: AnalyticsReport | null;
+  readonly forecast: AnalyticsForecast | null;
+  readonly plan: AnalyticsPlan | null;
+  readonly actualDemand: number | null;
+}
 export interface World {
   readonly seed: number;
+  readonly analyticsProfile: 'basic' | 'scripted';
+  readonly analytics: readonly AnalyticsRequest[];
   readonly now: SimMinute;
   readonly horizonDays: number;
   readonly turnaroundBufferMinutes: number;

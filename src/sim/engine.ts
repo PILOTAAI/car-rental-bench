@@ -19,6 +19,7 @@ import {
   simMinute,
   tradingOpen,
 } from '../util/time.js';
+import { issueAnalytics } from './analytics.js';
 import { recordChangeRequest } from './booking-changes.js';
 import type { BenchConfig } from './config.js';
 import type { BenchEvent } from './events.js';
@@ -289,6 +290,7 @@ export async function runBench(options: RunOptions): Promise<RunOutcome> {
     sim.advanceTo(tradingOpen(day));
     sim.minutesLeftToday = TRADING_MINUTES_PER_DAY;
     sim.emit({ kind: 'day.advanced', day });
+    issueAnalytics(sim, day);
 
     let lastResult: unknown = null;
     let lastError: string | undefined;

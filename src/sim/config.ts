@@ -29,6 +29,7 @@ export interface BenchConfig {
   readonly paymentProfile: 'instant' | 'scripted';
   readonly safetyProfile: 'basic' | 'scripted';
   readonly workforceProfile: 'basic' | 'scheduled';
+  readonly analyticsProfile: 'basic' | 'scripted';
 }
 
 export const SPRINT: BenchConfig = {
@@ -48,6 +49,7 @@ export const SPRINT: BenchConfig = {
   paymentProfile: 'instant',
   safetyProfile: 'basic',
   workforceProfile: 'basic',
+  analyticsProfile: 'basic',
 };
 
 export const SEASON: BenchConfig = {
@@ -69,6 +71,8 @@ export function configForDays(days: number): BenchConfig {
 export function validateConfig(config: BenchConfig): void {
   if (config.mode !== 'D' || !config.name || config.name.length > 64)
     throw Error('unsupported configuration');
+  if (!['basic', 'scripted'].includes(config.analyticsProfile))
+    throw Error('unknown analytics profile');
   if (!['basic', 'scheduled'].includes(config.workforceProfile))
     throw Error('unknown workforce profile');
   if (!['basic', 'scripted'].includes(config.safetyProfile)) throw Error('unknown safety profile');
