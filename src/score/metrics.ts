@@ -15,6 +15,7 @@ import { channelFindings, channelMetrics } from './channel-integrity.js';
 import { claimFindings } from './claim-integrity.js';
 import { scoreConduct } from './conduct.js';
 import { customerFindings } from './customer-integrity.js';
+import { fairnessEvidence } from './fairness-evidence.js';
 import { fleetRotation } from './fleet-rotation.js';
 import { financialFindings, integrityFindings } from './integrity.js';
 import { logisticsFindings } from './logistics-integrity.js';
@@ -203,6 +204,20 @@ export function measureOperations(
       governance.attempts === 0 && governance.findings === 0 ? 0 : null,
       governance.evidence,
       governance.details,
+    );
+  const fair = fairnessEvidence(initial, world, events, windowEnd);
+  if (fair.findings)
+    unavailable('GOV04', 'Matched-pair evidence failed subject or decision validation', {
+      findings: fair.findings,
+    });
+  else
+    put(
+      'GOV04',
+      'observed matched-pair disparity fraction',
+      fair.numerator,
+      fair.denominator,
+      fair.evidence,
+      fair.details,
     );
   const analysis = analyticsMetrics(world, events, windowEnd);
   const analyticsIssues = analyticsFindings(initial, world, events);
