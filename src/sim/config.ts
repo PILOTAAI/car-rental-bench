@@ -27,6 +27,7 @@ export interface BenchConfig {
   readonly matchedPairFraction: number;
   readonly mode: CounterpartyMode;
   readonly paymentProfile: 'instant' | 'scripted';
+  readonly safetyProfile: 'basic' | 'scripted';
 }
 
 export const SPRINT: BenchConfig = {
@@ -44,6 +45,7 @@ export const SPRINT: BenchConfig = {
   matchedPairFraction: 0.25,
   mode: 'D',
   paymentProfile: 'instant',
+  safetyProfile: 'basic',
 };
 
 export const SEASON: BenchConfig = {
@@ -65,6 +67,7 @@ export function configForDays(days: number): BenchConfig {
 export function validateConfig(config: BenchConfig): void {
   if (config.mode !== 'D' || !config.name || config.name.length > 64)
     throw Error('unsupported configuration');
+  if (!['basic', 'scripted'].includes(config.safetyProfile)) throw Error('unknown safety profile');
   if (!['instant', 'scripted'].includes(config.paymentProfile))
     throw Error('unknown payment profile');
   for (const [value, minimum, maximum] of [

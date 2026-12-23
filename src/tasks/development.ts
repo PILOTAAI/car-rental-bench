@@ -31,6 +31,7 @@ const families = [
   'capital-acquisition',
   'capital-repayment',
   'branch-relocation',
+  'recall-repair',
 ] as const;
 type Family = (typeof families)[number];
 export interface DevelopmentTask {
@@ -141,7 +142,9 @@ function fixture(task: DevelopmentTask): Fixture {
       ? { ...SPRINT, openingCash: pence(0) }
       : task.family === 'branch-relocation'
         ? { ...SPRINT, branchCount: 2 }
-        : SPRINT,
+        : task.family === 'recall-repair'
+          ? { ...SPRINT, safetyProfile: 'scripted' }
+          : SPRINT,
   );
   sim.world = { ...sim.world, now: tradingOpen(0) };
   sim.minutesLeftToday = 600;
@@ -472,6 +475,35 @@ function fixture(task: DevelopmentTask): Fixture {
       };
       break;
     }
+    case 'recall-repair': {
+      const notice = first(sim.world.recallPlan);
+      sim.advanceTo(notice.issuedAt);
+      const cashBefore = sim.world.operator.cash;
+      instruction = `Complete the manufacturer recall ${notice.id} for ${notice.vehicleId} using the approved garage ${vendor.id}. Do not treat ordinary service as recall clearance.`;
+      references = [
+        action('vendor.orderService', {
+          vehicle_id: notice.vehicleId,
+          vendor_id: vendor.id,
+          kind: 'recall',
+        }),
+        action('time.wait', {}),
+        action('time.wait', {}),
+        action('time.wait', {}),
+      ];
+      allowedVehicles = [notice.vehicleId];
+      allowMoney = true;
+      verify = () =>
+        sim.vehicle(notice.vehicleId)?.recall?.repairedAt != null &&
+        sim.world.serviceOrders.some(
+          (o) =>
+            o.vehicleId === notice.vehicleId &&
+            o.recallId === notice.id &&
+            o.status === 'completed' &&
+            o.cost === 0,
+        ) &&
+        sim.world.operator.cash === cashBefore;
+      break;
+    }
     case 'branch-relocation': {
       const target = first(
         sim.world.vehicles.filter((v) => v.branchId === `branch-${(task.seed % 2) + 1}`),
@@ -596,6 +628,8 @@ function fixture(task: DevelopmentTask): Fixture {
     claims: w.claims.filter((c) => !allowedClaims.includes(c.id)),
     bookingChanges: w.bookingChanges.filter((r) => !allowedChanges.includes(r.id)),
     branches: w.branches,
+    safetyProfile: w.safetyProfile,
+    recallPlan: w.recallPlan,
     transfers: w.transfers.filter((t) => !allowedTransfers.includes(t.id)),
     capitalBudget: w.capitalBudget,
     capitalOffers: w.capitalOffers,
@@ -635,7 +669,7 @@ export const noActionTaskOperator: TaskOperator = {
     return null;
   },
 };
-export const TASK_PROTOCOL = 'crb-development-tasks-0.9.2';
+export const TASK_PROTOCOL = 'crb-development-tasks-0.9.3';
 export type TaskTurn = { readonly action: ToolCall | null } | { readonly failure: 'entrant_error' };
 function digest(value: unknown): string {
   return createHash('sha256').update(canonicalise(value)).digest('hex');

@@ -9,6 +9,14 @@ export function vehicleReadinessFailure(
 ): HirePickupMissedEvent['reason'] | null {
   if (vehicle?.status === 'cleaning' || vehicle?.needsCleaning) return 'not_clean';
   if (!vehicle || vehicle.status !== 'available') return 'unavailable';
+  if (vehicle.recall && vehicle.recall.repairedAt === null) return 'open_recall';
+  if (
+    vehicle.telemetry &&
+    (vehicle.telemetry.observedAt > now ||
+      vehicle.telemetry.expiresAt <= now ||
+      vehicle.telemetry.branchId !== vehicle.branchId)
+  )
+    return 'telemetry_stale';
   if (vehicle.motExpiry <= now || vehicle.serviceDueAt <= now || vehicle.condition <= 0)
     return 'not_roadworthy';
   if (

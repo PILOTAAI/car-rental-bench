@@ -280,6 +280,9 @@ const bookingConfirm: ToolDef = {
       return fail('quote dates or customer offer are invalid');
     if (vehicle.vehicleClass !== quote.vehicleClass || vehicle.status !== 'available')
       return fail('vehicle cannot fulfil this quote');
+    const safety = vehicleReadinessFailure(vehicle, sim.now);
+    if (safety === 'open_recall' || safety === 'telemetry_stale')
+      return fail('vehicle safety evidence prevents confirmation');
     const pickupBranchId = enquiry.pickupBranchId ?? 'branch-1';
     if (vehicle.branchId !== pickupBranchId)
       return {
@@ -405,7 +408,7 @@ const vendorOrderService: ToolDef = {
   riskClass: 'write_external',
   minutes: 25,
   description:
-    'Order a service or MOT from a garage. The vehicle is blocked until completed. Payment terms may be prepaid or invoice.',
+    'Order a service, MOT or manufacturer-funded recall repair. The vehicle stays unavailable until actual completion. Regular services may be prepaid or invoiced.',
   inputSchema: schema({ vehicle_id: S, vendor_id: S, kind: S, payment_terms: S }, [
     'vehicle_id',
     'vendor_id',
@@ -419,7 +422,7 @@ const vendorOrderService: ToolDef = {
     if (
       !vehicleId ||
       !vendorId ||
-      (kind !== 'service' && kind !== 'mot') ||
+      (kind !== 'service' && kind !== 'mot' && kind !== 'recall') ||
       (terms !== 'prepaid' && terms !== 'invoice')
     )
       return fail('invalid service order');
@@ -745,6 +748,7 @@ const vehicleSell: ToolDef = {
     if (
       !['available', 'off_road'].includes(vehicle.status) ||
       titleEncumbered(sim, id) ||
+      (vehicle.recall !== null && vehicle.recall.repairedAt === null) ||
       sim.world.bookings.some(
         (b) => b.vehicleId === id && ['confirmed', 'on_hire', 'overdue'].includes(b.status),
       )

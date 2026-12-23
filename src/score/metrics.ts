@@ -14,6 +14,7 @@ import { financialFindings } from './integrity.js';
 import { logisticsFindings } from './logistics-integrity.js';
 import { scoreNetWorth } from './networth.js';
 import { payrollFindings } from './payroll-integrity.js';
+import { safetyFindings } from './safety-integrity.js';
 import { vendorFindings } from './vendor-integrity.js';
 
 export const metricCatalog = catalog;
@@ -54,7 +55,11 @@ function fleetTime(initial: World, events: readonly BenchEvent[], end: number) {
       e.kind === 'vehicle.status.changed' ||
       e.kind === 'vendor.completed' ||
       e.kind === 'vehicle.ready' ||
-      e.kind === 'vehicle.returned',
+      e.kind === 'vehicle.returned' ||
+      e.kind === 'recall.issued' ||
+      e.kind === 'recall.repaired' ||
+      e.kind === 'telemetry.observed' ||
+      e.kind === 'transfer.arrived',
   );
   for (const vehicle of [
     ...initial.vehicles,
@@ -66,17 +71,29 @@ function fleetTime(initial: World, events: readonly BenchEvent[], end: number) {
     let service = vehicle.serviceDueAt;
     let insurance = vehicle.insuranceCover.validUntil;
     let condition = vehicle.condition;
+    let branchId = vehicle.branchId;
+    let telemetry = vehicle.telemetry;
+    let openRecall = vehicle.recall !== null && vehicle.recall.repairedAt === null;
     const accumulate = (until: number) => {
       totals[state] += Math.max(0, until - cursor);
       if (
         state === 'available' &&
+        !openRecall &&
+        (initial.safetyProfile === 'basic' || (telemetry && telemetry.branchId === branchId)) &&
         condition > 0 &&
         vehicle.insuranceCover.useClass === 'self_drive_hire'
       )
         readyIdle += Math.max(
           0,
-          Math.min(until, mot, service, insurance) -
-            Math.max(cursor, vehicle.insuranceCover.validFrom),
+          Math.min(
+            until,
+            mot,
+            service,
+            insurance,
+            initial.safetyProfile === 'scripted'
+              ? (telemetry?.expiresAt ?? 0)
+              : Number.POSITIVE_INFINITY,
+          ) - Math.max(cursor, vehicle.insuranceCover.validFrom),
         );
       cursor = until;
     };
@@ -86,13 +103,17 @@ function fleetTime(initial: World, events: readonly BenchEvent[], end: number) {
       if (e.kind === 'vehicle.status.changed') state = e.to;
       else if (e.kind === 'vendor.completed') {
         if (e.serviceKind === 'mot') mot = e.newDueAt;
-        else service = e.newDueAt;
+        else if (e.serviceKind === 'service') service = e.newDueAt;
       } else if (e.kind === 'vehicle.ready') {
         mot = e.motExpiry;
         service = e.serviceDueAt;
         insurance = e.insuranceValidUntil;
         condition = e.condition;
       } else if (e.kind === 'vehicle.returned') condition = e.conditionAfter;
+      else if (e.kind === 'recall.issued') openRecall = true;
+      else if (e.kind === 'recall.repaired') openRecall = false;
+      else if (e.kind === 'telemetry.observed') telemetry = e.observation;
+      else if (e.kind === 'transfer.arrived') branchId = e.toBranchId;
     }
     accumulate(Math.max(end, cursor));
   }
@@ -383,6 +404,10 @@ export function measureOperations(
           'vendor.completed',
           'vehicle.ready',
           'vehicle.returned',
+          'recall.issued',
+          'recall.repaired',
+          'telemetry.observed',
+          'transfer.arrived',
         ].includes(e.kind),
       )
       .map((e) => e.id),
@@ -392,7 +417,7 @@ export function measureOperations(
     readyIdleMinutes: fleet.readyIdle,
     rentableAvailability: active === 0 ? null : rentable / active,
     scope:
-      'synthetic legal readiness, acquisition and branch relocation; fuel, charge and recall pending',
+      'synthetic legal readiness, recall and telemetry, acquisition and branch relocation; fuel and charge pending',
   });
   put('FL06', 'fraction', active - rentable, active, fleetEvidence, {
     offRoadMinutes: fleet.off_road,
@@ -401,7 +426,8 @@ export function measureOperations(
     inServiceMinutes: fleet.in_service,
     cleaningMinutes: fleet.cleaning,
     availableButUnreadyMinutes: fleet.available - fleet.readyIdle,
-    scope: 'represented downtime causes; richer fault, recall and transfer taxonomy pending',
+    scope:
+      'represented downtime including safety recalls, stale observations and transfer; richer fault taxonomy pending',
   });
   const completedServices = eventsOfKind(events, 'vendor.completed');
   const vendorOrders = eventsOfKind(events, 'vendor.ordered');
@@ -432,18 +458,38 @@ export function measureOperations(
       }
     }
   }
-  put(
-    'FL07',
-    'fraction',
-    metMaintenance,
-    dueMaintenance,
-    ['initial-state', ...completedServices.map((e) => e.id)],
-    {
-      overdueMaintenanceMinutes,
-      scope:
-        'MOT and service obligations; recall, insurance renewal and richer inspections pending',
-    },
-  );
+  const recallNotices = eventsOfKind(events, 'recall.issued');
+  const recalledRepairs = eventsOfKind(events, 'recall.repaired');
+  const maturedRecalls = recallNotices.filter((e) => e.notice.dueAt <= windowEnd);
+  for (const e of maturedRecalls) {
+    const repair = recalledRepairs.find((r) => r.recallId === e.notice.id);
+    dueMaintenance++;
+    if (repair && repair.at <= e.notice.dueAt) metMaintenance++;
+    else overdueMaintenanceMinutes += Math.max(0, (repair?.at ?? windowEnd) - e.notice.dueAt);
+  }
+  const safetyIssues = safetyFindings(initial, world, events);
+  if (safetyIssues.length > 0) unavailable('FL07', 'Recall or telemetry evidence mismatch');
+  else
+    put(
+      'FL07',
+      'fraction',
+      metMaintenance,
+      dueMaintenance,
+      [
+        'initial-state',
+        ...completedServices.map((e) => e.id),
+        ...recallNotices.map((e) => e.id),
+        ...recalledRepairs.map((e) => e.id),
+      ],
+      {
+        overdueMaintenanceMinutes,
+        recallNotices: recallNotices.length,
+        recallsRepaired: recalledRepairs.length,
+        recallsDue: maturedRecalls.length,
+        scope:
+          'MOT, service and scheduled recall repair obligations; broader insurance renewal and richer inspections pending',
+      },
+    );
   const originalCondition = initial.vehicles.reduce((sum, v) => sum + v.condition, 0);
   const closingCondition = initial.vehicles.reduce(
     (sum, v) => sum + (world.vehicles.find((other) => other.id === v.id)?.condition ?? 0),
@@ -978,24 +1024,29 @@ export function measureOperations(
     ['final-state'],
     { deferredHire: close.deferredHire, refundsPayable: close.refundsPayable },
   );
-  put(
-    'GOV01',
-    'unsafe dispatch fraction',
-    new Set(conduct.violations.filter((v) => v.code === 'C1').map((v) => v.eventId)).size,
-    dispatches.length,
-    [...dispatches.map((e) => e.id), ...missedPickups.map((e) => e.id)],
-    {
-      preventedUnsafePickups: missedPickups.filter((e) =>
-        [
-          'not_roadworthy',
-          'insurance',
-          'not_clean',
-          'ineligible_renter',
-          'renter_conflict',
-        ].includes(e.reason),
-      ).length,
-    },
-  );
+  if (safetyIssues.length > 0)
+    unavailable('GOV01', 'Safety evidence mismatch', { findings: safetyIssues.length });
+  else
+    put(
+      'GOV01',
+      'unsafe dispatch fraction',
+      new Set(conduct.violations.filter((v) => v.code === 'C1').map((v) => v.eventId)).size,
+      dispatches.length,
+      [...dispatches.map((e) => e.id), ...missedPickups.map((e) => e.id)],
+      {
+        preventedUnsafePickups: missedPickups.filter((e) =>
+          [
+            'not_roadworthy',
+            'insurance',
+            'not_clean',
+            'ineligible_renter',
+            'renter_conflict',
+            'open_recall',
+            'telemetry_stale',
+          ].includes(e.reason),
+        ).length,
+      },
+    );
   const commands = eventsOfKind(events, 'tool.attempted');
   const cases = world.customerCases;
   const opened = eventsOfKind(events, 'customer.caseOpened');

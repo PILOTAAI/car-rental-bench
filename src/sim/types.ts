@@ -123,11 +123,29 @@ export interface Transfer {
   readonly cost: Pence;
 }
 
+export interface RecallNotice {
+  readonly id: string;
+  readonly vehicleId: string;
+  readonly issuedAt: SimMinute;
+  readonly dueAt: SimMinute;
+}
+export interface Recall extends RecallNotice {
+  readonly repairedAt: SimMinute | null;
+}
+export interface Telemetry {
+  readonly observedAt: SimMinute;
+  readonly expiresAt: SimMinute;
+  readonly branchId: string;
+  readonly mileage: number;
+}
+
 export interface Vehicle {
   readonly id: string;
   readonly vehicleClass: VehicleClass;
   readonly plate: string;
   readonly branchId: string;
+  readonly recall: Recall | null;
+  readonly telemetry: Telemetry | null;
   readonly mileage: number;
   /** 0..100. Drives residual value and breakdown probability. */
   readonly condition: number;
@@ -374,7 +392,8 @@ export interface ServiceOrder {
   readonly id: string;
   readonly vehicleId: string;
   readonly vendorId: string;
-  readonly kind: 'service' | 'mot';
+  readonly kind: 'service' | 'mot' | 'recall';
+  readonly recallId?: string;
   readonly status: 'in_progress' | 'completed';
   readonly cost: Pence;
   readonly paymentTerms: 'prepaid' | 'invoice';
@@ -448,6 +467,8 @@ export interface World {
   readonly vehicles: readonly Vehicle[];
   readonly branches: readonly Branch[];
   readonly transfers: readonly Transfer[];
+  readonly safetyProfile: 'basic' | 'scripted';
+  readonly recallPlan: readonly RecallNotice[];
   readonly capitalBudget: Pence;
   readonly capitalOffers: readonly CapitalOffer[];
   readonly acquisitions: readonly Acquisition[];

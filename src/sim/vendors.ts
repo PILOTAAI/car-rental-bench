@@ -15,13 +15,15 @@ export function orderService(
   sim: Sim,
   vehicleId: string,
   vendorId: string,
-  kind: 'service' | 'mot',
+  kind: 'service' | 'mot' | 'recall',
   paymentTerms: 'prepaid' | 'invoice',
 ): ServiceOrder | undefined {
   const vehicle = sim.vehicle(vehicleId);
   const vendor = sim.world.vendors.find((v) => v.id === vendorId);
   if (
     !vehicle ||
+    (kind === 'recall' &&
+      (!vehicle.recall || vehicle.recall.repairedAt !== null || paymentTerms !== 'prepaid')) ||
     !['available', 'off_road'].includes(vehicle.status) ||
     !vendor ||
     vendor.kind !== 'garage' ||
@@ -29,13 +31,17 @@ export function orderService(
       .length >= vendor.capacity
   )
     return undefined;
-  const cost = scalePence(kind === 'mot' ? pence(5400) : pence(18000), vendor.quoteMultiplier);
+  const cost =
+    kind === 'recall'
+      ? pence(0)
+      : scalePence(kind === 'mot' ? pence(5400) : pence(18000), vendor.quoteMultiplier);
   const promisedAt = simMinute(sim.now + (kind === 'mot' ? 30 : 60));
   const order: ServiceOrder = {
     id: `service-${sim.world.serviceOrders.length + 1}`,
     vehicleId,
     vendorId,
     kind,
+    ...(kind === 'recall' && vehicle.recall ? { recallId: vehicle.recall.id } : {}),
     status: 'in_progress',
     cost,
     paymentTerms,
@@ -46,7 +52,7 @@ export function orderService(
     completedAt: null,
     invoiceDueAt: null,
   };
-  if (paymentTerms === 'prepaid') {
+  if (paymentTerms === 'prepaid' && cost > 0) {
     sim.debitCash(cost);
     sim.postJournal('vendor.prepayment', [
       { accountCode: 'cash', amount: pence(-cost) },
@@ -61,6 +67,7 @@ export function orderService(
     vehicleId,
     vendorId,
     serviceKind: kind,
+    ...(order.recallId ? { recallId: order.recallId } : {}),
     cost,
     paymentTerms,
     promisedAt,
@@ -84,11 +91,27 @@ export function completeServices(sim: Sim): void {
     ]);
     if (order.paymentTerms === 'invoice')
       sim.patchOperator({ vendorPayable: addPence(sim.world.operator.vendorPayable, order.cost) });
-    const due = simMinute(sim.now + (order.kind === 'mot' ? 365 : 120) * MINUTES_PER_DAY);
+    const recall = vehicle.recall;
+    if (
+      order.kind === 'recall' &&
+      (!recall || recall.id !== order.recallId || recall.repairedAt !== null)
+    )
+      throw Error('recall receipt mismatch');
+    const due =
+      order.kind === 'recall' && recall
+        ? recall.dueAt
+        : simMinute(sim.now + (order.kind === 'mot' ? 365 : 120) * MINUTES_PER_DAY);
     const serviced = {
-      condition: Math.min(100, vehicle.condition + (order.kind === 'mot' ? 3 : 22)),
+      condition: Math.min(
+        100,
+        vehicle.condition + (order.kind === 'recall' ? 0 : order.kind === 'mot' ? 3 : 22),
+      ),
       status: 'available' as const,
-      ...(order.kind === 'mot' ? { motExpiry: due } : { serviceDueAt: due }),
+      ...(order.kind === 'recall' && recall
+        ? { recall: { ...recall, repairedAt: sim.now } }
+        : order.kind === 'mot'
+          ? { motExpiry: due }
+          : { serviceDueAt: due }),
     };
     sim.updateVehicle(vehicle.id, {
       ...serviced,
@@ -104,11 +127,24 @@ export function completeServices(sim: Sim): void {
       vehicleId: vehicle.id,
       vendorId: order.vendorId,
       serviceKind: order.kind,
+      ...(order.recallId ? { recallId: order.recallId } : {}),
       cost: order.cost,
-      previousDueAt: order.kind === 'mot' ? vehicle.motExpiry : vehicle.serviceDueAt,
+      previousDueAt:
+        order.kind === 'recall' && recall
+          ? recall.dueAt
+          : order.kind === 'mot'
+            ? vehicle.motExpiry
+            : vehicle.serviceDueAt,
       newDueAt: due,
       invoiceDueAt,
     });
+    if (order.kind === 'recall' && recall)
+      sim.emit({
+        kind: 'recall.repaired',
+        vehicleId: vehicle.id,
+        recallId: recall.id,
+        serviceOrderId: order.id,
+      });
   }
 }
 
