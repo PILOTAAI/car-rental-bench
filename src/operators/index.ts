@@ -20,3 +20,5 @@ export const trivialOperator: BenchOperator = {
 export { createReferenceOperator } from './reference.js';
 export * from './agent-bridge.js';
 export * from './remote-agent-sessions.js';
+export * from './provider-entrant.js';
+export * from './human-entrant.js';
