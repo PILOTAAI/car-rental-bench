@@ -618,6 +618,10 @@ export function measureOperations(
     eligible.length,
     eligible.map((e) => e.id),
   );
+  unavailable(
+    'COM08',
+    'Matched, replay-verified reference episode population required; use compare',
+  );
   const quotes = world.quotes.filter((q) => q.expiresAt <= windowEnd && q.purpose !== 'extension');
   put(
     'COM02',

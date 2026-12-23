@@ -21,6 +21,7 @@ import {
   qualifyPopulation,
   replayBundle,
 } from '../runner/bundle.js';
+import { compareOperations } from '../runner/paired-evaluation.js';
 import { ProcessEntrant, type ProcessEntrantManifest } from '../runner/process-entrant.js';
 import { configForDays } from '../sim/config.js';
 import {
@@ -187,6 +188,29 @@ async function main() {
     if (!result.verified) process.exitCode = 1;
     return;
   }
+  if (command === 'compare') {
+    const candidateCells = json(option('candidate-population'));
+    const referenceCells = json(option('reference-population'));
+    const candidatePaths = json(option('candidate-runs'));
+    const referencePaths = json(option('reference-runs'));
+    if (
+      !Array.isArray(candidateCells) ||
+      !Array.isArray(referenceCells) ||
+      !Array.isArray(candidatePaths) ||
+      !Array.isArray(referencePaths) ||
+      ![...candidatePaths, ...referencePaths].every((p) => typeof p === 'string')
+    )
+      throw Error('invalid paired population or run list');
+    const result = await compareOperations(
+      candidateCells as EvaluationCell[],
+      candidatePaths.map((p) => json(p) as RunBundle),
+      referenceCells as EvaluationCell[],
+      referencePaths.map((p) => json(p) as RunBundle),
+    );
+    print(result);
+    if (!result.verified) process.exitCode = 1;
+    return;
+  }
   if (command === 'aggregate') {
     const cells = json(option('population'));
     const paths = json(option('runs'));
@@ -212,7 +236,7 @@ async function main() {
     return;
   }
   throw Error(
-    'Use run, verify, replay, aggregate, validate, tasks, task-verify, corpus-check or release-check',
+    'Use run, verify, replay, aggregate, compare, validate, tasks, task-verify, corpus-check or release-check',
   );
 }
 main().catch((error: unknown) => {

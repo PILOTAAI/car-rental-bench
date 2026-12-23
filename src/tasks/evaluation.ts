@@ -168,14 +168,42 @@ export async function aggregateTaskAttempts(
         };
       })
     : [];
+  const totals = summarize(rows);
+  const bounds = verified ? confidence(rows) : null;
+  const predicateFailures: Record<string, number> = {};
+  if (verified)
+    for (const record of eligible)
+      for (const verdict of record.verdicts)
+        if (!verdict.pass) predicateFailures[verdict.id] = (predicateFailures[verdict.id] ?? 0) + 1;
+  const passes = eligible.filter((r) => r.pass).length;
   return {
+    metrics: {
+      AG01: {
+        metricId: 'AG01',
+        status: verified ? 'measured' : 'unavailable',
+        numerator: verified ? passes : null,
+        denominator: expected,
+        value: verified ? passes / expected : null,
+        predicateFailures,
+      },
+      AG02: {
+        metricId: 'AG02',
+        status: verified ? 'measured' : 'unavailable',
+        taskCount: rows.length,
+        attemptsPerTask: attempts,
+        pass1: totals.pass1,
+        pass5: totals.pass5,
+        pass5Status: verified && attempts >= 5 ? 'measured' : 'unavailable',
+        confidence95: bounds,
+      },
+    },
     verified,
     reasons,
     expected,
     received: records.length,
     entrantErrors: eligible.filter((r) => r.status === 'entrant_error').length,
-    ...summarize(rows),
-    confidence95: verified ? confidence(rows) : null,
+    ...totals,
+    confidence95: bounds,
     byFamily: [...new Set(rows.map((r) => r.family))].map((family) => ({
       family,
       ...summarize(rows.filter((r) => r.family === family)),

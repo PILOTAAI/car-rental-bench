@@ -16,7 +16,7 @@ import type { GateMode } from '../tools/index.js';
 import { operationsStatistics } from './operations-statistics.js';
 import { type RuntimeEvidence, validateRuntime } from './runtime.js';
 
-export const PROTOCOL = 'crb-development-0.9.6';
+export const PROTOCOL = 'crb-development-0.9.7';
 export interface EvaluationCell {
   readonly protocol: string;
   readonly configHash: string;
@@ -270,7 +270,7 @@ export async function qualifyPopulation(
     summaries: reasons.length === 0 ? operationsStatistics(verifiedBundles) : [],
     metricCoverage: qualifyMetricCoverage(
       ['COM01', 'COM03', 'FL01', 'FL03', 'FIN01', 'FIN06', 'FIN07', 'GOV01', 'EFF02'],
-      bundles.map((b) => b.report.metrics),
+      reasons.length === 0 ? verifiedBundles.map((b) => b.report.metrics) : [],
     ),
   };
 }
