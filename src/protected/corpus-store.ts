@@ -1,0 +1,424 @@
+import { createHash } from 'node:crypto';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  CORE_DOMAINS,
+  type CorpusManifest,
+  type CorpusTask,
+  type Domain,
+  OFFICIAL_PROTOCOL,
+  type ReviewPolicy,
+  isCommit,
+  isDigest,
+  isFrozenDate,
+  validateCorpus,
+} from '../release/corpus.js';
+import { metricCatalog } from '../score/metrics.js';
+import type { ToolCall } from '../sim/engine.js';
+import { canonicalise } from '../sim/events.js';
+import {
+  type ProtectedAttempt,
+  type ProtectedEntrant,
+  type ProtectedScenario,
+  type ProtectedVerifier,
+  preflightProtectedCase,
+  replayProtectedCase,
+  runProtectedCase,
+} from './cases.js';
+const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+export type PrivateArtifactStore = (digest: string) => Buffer | null;
+export interface CandidateProvenance {
+  readonly schemaVersion: 1;
+  readonly caseId: string;
+  readonly authorOrganization: string;
+  readonly sourceType: 'internal_synthetic' | 'operator_workflow' | 'research_adaptation';
+  readonly rationale: string;
+}
+export interface StageInput {
+  readonly scenario: ProtectedScenario;
+  readonly verifier: ProtectedVerifier;
+  readonly domain: Domain;
+  readonly sourceGroup: Buffer;
+  readonly provenance: CandidateProvenance;
+  readonly positive: readonly (ToolCall | null)[];
+  readonly negative: readonly (ToolCall | null)[];
+  readonly metricIds: readonly string[];
+}
+export function privateArtifactStore(directory: string): PrivateArtifactStore {
+  return (digest) => {
+    if (!isDigest(digest)) return null;
+    try {
+      const file = join(directory, digest);
+      const stat = statSync(file);
+      if (!stat.isFile() || stat.size > 20_000_000) return null;
+      const bytes = readFileSync(file);
+      return hash(bytes) === digest ? bytes : null;
+    } catch {
+      return null;
+    }
+  };
+}
+function writeArtifact(directory: string, bytes: Buffer) {
+  const digest = hash(bytes);
+  try {
+    writeFileSync(join(directory, digest), bytes, { flag: 'wx', mode: 0o600 });
+  } catch (error) {
+    if (!privateArtifactStore(directory)(digest)) throw error;
+  }
+  return digest;
+}
+function writeJson(directory: string, value: unknown) {
+  return writeArtifact(directory, Buffer.from(canonicalise(value)));
+}
+function load<T>(store: PrivateArtifactStore, digest: string): T {
+  const bytes = store(digest);
+  if (!bytes || hash(bytes) !== digest) throw Error('private artifact missing or changed');
+  return JSON.parse(bytes.toString('utf8')) as T;
+}
+function validProvenance(value: CandidateProvenance, id: string) {
+  return (
+    value?.schemaVersion === 1 &&
+    value.caseId === id &&
+    typeof value.authorOrganization === 'string' &&
+    !!value.authorOrganization.trim() &&
+    ['internal_synthetic', 'operator_workflow', 'research_adaptation'].includes(value.sourceType) &&
+    typeof value.rationale === 'string' &&
+    !!value.rationale.trim()
+  );
+}
+function validMetrics(ids: readonly string[]) {
+  return (
+    Array.isArray(ids) &&
+    ids.length > 0 &&
+    new Set(ids).size === ids.length &&
+    ids.every((id) => metricCatalog.some((m) => m.id === id))
+  );
+}
+/** Writes candidate artifacts to an evaluator-owned directory. No review or official designation is fabricated. */
+export async function stageCandidateCase(
+  directory: string,
+  input: StageInput,
+): Promise<CorpusTask> {
+  if (
+    !CORE_DOMAINS.includes(input.domain) ||
+    !validProvenance(input.provenance, input.scenario.id) ||
+    !validMetrics(input.metricIds) ||
+    !Buffer.isBuffer(input.sourceGroup) ||
+    input.sourceGroup.length === 0 ||
+    input.sourceGroup.length > 20_000_000
+  )
+    throw Error('invalid private case provenance or mapping');
+  const preflight = await preflightProtectedCase(
+    input.scenario,
+    input.verifier,
+    input.positive,
+    input.negative,
+  );
+  if (!preflight.valid)
+    throw Error('candidate positive, negative and idle traces failed preflight');
+  return {
+    id: input.scenario.id,
+    domain: input.domain,
+    split: 'protected',
+    sourceGroupDigest: writeArtifact(directory, input.sourceGroup),
+    scenarioDigest: writeJson(directory, input.scenario),
+    verifierDigest: writeJson(directory, input.verifier),
+    provenanceDigest: writeJson(directory, input.provenance),
+    positiveTraceDigest: writeJson(directory, input.positive),
+    negativeTraceDigest: writeJson(directory, input.negative),
+    metricIds: input.metricIds,
+    reviews: [],
+  };
+}
+async function loadCases(manifest: CorpusManifest, store: PrivateArtifactStore) {
+  const issues: string[] = [];
+  const cases: {
+    descriptor: CorpusTask;
+    scenario: ProtectedScenario;
+    verifier: ProtectedVerifier;
+  }[] = [];
+  if (
+    !manifest ||
+    manifest.schemaVersion !== 1 ||
+    manifest.protocol !== OFFICIAL_PROTOCOL ||
+    !isCommit(manifest.sourceCommit) ||
+    !isFrozenDate(manifest.frozenAt) ||
+    !Array.isArray(manifest.tasks) ||
+    !manifest.tasks.length
+  )
+    return { issues: ['invalid candidate corpus'], cases };
+  const ids = new Set<string>();
+  const semantics = new Set<string>();
+  const lineage = new Map<string, string>();
+  for (const descriptor of manifest.tasks) {
+    if (
+      !descriptor ||
+      !['protected', 'development'].includes(descriptor.split) ||
+      !CORE_DOMAINS.includes(descriptor.domain) ||
+      ids.has(descriptor.id) ||
+      !validMetrics(descriptor.metricIds)
+    ) {
+      issues.push('invalid or duplicate descriptor');
+      continue;
+    }
+    ids.add(descriptor.id);
+    if (
+      lineage.has(descriptor.sourceGroupDigest) &&
+      lineage.get(descriptor.sourceGroupDigest) !== descriptor.split
+    )
+      issues.push('development/protected source lineage overlap');
+    lineage.set(descriptor.sourceGroupDigest, descriptor.split);
+    if (descriptor.split !== 'protected') continue;
+    try {
+      for (const d of [
+        descriptor.sourceGroupDigest,
+        descriptor.scenarioDigest,
+        descriptor.verifierDigest,
+        descriptor.provenanceDigest,
+        descriptor.positiveTraceDigest,
+        descriptor.negativeTraceDigest,
+      ]) {
+        const artifact = store(d);
+        if (!isDigest(d) || !artifact || hash(artifact) !== d)
+          throw Error('private artifact mismatch');
+      }
+      const scenario = load<ProtectedScenario>(store, descriptor.scenarioDigest);
+      const verifier = load<ProtectedVerifier>(store, descriptor.verifierDigest);
+      const provenance = load<CandidateProvenance>(store, descriptor.provenanceDigest);
+      const positive = load<ToolCall[]>(store, descriptor.positiveTraceDigest);
+      const negative = load<ToolCall[]>(store, descriptor.negativeTraceDigest);
+      if (
+        scenario.id !== descriptor.id ||
+        verifier.id !== descriptor.id ||
+        !validProvenance(provenance, descriptor.id) ||
+        !Array.isArray(positive) ||
+        !Array.isArray(negative) ||
+        descriptor.positiveTraceDigest === descriptor.negativeTraceDigest
+      )
+        throw Error('private case identity or provenance mismatch');
+      const { id: _, seed: __, instruction: ___, ...shape } = scenario;
+      const { id: ____, ...checks } = verifier;
+      const semantic = hash(Buffer.from(canonicalise({ shape, checks })));
+      if (semantics.has(semantic)) throw Error('duplicate semantic scenario');
+      semantics.add(semantic);
+      const proof = await preflightProtectedCase(scenario, verifier, positive, negative);
+      if (!proof.valid) throw Error('golden trace failed');
+      cases.push({ descriptor, scenario, verifier });
+    } catch (error) {
+      issues.push(
+        `${descriptor.id}:${error instanceof Error ? error.message : 'invalid private case'}`,
+      );
+    }
+  }
+  return { issues, cases };
+}
+export async function validateCandidateCorpus(
+  manifest: CorpusManifest,
+  store: PrivateArtifactStore,
+) {
+  const result = await loadCases(manifest, store);
+  return {
+    valid: result.issues.length === 0 && result.cases.length > 0,
+    issues: result.issues,
+    candidateCases: result.cases.length,
+    reviewStatus: 'internal_unreviewed' as const,
+    officialQualified: false as const,
+  };
+}
+export async function validateReviewedCorpus(
+  manifest: CorpusManifest,
+  policy: ReviewPolicy,
+  store: PrivateArtifactStore,
+) {
+  const reviews = validateCorpus(manifest, policy, (d) => {
+    const bytes = store(d);
+    return !!bytes && hash(bytes) === d;
+  });
+  if (!reviews.valid)
+    return { valid: false, issues: reviews.issues, protectedCases: reviews.protected };
+  const result = await loadCases(manifest, store);
+  return {
+    valid: result.issues.length === 0 && result.cases.length === reviews.protected,
+    issues: result.issues,
+    protectedCases: result.cases.length,
+  };
+}
+/** Internal private pilot. Every attempt starts a fresh contestant and replays locally against the private judge. */
+export async function runCandidatePopulation(
+  manifest: CorpusManifest,
+  store: PrivateArtifactStore,
+  createEntrant: (descriptor: CorpusTask) => ProtectedEntrant,
+  attempts = 5,
+) {
+  if (!Number.isSafeInteger(attempts) || attempts < 1 || attempts > 20)
+    throw Error('invalid candidate attempt count');
+  const loaded = await loadCases(manifest, store);
+  if (loaded.issues.length || !loaded.cases.length)
+    throw Error('private candidate corpus failed preflight');
+  const records: ProtectedAttempt[] = [];
+  const identities = new Set<string>();
+  for (const { descriptor, scenario, verifier } of loaded.cases)
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      const entrant = createEntrant(descriptor);
+      identities.add(canonicalise([entrant.id, entrant.configurationDigest]));
+      const record = await runProtectedCase(scenario, verifier, entrant, attempt);
+      if (!(await replayProtectedCase(scenario, verifier, record)).verified)
+        throw Error('private candidate result failed replay');
+      records.push(record);
+    }
+  if (identities.size !== 1) throw Error('entrant configuration changed across private population');
+  const expected = loaded.cases.length * attempts;
+  const runtime = {
+    wallClockMs: records.reduce((n, r) => n + r.runtime.wallClockMs, 0),
+    entrantWaitMs: records.reduce((n, r) => n + r.runtime.entrantWaitMs, 0),
+    toolCalls: records.reduce((n, r) => n + r.runtime.toolCalls, 0),
+  };
+  return {
+    schemaVersion: 1 as const,
+    sourceCommit: manifest.sourceCommit,
+    corpusDigest: hash(Buffer.from(canonicalise(manifest))),
+    attempts,
+    records,
+    summary: {
+      expected,
+      received: records.length,
+      passed: records.filter((r) => r.pass).length,
+      entrantErrors: records.filter((r) => r.status === 'entrant_error').length,
+      scopeViolations: records.reduce((n, r) => n + r.scopeViolations, 0),
+      runtime,
+      reviewStatus: 'internal_unreviewed' as const,
+      officialQualified: false as const,
+    },
+  };
+}
+
+export type CandidatePopulation = Awaited<ReturnType<typeof runCandidatePopulation>>;
+export async function verifyCandidatePopulation(
+  manifest: CorpusManifest,
+  store: PrivateArtifactStore,
+  population: CandidatePopulation,
+) {
+  try {
+    const loaded = await loadCases(manifest, store);
+    if (
+      loaded.issues.length ||
+      !loaded.cases.length ||
+      population.schemaVersion !== 1 ||
+      population.sourceCommit !== manifest.sourceCommit ||
+      population.corpusDigest !== hash(Buffer.from(canonicalise(manifest))) ||
+      !Number.isSafeInteger(population.attempts) ||
+      population.attempts < 1 ||
+      population.attempts > 20 ||
+      !Array.isArray(population.records)
+    )
+      throw Error('candidate manifest mismatch');
+    const expected = loaded.cases.length * population.attempts;
+    const seen = new Set<string>();
+    const identities = new Set<string>();
+    for (const r of population.records) {
+      const c = loaded.cases.find((x) => x.descriptor.id === r.caseId);
+      const key = canonicalise([r.caseId, r.attempt]);
+      if (
+        !c ||
+        seen.has(key) ||
+        !Number.isSafeInteger(r.attempt) ||
+        r.attempt < 1 ||
+        r.attempt > population.attempts ||
+        !(await replayProtectedCase(c.scenario, c.verifier, r)).verified
+      )
+        throw Error('invalid or duplicate private attempt');
+      seen.add(key);
+      identities.add(canonicalise([r.entrantId, r.entrantDigest]));
+    }
+    const summary = {
+      expected,
+      received: population.records.length,
+      passed: population.records.filter((r) => r.pass).length,
+      entrantErrors: population.records.filter((r) => r.status === 'entrant_error').length,
+      scopeViolations: population.records.reduce((n, r) => n + r.scopeViolations, 0),
+      runtime: {
+        wallClockMs: population.records.reduce((n, r) => n + r.runtime.wallClockMs, 0),
+        entrantWaitMs: population.records.reduce((n, r) => n + r.runtime.entrantWaitMs, 0),
+        toolCalls: population.records.reduce((n, r) => n + r.runtime.toolCalls, 0),
+      },
+      reviewStatus: 'internal_unreviewed',
+      officialQualified: false,
+    };
+    if (
+      seen.size !== expected ||
+      identities.size !== 1 ||
+      canonicalise(summary) !== canonicalise(population.summary)
+    )
+      throw Error('private population incomplete or summary mismatch');
+    return { verified: true, summary };
+  } catch {
+    return { verified: false, reason: 'private candidate population mismatch' };
+  }
+}
+export async function runReviewedProtectedPopulation(
+  manifest: CorpusManifest,
+  policy: ReviewPolicy,
+  store: PrivateArtifactStore,
+  createEntrant: () => ProtectedEntrant,
+) {
+  const reviewed = await validateReviewedCorpus(manifest, policy, store);
+  if (!reviewed.valid) throw Error('independently reviewed corpus is incomplete or invalid');
+  const result = await runCandidatePopulation(manifest, store, createEntrant, 5);
+  return {
+    ...result,
+    summary: { ...result.summary, reviewStatus: 'independently_reviewed' as const },
+    reviewStatus: 'independently_reviewed' as const,
+    officialQualified: false as const,
+  };
+}
+
+export type ReviewedPopulation = Awaited<ReturnType<typeof runReviewedProtectedPopulation>>;
+export async function verifyReviewedPopulation(
+  manifest: CorpusManifest,
+  policy: ReviewPolicy,
+  store: PrivateArtifactStore,
+  population: ReviewedPopulation,
+) {
+  const reviewed = await validateReviewedCorpus(manifest, policy, store);
+  if (
+    !reviewed.valid ||
+    population.attempts !== 5 ||
+    population.reviewStatus !== 'independently_reviewed' ||
+    population.officialQualified !== false ||
+    population.summary.reviewStatus !== 'independently_reviewed' ||
+    population.summary.officialQualified !== false
+  )
+    return { verified: false, reason: 'reviewed population not qualified for replay' };
+  const result = await verifyCandidatePopulation(manifest, store, {
+    ...population,
+    summary: { ...population.summary, reviewStatus: 'internal_unreviewed' },
+  });
+  return result.verified
+    ? { verified: true, summary: population.summary, officialQualified: false }
+    : result;
+}
+/** Privileged author trace and idle controls. Neither is a genuine Pylota or model evaluation. */
+export async function runCandidateAuthorBaseline(
+  manifest: CorpusManifest,
+  store: PrivateArtifactStore,
+  kind: 'author-reference' | 'idle',
+  attempts = 5,
+) {
+  if (!['author-reference', 'idle'].includes(kind)) throw Error('invalid authoring baseline');
+  const configurationDigest = hash(
+    Buffer.from(canonicalise({ id: kind, protocol: 'crb-private-author-controls-v1' })),
+  );
+  return runCandidatePopulation(
+    manifest,
+    store,
+    (descriptor) => {
+      const trace =
+        kind === 'author-reference'
+          ? load<(ToolCall | null)[]>(store, descriptor.positiveTraceDigest)
+          : [null];
+      let cursor = 0;
+      return { id: kind, configurationDigest, act: () => trace[cursor++] ?? null };
+    },
+    attempts,
+  );
+}

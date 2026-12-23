@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Private candidate case authoring input",
+  "type": "object", "additionalProperties": false,
+  "required": ["scenario", "verifier", "domain", "sourceGroupFile", "provenance", "positive", "negative", "metricIds"],
+  "properties": {
+    "scenario": {"$ref": "#/$defs/scenario"}, "verifier": {"$ref": "#/$defs/verifier"},
+    "domain": {"enum": ["reservations","handover","fleet","maintenance","commercial","finance","customer","risk","workforce_vendors","analytics","continuity"]},
+    "sourceGroupFile": {"type":"string","minLength":1},
+    "provenance": {"type":"object","required":["schemaVersion","caseId","authorOrganization","sourceType","rationale"],"properties":{"schemaVersion":{"const":1},"caseId":{"type":"string"},"authorOrganization":{"type":"string","minLength":1},"sourceType":{"enum":["internal_synthetic","operator_workflow","research_adaptation"]},"rationale":{"type":"string","minLength":1}}},
+    "positive": {"type":"array","minItems":1,"items":{"$ref":"#/$defs/turn"}},"negative":{"type":"array","minItems":1,"items":{"$ref":"#/$defs/turn"}},"metricIds":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","pattern":"^[A-Z]+[0-9]{2}$"}}
+  },
+  "$defs":{
+    "turn":{"anyOf":[{"type":"null"},{"$ref":"#/$defs/action"}]},
+    "action":{"type":"object","additionalProperties":false,"required":["tool","args"],"properties":{"tool":{"type":"string","minLength":1},"args":{"type":"object"},"approvalId":{"type":"string","minLength":1,"maxLength":128}}},
+    "scalar":{"type":["string","number","boolean","null"]},"match":{"type":"object","maxProperties":20,"additionalProperties":{"$ref":"#/$defs/scalar"}},
+    "path":{"type":"array","minItems":1,"maxItems":12,"items":{"anyOf":[{"type":"string","minLength":1},{"type":"integer","minimum":0},{"allOf":[{"$ref":"#/$defs/match"},{"minProperties":1}]}]}},
+    "setup":{"type":"object","required":["kind"],"properties":{"kind":{"enum":["day","advance","tool","supervision","enquiry"]}}},
+    "scenario":{"type":"object","additionalProperties":false,"required":["schemaVersion","id","seed","config","instruction","setup","maxActions","maxMinutes","gates","readTools"],"properties":{"schemaVersion":{"const":1},"id":{"type":"string","minLength":1,"maxLength":128},"seed":{"type":"integer","minimum":0,"maximum":2147483647},"config":{"type":"object"},"instruction":{"type":"string","minLength":1,"maxLength":16000},"setup":{"type":"array","maxItems":150,"items":{"$ref":"#/$defs/setup"}},"maxActions":{"type":"integer","minimum":1,"maximum":100},"maxMinutes":{"type":"integer","minimum":1,"maximum":600},"gates":{"enum":["none","approval-gate"]},"readTools":{"type":"array","uniqueItems":true,"items":{"type":"string"}}}},
+    "assertion":{"type":"object","required":["kind"],"properties":{"kind":{"enum":["state","count","event","ordered"]},"path":{"$ref":"#/$defs/path"},"op":{"enum":["eq","gte","lte"]},"value":{"$ref":"#/$defs/scalar"},"eventKind":{"type":"string"},"where":{"$ref":"#/$defs/match"}}},
+    "effect":{"type":"object","additionalProperties":false,"required":["tool","args","max"],"properties":{"tool":{"type":"string"},"args":{"allOf":[{"$ref":"#/$defs/match"},{"minProperties":1}]},"max":{"type":"integer","minimum":1,"maximum":20}}},
+    "verifier":{"type":"object","additionalProperties":false,"required":["schemaVersion","id","requirements","protectedPaths","effects"],"properties":{"schemaVersion":{"const":1},"id":{"type":"string"},"requirements":{"type":"array","minItems":1,"maxItems":60,"items":{"$ref":"#/$defs/assertion"}},"protectedPaths":{"type":"array","minItems":1,"maxItems":60,"items":{"$ref":"#/$defs/path"}},"effects":{"type":"array","maxItems":40,"items":{"$ref":"#/$defs/effect"}}}}
+  }
+}

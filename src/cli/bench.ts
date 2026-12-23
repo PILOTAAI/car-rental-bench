@@ -5,6 +5,21 @@ import authorityPolicy from '../../fixtures/review-authorities.json' with { type
 import { createReferenceOperator, trivialOperator } from '../operators/index.js';
 import { createDevelopmentPilot, verifyDevelopmentPilot } from '../pilot/development.js';
 import {
+  type CandidatePopulation,
+  type ReviewedPopulation,
+  type StageInput,
+  privateArtifactStore,
+  runCandidateAuthorBaseline,
+  runCandidatePopulation,
+  runReviewedProtectedPopulation,
+  stageCandidateCase,
+  validateCandidateCorpus,
+  validateReviewedCorpus,
+  verifyCandidatePopulation,
+  verifyReviewedPopulation,
+} from '../protected/corpus-store.js';
+import { RemoteEntrant, type RemoteEntrantManifest } from '../protected/remote-entrant.js';
+import {
   type CorpusManifest,
   type ReviewPolicy,
   corpusReviewPayload,
@@ -79,8 +94,112 @@ function json(path: string): unknown {
 function print(value: unknown) {
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
 }
+function remoteManifest(): RemoteEntrantManifest | undefined {
+  if (!process.argv.includes('--remote-entrant-manifest')) return undefined;
+  if (process.argv.includes('--entrant-manifest')) throw Error('choose one entrant transport');
+  return json(option('remote-entrant-manifest')) as RemoteEntrantManifest;
+}
+function remoteEntrant(manifest: RemoteEntrantManifest) {
+  const envName = process.argv.includes('--remote-auth-env')
+    ? option('remote-auth-env')
+    : undefined;
+  if (envName && !/^[A-Z_][A-Z_0-9]*$/.test(envName))
+    throw Error('invalid remote authorization variable name');
+  const token = envName ? process.env[envName] : undefined;
+  if (envName && !token) throw Error('remote entrant authorization is not configured');
+  return new RemoteEntrant(manifest, token ? { authToken: token } : {});
+}
 async function main() {
   const command = process.argv[2];
+  if (command === 'private-case-stage') {
+    const input = json(option('input')) as Omit<StageInput, 'sourceGroup'> & {
+      sourceGroupFile: string;
+    };
+    const { sourceGroupFile, ...definition } = input;
+    const result = await stageCandidateCase(option('evidence-dir'), {
+      ...definition,
+      sourceGroup: readFileSync(sourceGroupFile),
+    });
+    writeFileSync(option('output'), `${JSON.stringify(result, null, 2)}\n`, {
+      flag: 'wx',
+      mode: 0o600,
+    });
+    print({ staged: true, reviewStatus: 'internal_unreviewed', officialQualified: false });
+    return;
+  }
+  if (command === 'private-corpus-check' || command === 'private-reviewed-check') {
+    const manifest = json(option('manifest')) as CorpusManifest;
+    const store = privateArtifactStore(option('evidence-dir'));
+    const result =
+      command === 'private-reviewed-check'
+        ? await validateReviewedCorpus(manifest, authorityPolicy as ReviewPolicy, store)
+        : await validateCandidateCorpus(manifest, store);
+    print(result);
+    if (!result.valid) process.exitCode = 1;
+    return;
+  }
+  if (command === 'private-author-baseline') {
+    const kind = option('entrant');
+    if (kind !== 'author-reference' && kind !== 'idle') throw Error('unknown authoring control');
+    const result = await runCandidateAuthorBaseline(
+      json(option('manifest')) as CorpusManifest,
+      privateArtifactStore(option('evidence-dir')),
+      kind,
+      Number(option('attempts', '5')),
+    );
+    writeFileSync(option('output'), `${JSON.stringify(result)}\n`, { flag: 'wx', mode: 0o600 });
+    print(result.summary);
+    return;
+  }
+  if (command === 'private-candidate-run' || command === 'private-reviewed-run') {
+    const manifest = json(option('manifest')) as CorpusManifest;
+    const store = privateArtifactStore(option('evidence-dir'));
+    if (
+      command === 'private-reviewed-run' &&
+      process.env.CRB_SOURCE_COMMIT !== manifest.sourceCommit
+    )
+      throw Error('reviewed evaluation requires host source commitment');
+    const remote = remoteManifest();
+    if (!remote) throw Error('private evaluation requires a remote entrant manifest');
+    const result =
+      command === 'private-reviewed-run'
+        ? await runReviewedProtectedPopulation(
+            manifest,
+            authorityPolicy as ReviewPolicy,
+            store,
+            () => remoteEntrant(remote),
+          )
+        : await runCandidatePopulation(
+            manifest,
+            store,
+            () => remoteEntrant(remote),
+            Number(option('attempts', '5')),
+          );
+    writeFileSync(option('output'), `${JSON.stringify(result)}\n`, { flag: 'wx', mode: 0o600 });
+    print(result.summary);
+    return;
+  }
+  if (command === 'private-reviewed-verify') {
+    const result = await verifyReviewedPopulation(
+      json(option('manifest')) as CorpusManifest,
+      authorityPolicy as ReviewPolicy,
+      privateArtifactStore(option('evidence-dir')),
+      json(option('bundle')) as ReviewedPopulation,
+    );
+    print(result);
+    if (!result.verified) process.exitCode = 1;
+    return;
+  }
+  if (command === 'private-candidate-verify') {
+    const result = await verifyCandidatePopulation(
+      json(option('manifest')) as CorpusManifest,
+      privateArtifactStore(option('evidence-dir')),
+      json(option('bundle')) as CandidatePopulation,
+    );
+    print(result);
+    if (!result.verified) process.exitCode = 1;
+    return;
+  }
   if (command === 'development-pilot') {
     const result = await createDevelopmentPilot(option('output'));
     print(result);
@@ -254,8 +373,9 @@ async function main() {
     const manifest = process.argv.includes('--entrant-manifest')
       ? (json(option('entrant-manifest')) as ProcessEntrantManifest)
       : undefined;
+    const remote = remoteManifest();
     const which = option('entrant', 'reference');
-    if (!manifest && !['reference', 'trivial'].includes(which))
+    if (!manifest && !remote && !['reference', 'trivial'].includes(which))
       throw Error('unknown scripted entrant');
     const selected = option('task', 'all');
     const tasks =
@@ -268,7 +388,8 @@ async function main() {
     const records: TaskAttempt[] = [];
     for (const task of tasks)
       for (let attempt = 1; attempt <= attempts; attempt++) {
-        const external = manifest ? new ProcessEntrant(manifest) : undefined;
+        const processEntrant = manifest ? new ProcessEntrant(manifest) : undefined;
+        const external = remote ? remoteEntrant(remote) : processEntrant;
         try {
           records.push(
             await runTask(
@@ -279,7 +400,7 @@ async function main() {
             ),
           );
         } finally {
-          external?.close();
+          processEntrant?.close();
         }
       }
     const summary = await aggregateTaskAttempts(tasks, attempts, records);
@@ -307,9 +428,11 @@ async function main() {
   }
   if (command === 'run') {
     const manifestFlag = process.argv.includes('--entrant-manifest');
-    const external = manifestFlag
+    const remote = remoteManifest();
+    const processEntrant = manifestFlag
       ? new ProcessEntrant(json(option('entrant-manifest')) as ProcessEntrantManifest)
       : undefined;
+    const external = remote ? remoteEntrant(remote) : processEntrant;
     try {
       const entrant = option('entrant', 'reference');
       if (!external && !['reference', 'trivial'].includes(entrant))
@@ -368,7 +491,7 @@ async function main() {
       print({ path, digest: bundle.digest, report: bundle.report });
       return;
     } finally {
-      external?.close();
+      processEntrant?.close();
     }
   }
   if (command === 'verify' || command === 'replay') {
@@ -427,7 +550,7 @@ async function main() {
     return;
   }
   throw Error(
-    'Use run, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, corpus-check or release-check',
+    'Use run, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
   );
 }
 main().catch((error: unknown) => {

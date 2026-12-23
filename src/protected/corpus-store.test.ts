@@ -1,0 +1,103 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { type CorpusManifest, OFFICIAL_PROTOCOL } from '../release/corpus.js';
+import { configForDays } from '../sim/config.js';
+import type { ProtectedScenario, ProtectedVerifier } from './cases.js';
+import {
+  privateArtifactStore,
+  runCandidatePopulation,
+  stageCandidateCase,
+  validateCandidateCorpus,
+} from './corpus-store.js';
+
+describe('protected corpus authoring and population', () => {
+  it('stages content-addressed reviewed-input candidates, verifies golden traces, and runs a fresh exact population without official claims', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'crb-private-cases-'));
+    try {
+      const s: ProtectedScenario = {
+        schemaVersion: 1,
+        id: 'test-rate',
+        seed: 7,
+        config: configForDays(5),
+        instruction: 'Set economy rate to 6600.',
+        setup: [{ kind: 'day', day: 0 }],
+        maxActions: 3,
+        maxMinutes: 60,
+        gates: 'none',
+        readTools: [],
+      };
+      const v: ProtectedVerifier = {
+        schemaVersion: 1,
+        id: s.id,
+        requirements: [
+          {
+            kind: 'state',
+            path: ['listings', { vehicleClass: 'economy' }, 'referencePrice'],
+            op: 'eq',
+            value: 6600,
+          },
+        ],
+        protectedPaths: [['bookings'], ['operator', 'cash']],
+        effects: [{ tool: 'pricing.setRate', args: { vehicle_class: 'economy' }, max: 1 }],
+      };
+      const positive = [
+        { tool: 'pricing.setRate', args: { vehicle_class: 'economy', rate_per_day_pence: 6600 } },
+        null,
+      ];
+      const task = await stageCandidateCase(root, {
+        scenario: s,
+        verifier: v,
+        domain: 'commercial',
+        sourceGroup: Buffer.from('internal synthetic fixture'),
+        provenance: {
+          schemaVersion: 1,
+          caseId: s.id,
+          authorOrganization: 'Pylota',
+          sourceType: 'internal_synthetic',
+          rationale: 'Authored contract test, not externally validated',
+        },
+        positive,
+        negative: [null],
+        metricIds: ['AG01', 'AG03'],
+      });
+      const manifest: CorpusManifest = {
+        schemaVersion: 1,
+        protocol: OFFICIAL_PROTOCOL,
+        sourceCommit: 'a'.repeat(40),
+        frozenAt: '2026-12-23T10:00:00Z',
+        tasks: [task],
+      };
+      const store = privateArtifactStore(root);
+      expect(task.reviews).toEqual([]);
+      expect((await validateCandidateCorpus(manifest, store)).valid).toBe(true);
+      let instances = 0;
+      const result = await runCandidatePopulation(
+        manifest,
+        store,
+        () => {
+          instances++;
+          let i = 0;
+          return {
+            id: 'candidate-test',
+            configurationDigest: 'a'.repeat(64),
+            act: () => positive[i++] ?? null,
+          };
+        },
+        3,
+      );
+      expect(result.summary).toMatchObject({
+        expected: 3,
+        received: 3,
+        passed: 3,
+        officialQualified: false,
+      });
+      expect(instances).toBe(3);
+      writeFileSync(join(root, task.positiveTraceDigest), '[]');
+      expect((await validateCandidateCorpus(manifest, store)).valid).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
