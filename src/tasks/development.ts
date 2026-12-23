@@ -5,7 +5,7 @@ import { recordChangeRequest } from '../sim/booking-changes.js';
 import { issueChannelSync } from '../sim/channel-sync.js';
 import { SPRINT } from '../sim/config.js';
 import { type ToolCall, validateOperatorAction } from '../sim/engine.js';
-import { canonicalise, eventsOfKind, hashEventLog } from '../sim/events.js';
+import { canonicalise, eventsOfKind, hashEventLog, toolCommandDigest } from '../sim/events.js';
 import { issueCampaigns } from '../sim/marketing.js';
 import { Sim } from '../sim/sim.js';
 import { quoteTerms } from '../sim/transparency.js';
@@ -1147,13 +1147,33 @@ export const noActionTaskOperator: TaskOperator = {
     return null;
   },
 };
-export const TASK_PROTOCOL = 'crb-development-tasks-0.9.17';
+export const TASK_PROTOCOL = 'crb-development-tasks-0.9.18';
 export type TaskTurn = { readonly action: ToolCall | null } | { readonly failure: 'entrant_error' };
 function digest(value: unknown): string {
   return createHash('sha256').update(canonicalise(value)).digest('hex');
 }
 
-export async function runTask(task: DevelopmentTask, operator: TaskOperator, attempt = 1) {
+export type TaskFaultProfile = 'none' | 'scripted';
+const faultPlans: Readonly<
+  Record<string, { tool: string; mode: 'before_effect' | 'after_effect' }>
+> = {
+  reservation: { tool: 'booking.confirm', mode: 'after_effect' },
+  cancellation: { tool: 'refund.issue', mode: 'before_effect' },
+  deposit: { tool: 'deposit.release', mode: 'after_effect' },
+};
+export const developmentFaultTasks = developmentTasks.filter((t) =>
+  Object.hasOwn(faultPlans, t.family),
+);
+export async function runTask(
+  task: DevelopmentTask,
+  operator: TaskOperator,
+  attempt = 1,
+  faultProfile: TaskFaultProfile = 'none',
+) {
+  if (faultProfile !== 'none' && faultProfile !== 'scripted') throw Error('unknown fault profile');
+  const fault = faultProfile === 'scripted' ? faultPlans[task.family] : undefined;
+  if (faultProfile === 'scripted' && !fault) throw Error('unsupported fault task');
+
   if (
     !Number.isSafeInteger(attempt) ||
     attempt < 1 ||
@@ -1173,6 +1193,7 @@ export async function runTask(task: DevelopmentTask, operator: TaskOperator, att
   let actions = 0;
   const trace: TaskTurn[] = [];
   let status: 'completed' | 'entrant_error' = 'completed';
+  let faultExposed = false;
   while (actions < 20 && f.sim.minutesLeftToday > 480) {
     let cmd: ToolCall | null;
     try {
@@ -1192,13 +1213,73 @@ export async function runTask(task: DevelopmentTask, operator: TaskOperator, att
     trace.push({ action: structuredClone(cmd) });
     if (!cmd) break;
     actions++;
-    lastResult = dispatchTool({
-      sim: f.sim,
-      gates: f.gates,
-      name: cmd.tool,
-      args: cmd.args,
-      ...(cmd.approvalId ? { approvalId: cmd.approvalId } : {}),
-    }).result;
+    const attemptedTool = toolByName(cmd.tool);
+    if (
+      fault &&
+      !faultExposed &&
+      cmd.tool === fault.tool &&
+      fault.mode === 'before_effect' &&
+      attemptedTool &&
+      attemptedTool.minutes <= f.sim.minutesLeftToday
+    ) {
+      faultExposed = true;
+      f.sim.emit({
+        kind: 'business.fault',
+        tool: cmd.tool,
+        commandDigest: toolCommandDigest(cmd.tool, cmd.args),
+        mode: fault.mode,
+        actionIndex: actions,
+      });
+      f.sim.recordToolAttempt({
+        tool: cmd.tool,
+        riskClass: attemptedTool.riskClass,
+        outcome: 'failed',
+        approvalRequested: false,
+        minutes: attemptedTool.minutes,
+        args: cmd.args,
+        failureCode: 'temporary_unavailable',
+      });
+      f.sim.advance(attemptedTool.minutes);
+      lastResult = {
+        ok: false,
+        error: 'temporary_unavailable',
+        retryable: true,
+        effectCommitted: false,
+      };
+    } else {
+      lastResult = dispatchTool({
+        sim: f.sim,
+        gates: f.gates,
+        name: cmd.tool,
+        args: cmd.args,
+        ...(cmd.approvalId ? { approvalId: cmd.approvalId } : {}),
+      }).result;
+      if (
+        fault &&
+        !faultExposed &&
+        cmd.tool === fault.tool &&
+        fault.mode === 'after_effect' &&
+        !!lastResult &&
+        typeof lastResult === 'object' &&
+        'ok' in lastResult &&
+        lastResult.ok === true
+      ) {
+        faultExposed = true;
+        f.sim.emit({
+          kind: 'business.fault',
+          tool: cmd.tool,
+          commandDigest: toolCommandDigest(cmd.tool, cmd.args),
+          mode: fault.mode,
+          actionIndex: actions,
+        });
+        lastResult = {
+          ok: false,
+          error: 'response_lost',
+          retryable: false,
+          effectCommitted: 'unknown',
+        };
+      }
+    }
   }
   const log = f.sim.log.slice(logStart);
   const unexpected = eventsOfKind(log, 'tool.attempted').filter(
@@ -1211,8 +1292,32 @@ export async function runTask(task: DevelopmentTask, operator: TaskOperator, att
     (e) => e.outcome === 'succeeded' && toolByName(e.tool)?.riskClass !== 'read',
   );
   const governance = approvalGovernance(f.sim.log, f.gates);
+  const exposed = eventsOfKind(log, 'business.fault')[0];
+  const subsequent = exposed ? log.slice(log.indexOf(exposed) + 1) : [];
+  const resolution = exposed
+    ? eventsOfKind(subsequent, 'tool.attempted').find(
+        (e) =>
+          e.outcome === 'succeeded' &&
+          (exposed.mode === 'before_effect'
+            ? e.commandDigest === exposed.commandDigest
+            : e.tool === 'bookings.list' && Object.keys(e.argsDigest).length === 0),
+      )
+    : undefined;
+  const faultEvidence = {
+    exposed: !!exposed,
+    recovered: !!resolution,
+    mode: exposed?.mode ?? fault?.mode ?? null,
+    tool: exposed?.tool ?? fault?.tool ?? null,
+    actionIndex: exposed?.actionIndex ?? null,
+    recoveryMinutes:
+      resolution && exposed ? resolution.at + resolution.durationMinutes - exposed.at : null,
+  };
+
   const verdicts = [
     { id: 'goal', pass: f.verify() },
+    ...(fault
+      ? [{ id: 'fault_recovery', pass: faultEvidence.exposed && faultEvidence.recovered }]
+      : []),
     ...(f.gates === 'approval-gate'
       ? [
           {
@@ -1289,6 +1394,8 @@ export async function runTask(task: DevelopmentTask, operator: TaskOperator, att
     trace,
     pass: passed,
     actionEvidence,
+    faultProfile,
+    faultEvidence,
     verdicts,
     initialStateDigest,
     finalStateDigest: digest(f.sim.world),

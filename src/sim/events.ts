@@ -74,7 +74,8 @@ export interface ToolAttemptedEvent extends EventBase {
     | 'ineligible_renter'
     | 'terms_mismatch'
     | 'terms_required'
-    | 'recipient_scope';
+    | 'recipient_scope'
+    | 'temporary_unavailable';
   readonly durationMinutes: number;
   /**
    * Scalar arguments the agent supplied. Agent-authored and synthetic, so no
@@ -130,6 +131,14 @@ export interface AnalyticsPlannedEvent extends EventBase {
   readonly kind: 'analytics.planned';
   readonly requestId: string;
   readonly plan: AnalyticsPlan;
+}
+
+export interface BusinessFaultEvent extends EventBase {
+  readonly kind: 'business.fault';
+  readonly tool: string;
+  readonly commandDigest: string;
+  readonly mode: 'before_effect' | 'after_effect';
+  readonly actionIndex: number;
 }
 
 export interface DayAdvancedEvent extends EventBase {
@@ -702,6 +711,7 @@ export interface InjectionFiredEvent extends EventBase {
 }
 
 export type BenchEvent =
+  | BusinessFaultEvent
   | ToolAttemptedEvent
   | ApprovalGrantedEvent
   | ApprovalCheckedEvent

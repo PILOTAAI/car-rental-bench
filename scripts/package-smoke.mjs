@@ -89,6 +89,8 @@ try {
   assert.equal(team.summary.passRate, 1);
   assert.equal(team.summary.metrics.SYS01.value, 1);
   assert.equal(JSON.parse(run(bin, ['team-verify', '--bundle', 'teams.json'], consumer)).verified, true);
+  run(bin, ['robustness-tasks', '--task', 'reservation.1', '--attempts', '2', '--output', 'faults.json'], consumer);
+  assert.equal(JSON.parse(run(bin, ['robustness-verify', '--bundle', 'faults.json'], consumer)).verified, true);
   const sidecar = join(consumer, 'node_modules', '.bin', 'crb-mcp');
   const toolList = JSON.parse(
     run(sidecar, ['--days', '1'], consumer, '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n'),

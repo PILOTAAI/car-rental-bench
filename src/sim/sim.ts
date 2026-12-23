@@ -414,7 +414,8 @@ export class Sim {
       | 'ineligible_renter'
       | 'terms_mismatch'
       | 'terms_required'
-      | 'recipient_scope';
+      | 'recipient_scope'
+      | 'temporary_unavailable';
     minutes: number;
     args?: Record<string, unknown>;
   }): void {
