@@ -3,7 +3,7 @@ import { makeBundle, replayBundle } from '../runner/bundle.js';
 import type { BenchConfig } from '../sim/config.js';
 import { type OperatorView, type ToolCall, validateOperatorAction } from '../sim/engine.js';
 import { canonicalise } from '../sim/events.js';
-import { type GateMode, type ToolResult, toolByName } from '../tools/index.js';
+import { type GateMode, type ToolResult, mcpToolDescriptors, toolByName } from '../tools/index.js';
 
 const MAX_OPEN_WORK = 128;
 const RECENT_CLOSED_WORK = 8;
@@ -23,7 +23,9 @@ interface Work {
   succeeded: boolean;
   completedDay: number | null;
 }
+type Catalogue = ReturnType<typeof mcpToolDescriptors>;
 export interface OperationsTeamView extends OperatorView {
+  readonly tools: Catalogue;
   readonly team: {
     readonly role: string;
     readonly work: readonly Work[];
@@ -109,6 +111,51 @@ function exact(action: ToolCall, keys: readonly string[]) {
   );
 }
 
+const workId = { type: 'string' };
+const control = (
+  name: string,
+  description: string,
+  properties: Record<string, unknown>,
+  required: string[],
+) => ({
+  name,
+  description,
+  inputSchema: { type: 'object', properties, required, additionalProperties: false },
+});
+const coordinatorTools = [
+  control(
+    'team.assign',
+    'Assign one business operation to a specialist with a deadline and optional dependency/instruction.',
+    {
+      work_id: workId,
+      role: { type: 'string' },
+      tool: { type: 'string' },
+      deadline_day: { type: 'integer' },
+      depends_on: workId,
+      instruction: { type: 'string' },
+    },
+    ['work_id', 'role', 'tool', 'deadline_day'],
+  ),
+  control(
+    'team.activate',
+    'Activate assigned work whose dependency is completed.',
+    { work_id: workId },
+    ['work_id'],
+  ),
+];
+const specialistTools = [
+  control('team.ack', 'Acknowledge assigned work.', { work_id: workId }, ['work_id']),
+  control(
+    'team.complete',
+    'Complete work after an authoritative successful tool receipt.',
+    { work_id: workId },
+    ['work_id'],
+  ),
+  control('team.yield', 'Return unfinished work to the coordinator.', { work_id: workId }, [
+    'work_id',
+  ]),
+];
+
 /** Day-spanning autonomous delegation, under the simulator's one shared authoritative business action budget. */
 export async function runOperationsTeam(input: Input) {
   const team = input.team;
@@ -179,6 +226,15 @@ export async function runOperationsTeam(input: Input) {
           try {
             action = validateOperatorAction(
               await actor.act({
+                tools:
+                  role === 'coordinator'
+                    ? coordinatorTools
+                    : [
+                        ...specialistTools,
+                        ...mcpToolDescriptors().filter(
+                          (tool) => tool.name === active?.tool && allowedTools.includes(tool.name),
+                        ),
+                      ],
                 day: view.day,
                 horizonDays: view.horizonDays,
                 minutesLeftToday: view.minutesLeftToday,

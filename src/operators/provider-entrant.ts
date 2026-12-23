@@ -35,7 +35,7 @@ export interface ProviderManifest {
   };
   readonly maxEstimatedMicroUsd: number;
 }
-interface Usage {
+export interface Usage {
   readonly provider: Provider;
   readonly modelRevision: string;
   readonly requestId: string;
@@ -427,8 +427,12 @@ export class ProviderEntrant {
   }
 }
 
-/** Recompute normalized usage and estimated cost from recorded response metadata and replay the paired run. */
-export async function verifyProviderObservation(bundle: RunBundle | TaskAttempt, value: unknown) {
+/** Recompute normalized usage and estimated cost bound to an authoritative entrant trace. */
+export function verifyProviderMetering(
+  binding: { digest: string; entrantId: string; entrantDigest: string; trace: readonly object[] },
+  value: unknown,
+  allowUnused = false,
+) {
   try {
     if (
       !object(value) ||
@@ -446,12 +450,10 @@ export async function verifyProviderObservation(bundle: RunBundle | TaskAttempt,
     const manifest = value.manifest as unknown as ProviderManifest;
     validate(manifest);
     const configDigest = createHash('sha256').update(canonicalise(manifest)).digest('hex');
-    const identity = 'cell' in bundle ? bundle.cell : bundle;
     if (
-      bundle.digest !== value.runDigest ||
-      identity.entrantId !== manifest.id ||
-      ('cell' in bundle && bundle.cell.entrantKind !== 'external') ||
-      identity.entrantDigest !== configDigest ||
+      binding.digest !== value.runDigest ||
+      binding.entrantId !== manifest.id ||
+      binding.entrantDigest !== configDigest ||
       value.entrantDigest !== configDigest ||
       value.provider !== manifest.provider ||
       value.model !== manifest.model ||
@@ -461,13 +463,13 @@ export async function verifyProviderObservation(bundle: RunBundle | TaskAttempt,
     if (
       value.unconfirmedRequests !== 0 ||
       value.requests !== value.providerRequests.length ||
-      !bounded(value.requests, 1, manifest.maxRequests)
+      !bounded(value.requests, allowUnused ? 0 : 1, manifest.maxRequests)
     )
       throw Error('incomplete provider request evidence');
-    const finalTurn = bundle.trace.at(-1);
+    const finalTurn = binding.trace.at(-1);
     if (
-      value.requests !== bundle.trace.length &&
-      !(finalTurn && 'failure' in finalTurn && value.requests === bundle.trace.length - 1)
+      value.requests !== binding.trace.length &&
+      !(finalTurn && 'failure' in finalTurn && value.requests === binding.trace.length - 1)
     )
       throw Error('provider request and entrant turn count mismatch');
     const ids = new Set<string>();
@@ -501,8 +503,6 @@ export async function verifyProviderObservation(bundle: RunBundle | TaskAttempt,
     ] as const)
       if (value[key] !== rows.reduce((total, r) => total + r[key], 0) || !count(value[key]))
         throw Error('provider usage aggregate mismatch');
-    const replay = await ('cell' in bundle ? replayBundle(bundle) : replayTaskAttempt(bundle));
-    if (!replay.verified) throw Error('provider run replay failed');
     if (rows.some((row) => row.modelRevision !== manifest.model))
       return {
         verified: false,
@@ -523,6 +523,40 @@ export async function verifyProviderObservation(bundle: RunBundle | TaskAttempt,
       meteringVerified: false,
       officialQualified: false,
       reason: error instanceof Error ? error.message : 'provider evidence invalid',
+    };
+  }
+}
+
+export async function verifyProviderObservation(bundle: RunBundle | TaskAttempt, value: unknown) {
+  try {
+    const identity = 'cell' in bundle ? bundle.cell : bundle;
+    const metering = verifyProviderMetering(
+      {
+        digest: bundle.digest,
+        entrantId: identity.entrantId,
+        entrantDigest: identity.entrantDigest,
+        trace: bundle.trace,
+      },
+      value,
+    );
+    if (!metering.meteringVerified) return metering;
+    if (
+      ('cell' in bundle && bundle.cell.entrantKind !== 'external') ||
+      !(await ('cell' in bundle ? replayBundle(bundle) : replayTaskAttempt(bundle))).verified
+    )
+      return {
+        verified: false,
+        meteringVerified: false,
+        officialQualified: false,
+        reason: 'provider run replay failed',
+      };
+    return metering;
+  } catch {
+    return {
+      verified: false,
+      meteringVerified: false,
+      officialQualified: false,
+      reason: 'provider run replay failed',
     };
   }
 }

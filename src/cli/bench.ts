@@ -113,6 +113,12 @@ import {
   aggregateTeamAttempts,
   verifyTeamPopulation,
 } from '../teams/population.js';
+import {
+  type ProviderOperationsManifest,
+  type ProviderOperationsRun,
+  runProviderOperationsTeam,
+  verifyProviderOperationsTeam,
+} from '../teams/provider-operations.js';
 
 function option(name: string, fallback?: string): string {
   const index = process.argv.indexOf(`--${name}`);
@@ -496,6 +502,49 @@ async function main() {
     return;
   }
 
+  if (command === 'team-provider-run') {
+    const team = json(option('team-manifest')) as ProviderOperationsManifest;
+    const keyNames = json(option('role-key-environments')) as Record<string, string>;
+    const gates = option('gates', 'none');
+    if (gates !== 'none' && gates !== 'approval-gate') throw Error('invalid gate mode');
+    const config = process.argv.includes('--config')
+      ? (json(option('config')) as BenchConfig)
+      : configForDays(Number(option('days', '30')));
+    const fd = openSync(resolve(option('output')), 'wx', 0o600);
+    try {
+      const result = await runProviderOperationsTeam(
+        {
+          seed: Number(option('seed', '1')),
+          attempt: Number(option('attempt', '1')),
+          maxActions: Number(option('max-actions', '20000')),
+          gates,
+          config,
+          team,
+        },
+        (role) => {
+          const name = Object.hasOwn(keyNames, role) ? keyNames[role] : undefined;
+          if (!name || !/^[A-Z_][A-Z_0-9]*$/.test(name) || !process.env[name])
+            throw Error('explicit role provider credential is not configured');
+          return process.env[name];
+        },
+      );
+      writeFileSync(fd, `${JSON.stringify(result)}\n`);
+      const summary = await verifyProviderOperationsTeam(result);
+      print(summary);
+      if (!summary.verified) process.exitCode = 1;
+    } finally {
+      closeSync(fd);
+    }
+    return;
+  }
+  if (command === 'team-provider-verify') {
+    const result = await verifyProviderOperationsTeam(
+      json(option('bundle')) as ProviderOperationsRun,
+    );
+    print(result);
+    if (!result.verified) process.exitCode = 1;
+    return;
+  }
   if (command === 'team-operations-run') {
     const manifest = json(option('team-manifest')) as {
       id: string;
@@ -1020,7 +1069,7 @@ async function main() {
     return;
   }
   throw Error(
-    'Use run, provider-task, provider-usage-verify, provider-family-plan, provider-family-verify, cloudflare-cost-verify, human-task, human-workload-verify, human-family-plan, human-family-verify, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, team-operations-run, team-operations-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, private-human-plan, private-human-run, private-human-verify, private-development-freeze, private-review-packet, private-review-packet-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
+    'Use run, provider-task, provider-usage-verify, provider-family-plan, provider-family-verify, cloudflare-cost-verify, human-task, human-workload-verify, human-family-plan, human-family-verify, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, team-operations-run, team-operations-verify, team-provider-run, team-provider-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, private-human-plan, private-human-run, private-human-verify, private-development-freeze, private-review-packet, private-review-packet-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
   );
 }
 main().catch((error: unknown) => {
