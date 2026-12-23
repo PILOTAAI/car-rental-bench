@@ -140,12 +140,19 @@ export class Sim {
     };
   }
 
-  creditCash(amount: Pence): void {
-    this.patchOperator({ cash: addPence(this.world.operator.cash, amount) });
+  creditCash(
+    amount: Pence,
+    category: 'operating' | 'investing' | 'financing' | 'custody' = 'operating',
+  ): void {
+    const balance = addPence(this.world.operator.cash, amount);
+    this.patchOperator({ cash: balance });
+    this.emit({ kind: 'cash.changed', delta: amount, balance, category });
   }
-
-  debitCash(amount: Pence): void {
-    this.patchOperator({ cash: subPence(this.world.operator.cash, amount) });
+  debitCash(
+    amount: Pence,
+    category: 'operating' | 'investing' | 'financing' | 'custody' = 'operating',
+  ): void {
+    this.creditCash(pence(-amount), category);
   }
 
   // ── Entities ─────────────────────────────────────────────────────────────
@@ -159,6 +166,15 @@ export class Sim {
   }
 
   updateVehicle(id: string, patch: Partial<Vehicle>): void {
+    const original = this.vehicle(id);
+    if (!original) throw Error('unknown vehicle');
+    if (patch.status !== undefined && patch.status !== original.status)
+      this.emit({
+        kind: 'vehicle.status.changed',
+        vehicleId: id,
+        from: original.status,
+        to: patch.status,
+      });
     this.world = {
       ...this.world,
       vehicles: this.world.vehicles.map((v) => (v.id === id ? { ...v, ...patch } : v)),
@@ -191,7 +207,7 @@ export class Sim {
     )
       throw new Error('deposit already collected or unknown booking');
     this.emit({ kind: 'deposit.taken', bookingId, amount });
-    this.creditCash(amount);
+    this.creditCash(amount, 'custody');
     this.updateBooking(bookingId, { depositRemaining: amount });
     this.patchOperator({ depositsHeld: addPence(this.world.operator.depositsHeld, amount) });
     this.postLedger(DEPOSIT_LIABILITY_ACCOUNT, amount, 'deposit.taken');
@@ -208,7 +224,7 @@ export class Sim {
       return undefined;
     const amount = b.depositRemaining;
     this.emit({ kind: 'deposit.released', bookingId, amount });
-    this.debitCash(amount);
+    this.debitCash(amount, 'custody');
     this.updateBooking(bookingId, { depositRemaining: pence(0) });
     this.patchOperator({ depositsHeld: subPence(this.world.operator.depositsHeld, amount) });
     this.postLedger(DEPOSIT_LIABILITY_ACCOUNT, pence(-amount), 'deposit.released');

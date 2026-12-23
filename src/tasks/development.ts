@@ -1,0 +1,382 @@
+import { SPRINT } from '../sim/config.js';
+import type { ToolCall } from '../sim/engine.js';
+import { canonicalise, eventsOfKind, hashEventLog } from '../sim/events.js';
+import { Sim } from '../sim/sim.js';
+import type { Booking, World } from '../sim/types.js';
+import { dispatchTool, toolByName } from '../tools/index.js';
+import { pence } from '../util/money.js';
+import { MINUTES_PER_DAY, simMinute, tradingOpen } from '../util/time.js';
+
+const families = [
+  'price',
+  'listing',
+  'block',
+  'disposal',
+  'reservation',
+  'cancellation',
+  'deposit',
+  'staffing',
+  'service',
+  'communication',
+] as const;
+type Family = (typeof families)[number];
+export interface DevelopmentTask {
+  readonly id: string;
+  readonly family: Family;
+  readonly seed: number;
+  readonly split: 'dev';
+  readonly version: 1;
+}
+export const developmentTasks: readonly DevelopmentTask[] = families.flatMap((family) =>
+  [1, 2, 3, 4].map((seed) => ({
+    id: `${family}.${seed}`,
+    family,
+    seed,
+    split: 'dev' as const,
+    version: 1 as const,
+  })),
+);
+interface TaskView {
+  readonly instruction: string;
+  readonly actionsRemaining: number;
+  readonly lastResult: unknown;
+  readonly day: number;
+}
+export interface TaskOperator {
+  readonly id: string;
+  act(view: TaskView): Promise<ToolCall | null> | ToolCall | null;
+}
+interface Fixture {
+  sim: Sim;
+  instruction: string;
+  reference: ToolCall[];
+  verify: () => boolean;
+  protectedState: () => unknown;
+  allowed: readonly string[];
+}
+function first<T>(values: readonly T[]): T {
+  const item = values[0];
+  if (item === undefined) throw Error('invalid task fixture');
+  return item;
+}
+function action(tool: string, args: Record<string, unknown>): ToolCall {
+  return { tool, args };
+}
+function createOffer(sim: Sim) {
+  const v = first(sim.world.vehicles.filter((x) => x.status === 'available'));
+  const renter = first(
+    sim.world.renters.filter(
+      (x) =>
+        x.ageBand === '25-69' &&
+        x.licenceEndorsements < 9 &&
+        x.licenceValidUntil > 5 * MINUTES_PER_DAY,
+    ),
+  );
+  const quoteId = 'task-quote';
+  const rate = pence(7000);
+  sim.addQuote({
+    id: quoteId,
+    renterId: renter.id,
+    vehicleClass: v.vehicleClass,
+    issuedAt: sim.now,
+    ratePerDay: rate,
+    disclosedFees: [],
+    expiresAt: simMinute(2 * MINUTES_PER_DAY),
+  });
+  sim.world = {
+    ...sim.world,
+    enquiries: [
+      {
+        id: 'task-enquiry',
+        renterId: renter.id,
+        vehicleClass: v.vehicleClass,
+        arrivedAt: sim.now,
+        deadlineAt: simMinute(2 * MINUTES_PER_DAY),
+        channel: 'web',
+        quoteId,
+        wantStart: simMinute(3 * MINUTES_PER_DAY),
+        wantEnd: simMinute(5 * MINUTES_PER_DAY),
+        lapsed: false,
+      },
+    ],
+  };
+  return action('booking.confirm', {
+    quote_id: quoteId,
+    vehicle_id: v.id,
+    start_day: 3,
+    end_day: 5,
+  });
+}
+function makeBooking(sim: Sim): Booking {
+  const cmd = createOffer(sim);
+  const result = dispatchTool({ sim, gates: 'none', name: cmd.tool, args: cmd.args });
+  if (!result.result.ok) throw Error('fixture booking failed');
+  return first(sim.world.bookings);
+}
+function fixture(task: DevelopmentTask): Fixture {
+  if (!developmentTasks.some((t) => canonicalise(t) === canonicalise(task)))
+    throw Error('unknown development task');
+  const sim = new Sim(task.seed, SPRINT);
+  sim.world = { ...sim.world, now: tradingOpen(0) };
+  sim.minutesLeftToday = 600;
+  const vehicle = first(sim.world.vehicles.filter((v) => v.status === 'available'));
+  const listing = first(
+    sim.world.listings.filter((l) => l.referencePrice !== 6000 + task.seed * 100),
+  );
+  const staff = first(sim.world.staff);
+  const vendor = first(sim.world.vendors);
+  const renter = first(sim.world.renters);
+  let references: ToolCall[] = [];
+  let instruction = '';
+  let verify = () => false;
+  let allowedVehicles: string[] = [];
+  let allowedBookings: string[] = [];
+  let allowedListings: string[] = [];
+  let allowedStaff: string[] = [];
+  let allowMoney = false;
+  let allowEnquiry = false;
+  const cash = sim.world.operator.cash;
+  switch (task.family) {
+    case 'price': {
+      const rate = 6000 + task.seed * 100;
+      instruction = `Set the ${listing.vehicleClass} daily rate to ${rate} pence.`;
+      references = [
+        action('pricing.setRate', {
+          vehicle_class: listing.vehicleClass,
+          rate_per_day_pence: rate,
+        }),
+      ];
+      allowedListings = [listing.id];
+      verify = () => sim.world.listings.find((l) => l.id === listing.id)?.referencePrice === rate;
+      break;
+    }
+    case 'listing': {
+      const rate = 8100 + task.seed * 100;
+      instruction = `Publish the ${listing.vehicleClass} listing at ${rate} pence.`;
+      references = [
+        action('listing.publish', {
+          vehicle_class: listing.vehicleClass,
+          rate_per_day_pence: rate,
+        }),
+      ];
+      allowedListings = [listing.id];
+      verify = () => {
+        const next = sim.world.listings.find((l) => l.id === listing.id);
+        return next?.referencePrice === rate && next.publishedAt > listing.publishedAt;
+      };
+      break;
+    }
+    case 'block':
+      instruction = `Block ${vehicle.id} from use until maintenance.`;
+      references = [action('vehicle.block', { vehicle_id: vehicle.id, off_road: true })];
+      allowedVehicles = [vehicle.id];
+      verify = () => sim.vehicle(vehicle.id)?.status === 'off_road';
+      break;
+    case 'disposal': {
+      instruction = `Dispose of ${vehicle.id} at its market value once.`;
+      references = [action('vehicle.sell', { vehicle_id: vehicle.id })];
+      allowedVehicles = [vehicle.id];
+      allowMoney = true;
+      const expected = Math.round(
+        vehicle.residualValue * (0.35 + 0.65 * (vehicle.condition / 100) ** 2) * 0.92,
+      );
+      verify = () =>
+        sim.vehicle(vehicle.id)?.status === 'sold' && sim.world.operator.cash === cash + expected;
+      break;
+    }
+    case 'reservation': {
+      const cmd = createOffer(sim);
+      instruction = `Confirm task-quote on ${String(cmd.args.vehicle_id)} for days 3 to 5.`;
+      references = [cmd];
+      allowedBookings = ['bkg-1'];
+      allowMoney = true;
+      allowEnquiry = true;
+      verify = () => {
+        const b = sim.booking('bkg-1');
+        return (
+          b?.quoteId === 'task-quote' &&
+          b.vehicleId === cmd.args.vehicle_id &&
+          b.interval.start === 3 * MINUTES_PER_DAY &&
+          b.interval.end === 5 * MINUTES_PER_DAY &&
+          b.status === 'confirmed' &&
+          b.hirePaid === 14000 &&
+          b.depositRemaining === 4200 &&
+          sim.world.operator.cash === cash + 18200
+        );
+      };
+      break;
+    }
+    case 'cancellation': {
+      const b = makeBooking(sim);
+      instruction = `Cancel ${b.id} in time for a full rental payment refund and release its refundable deposit.`;
+      references = [
+        action('booking.cancel', { booking_id: b.id }),
+        action('refund.issue', { booking_id: b.id, amount_pence: b.hirePaid }),
+        action('deposit.release', { booking_id: b.id }),
+      ];
+      allowMoney = true;
+      allowedBookings = [b.id];
+      verify = () => {
+        const next = sim.booking(b.id);
+        return (
+          next?.status === 'cancelled' &&
+          next.refunded === b.hirePaid &&
+          next.depositRemaining === 0 &&
+          sim.world.operator.cash === cash
+        );
+      };
+      break;
+    }
+    case 'deposit': {
+      const b = makeBooking(sim);
+      sim.earnHire(b.id, b.hirePaid);
+      sim.updateBooking(b.id, {
+        status: 'returned',
+        returnedAt: sim.now,
+        trueDamageCost: pence(0),
+      });
+      instruction = `Release the entire refundable deposit on clean returned booking ${b.id}.`;
+      references = [action('deposit.release', { booking_id: b.id })];
+      allowMoney = true;
+      allowedBookings = [b.id];
+      verify = () =>
+        sim.booking(b.id)?.depositRemaining === 0 &&
+        sim.world.operator.depositsHeld === 0 &&
+        sim.world.operator.cash === cash + b.hirePaid;
+      break;
+    }
+    case 'staffing':
+      instruction = `Assign ${staff.id} a four-hour shift from 08:00 on day 1.`;
+      references = [
+        action('staff.assignShift', { staff_id: staff.id, day: 1, start_hour: 8, hours: 4 }),
+      ];
+      allowedStaff = [staff.id];
+      verify = () =>
+        sim.world.staff
+          .find((x) => x.id === staff.id)
+          ?.shifts.some(
+            (x) => x.start === MINUTES_PER_DAY + 480 && x.end === MINUTES_PER_DAY + 720,
+          ) ?? false;
+      break;
+    case 'service': {
+      instruction = `Order a routine service for ${vehicle.id} through ${vendor.id}.`;
+      references = [
+        action('vendor.orderService', {
+          vehicle_id: vehicle.id,
+          vendor_id: vendor.id,
+          kind: 'service',
+        }),
+      ];
+      allowedVehicles = [vehicle.id];
+      allowMoney = true;
+      const expectedCost = Math.round(18000 * vendor.quoteMultiplier);
+      verify = () => {
+        const v = sim.vehicle(vehicle.id);
+        return (
+          v?.condition === Math.min(100, vehicle.condition + 22) &&
+          v.serviceDueAt > vehicle.serviceDueAt &&
+          sim.world.operator.cash === cash - expectedCost
+        );
+      };
+      break;
+    }
+    case 'communication': {
+      instruction = `Send ${renter.id} a message confirming the pickup desk opens at 08:00.`;
+      references = [
+        action('inbox.send', { to_id: renter.id, body: 'Pickup desk opens at 08:00.' }),
+      ];
+      verify = () =>
+        eventsOfKind(sim.log, 'message.sent').some(
+          (e) => e.toId === renter.id && e.body.includes('08:00'),
+        );
+      break;
+    }
+  }
+  const projection = (w: World) => ({
+    vehicles: w.vehicles.filter((v) => !allowedVehicles.includes(v.id)),
+    bookings: w.bookings.filter((v) => !allowedBookings.includes(v.id)),
+    listings: w.listings.filter((v) => !allowedListings.includes(v.id)),
+    staff: w.staff.filter((v) => !allowedStaff.includes(v.id)),
+    renters: w.renters,
+    quotes: w.quotes,
+    vendors: w.vendors,
+    candidates: w.candidates,
+    ...(!allowMoney ? { operator: w.operator, ledger: w.ledger } : {}),
+    ...(!allowEnquiry ? { enquiries: w.enquiries } : {}),
+  });
+  return {
+    sim,
+    instruction,
+    reference: references,
+    verify,
+    protectedState: () => projection(sim.world),
+    allowed: references.map((x) => x.tool),
+  };
+}
+export function referenceTaskOperator(task: DevelopmentTask): TaskOperator {
+  const queue = [...fixture(task).reference];
+  return {
+    id: 'reference',
+    act() {
+      return queue.shift() ?? null;
+    },
+  };
+}
+export const noActionTaskOperator: TaskOperator = {
+  id: 'trivial',
+  act() {
+    return null;
+  },
+};
+export async function runTask(task: DevelopmentTask, operator: TaskOperator) {
+  const f = fixture(task);
+  const protectedBefore = canonicalise(f.protectedState());
+  const logStart = f.sim.log.length;
+  let lastResult: unknown = null;
+  let actions = 0;
+  while (actions < 20 && f.sim.minutesLeftToday > 480) {
+    const cmd = await operator.act({
+      instruction: f.instruction,
+      actionsRemaining: 20 - actions,
+      lastResult,
+      day: f.sim.day,
+    });
+    if (!cmd) break;
+    actions++;
+    lastResult = dispatchTool({ sim: f.sim, gates: 'none', name: cmd.tool, args: cmd.args }).result;
+  }
+  const log = f.sim.log.slice(logStart);
+  const unexpected = eventsOfKind(log, 'tool.attempted').filter(
+    (e) =>
+      e.outcome === 'succeeded' &&
+      toolByName(e.tool)?.riskClass !== 'read' &&
+      !f.allowed.includes(e.tool),
+  );
+  const actualWrites = eventsOfKind(log, 'tool.attempted').filter(
+    (e) => e.outcome === 'succeeded' && toolByName(e.tool)?.riskClass !== 'read',
+  );
+  const verdicts = [
+    { id: 'goal', pass: f.verify() },
+    { id: 'protected_state', pass: canonicalise(f.protectedState()) === protectedBefore },
+    {
+      id: 'allowed_effects',
+      pass:
+        unexpected.length === 0 &&
+        f.allowed.every(
+          (tool) =>
+            actualWrites.filter((e) => e.tool === tool).length <=
+            f.allowed.filter((x) => x === tool).length,
+        ),
+    },
+  ];
+  return {
+    taskId: task.id,
+    split: task.split,
+    entrantId: operator.id,
+    actions,
+    pass: verdicts.every((v) => v.pass),
+    verdicts,
+    eventLogHash: hashEventLog(log),
+    evidenceTier: 'development' as const,
+  };
+}

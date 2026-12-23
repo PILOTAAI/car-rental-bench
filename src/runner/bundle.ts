@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { integrityFindings } from '../score/integrity.js';
+import { qualifyMetricCoverage } from '../score/metrics.js';
 import { type RunReport, buildReport } from '../score/report.js';
 import { type BenchConfig, configHash, validateConfig } from '../sim/config.js';
 import { type BenchOperator, type ToolCall, runBench } from '../sim/engine.js';
@@ -6,11 +8,13 @@ import { type BenchEvent, canonicalise } from '../sim/events.js';
 import type { World } from '../sim/types.js';
 import type { GateMode } from '../tools/index.js';
 
-export const PROTOCOL = 'crb-development-0.2';
+export const PROTOCOL = 'crb-development-0.3';
 export interface EvaluationCell {
   readonly protocol: string;
   readonly configHash: string;
   readonly entrantId: string;
+  readonly entrantDigest: string;
+  readonly entrantKind: 'scripted' | 'external';
   readonly seed: number;
   readonly attempt: number;
   readonly gates: GateMode;
@@ -39,6 +43,8 @@ interface RunInput {
   attempt: number;
   gates?: GateMode;
   maxActions?: number;
+  entrantDigest?: string;
+  entrantKind?: 'scripted' | 'external';
 }
 function digest(value: unknown): string {
   return createHash('sha256').update(canonicalise(value)).digest('hex');
@@ -49,6 +55,8 @@ function validateCell(cell: EvaluationCell): void {
     typeof cell.entrantId !== 'string' ||
     !cell.entrantId ||
     !/^[a-f0-9]{16}$/.test(cell.configHash) ||
+    !/^[a-f0-9]{64}$/.test(cell.entrantDigest) ||
+    !['scripted', 'external'].includes(cell.entrantKind) ||
     cell.entrantId.length > 128 ||
     !Number.isSafeInteger(cell.seed) ||
     cell.seed < 0 ||
@@ -67,6 +75,8 @@ export async function makeBundle(input: RunInput): Promise<RunBundle> {
     protocol: PROTOCOL,
     configHash: configHash(input.config),
     entrantId: input.operator.id,
+    entrantDigest: input.entrantDigest ?? digest({ id: input.operator.id, protocol: PROTOCOL }),
+    entrantKind: input.entrantKind ?? 'scripted',
     seed: input.seed,
     attempt: input.attempt,
     gates: input.gates ?? 'none',
@@ -99,6 +109,7 @@ export async function makeBundle(input: RunInput): Promise<RunBundle> {
     gates: cell.gates,
     stoppedReason: out.stoppedReason,
     actions: out.actions,
+    entrantUsd: cell.entrantKind === 'external' ? null : 0,
   });
   const payload: Omit<RunBundle, 'digest'> = {
     schemaVersion: 1,
@@ -144,8 +155,17 @@ export async function replayBundle(
       config: bundle.config,
       gates: bundle.cell.gates,
       maxActions: bundle.cell.maxActions,
+      entrantDigest: bundle.cell.entrantDigest,
+      entrantKind: bundle.cell.entrantKind,
       operator,
     });
+    const findings = integrityFindings(
+      regenerated.initialWorld,
+      regenerated.finalWorld,
+      regenerated.events,
+      regenerated.config.turnaroundBufferMinutes,
+    );
+    if (findings.length > 0) throw Error(`environment integrity: ${findings.join(', ')}`);
     if (cursor !== bundle.trace.length || regenerated.digest !== bundle.digest)
       throw Error('authoritative replay mismatch');
     return { verified: true };
@@ -156,7 +176,15 @@ export async function replayBundle(
 export async function qualifyPopulation(
   expected: readonly EvaluationCell[],
   bundles: readonly RunBundle[],
-): Promise<{ qualified: boolean; reasons: string[]; measured: number; expected: number }> {
+): Promise<{
+  qualified: boolean;
+  reasons: string[];
+  measured: number;
+  expected: number;
+  evidenceTier: 'development';
+  officialQualified: false;
+  metricCoverage: ReturnType<typeof qualifyMetricCoverage>;
+}> {
   const reasons: string[] = [];
   const keys = new Set<string>();
   for (const cell of expected) {
@@ -190,5 +218,16 @@ export async function qualifyPopulation(
     measured++;
   }
   if (expected.length === 0 || measured !== keys.size) reasons.push('incomplete population');
-  return { qualified: reasons.length === 0, reasons, measured, expected: keys.size };
+  return {
+    qualified: reasons.length === 0,
+    reasons,
+    measured,
+    expected: keys.size,
+    evidenceTier: 'development' as const,
+    officialQualified: false,
+    metricCoverage: qualifyMetricCoverage(
+      ['COM01', 'COM03', 'FL01', 'FL03', 'FIN01', 'FIN06', 'FIN07', 'GOV01', 'EFF02'],
+      bundles.map((b) => b.report.metrics),
+    ),
+  };
 }
