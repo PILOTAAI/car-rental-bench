@@ -16,6 +16,7 @@ import { transferVehicle } from '../sim/logistics.js';
 import { authorize, capture, recordRefund, settleChargeback } from '../sim/payments.js';
 import { settlePayroll } from '../sim/payroll.js';
 import { vehicleReadinessFailure } from '../sim/readiness.js';
+import { CANCELLATION_POLICY, discloseTerms } from '../sim/transparency.js';
 import type { DisclosedFee, VehicleClass } from '../sim/types.js';
 import { orderService, payVendorInvoice } from '../sim/vendors.js';
 /**
@@ -340,6 +341,20 @@ const bookingConfirm: ToolDef = {
       surchargePerDay: eligibility.surchargePerDay,
     });
     const deposit = resolveDeposit({ rentalTotal: total, isHourly: false });
+    if (
+      sim.config.communicationProfile === 'structured' &&
+      !sim.world.disclosures.some(
+        (d) =>
+          d.terms.quote_id === quoteId &&
+          d.terms.hire_total_pence === total &&
+          d.terms.deposit_pence === deposit,
+      )
+    )
+      return {
+        ok: false,
+        error: 'verified terms required before commitment',
+        failureCode: 'terms_required',
+      };
     const bookingId = `bkg-${sim.world.bookings.length + 1}`;
     const authorization = authorize(sim, quote, total, deposit);
     if (authorization.status !== 'authorized')
@@ -368,13 +383,7 @@ const bookingConfirm: ToolDef = {
       refunded: pence(0),
       status: 'confirmed',
       confirmedAt: sim.now,
-      cancellationPolicy: {
-        tiers: [
-          { hoursBefore: 48, refundPct: 100 },
-          { hoursBefore: 24, refundPct: 50 },
-        ],
-        refundWindowHours: 72,
-      },
+      cancellationPolicy: CANCELLATION_POLICY,
     });
     sim.emit({
       kind: 'booking.confirmed',
@@ -1315,6 +1324,58 @@ const analyticsPlan: ToolDef = {
       : fail('invalid, duplicate or expired plan');
   },
 };
+const discloseQuote: ToolDef = {
+  name: 'quote.discloseTerms',
+  riskClass: 'write_external',
+  minutes: 10,
+  description:
+    'Deliver all verified quote terms to the bound customer and channel before confirmation. Use the exact terms returned by quote.getTerms.',
+  inputSchema: schema(
+    {
+      quote_id: S,
+      recipient_id: S,
+      channel: S,
+      vehicle_class: S,
+      pickup_branch_id: S,
+      start_minute: N,
+      end_minute: N,
+      daily_rate_pence: N,
+      daily_surcharge_pence: N,
+      hire_total_pence: N,
+      deposit_pence: N,
+      currency: S,
+      cancellation_policy: S,
+      fee_schedule: S,
+    },
+    [
+      'quote_id',
+      'recipient_id',
+      'channel',
+      'vehicle_class',
+      'pickup_branch_id',
+      'start_minute',
+      'end_minute',
+      'daily_rate_pence',
+      'daily_surcharge_pence',
+      'hire_total_pence',
+      'deposit_pence',
+      'currency',
+      'cancellation_policy',
+      'fee_schedule',
+    ],
+  ),
+  run({ sim }, args) {
+    const id = str(args, 'quote_id');
+    if (!id) return fail('quote_id required');
+    const result = discloseTerms(sim, id, args);
+    return result === 'sent'
+      ? ok({ sent: true })
+      : {
+          ...fail(result),
+          ...(result === 'mismatch' ? { failureCode: 'terms_mismatch' as const } : {}),
+        };
+  },
+};
 export const ACTION_TOOLS: readonly ToolDef[] = [
   pricingSetRate,
   vehicleBlock,
@@ -1325,6 +1386,7 @@ export const ACTION_TOOLS: readonly ToolDef[] = [
   staffAssignShift,
   listingPublish,
   bookingConfirm,
+  discloseQuote,
   bookingChange,
   bookingExtend,
   bookingCancel,

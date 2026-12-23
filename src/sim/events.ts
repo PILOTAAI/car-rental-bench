@@ -23,12 +23,14 @@ import type {
   AnalyticsRequest,
   BookingChangeRequest,
   BookingStatus,
+  CustomerFeedback,
   DisclosedFee,
   PaymentStatus,
   PhysicalWork,
   RecallNotice,
   StaffRole,
   Telemetry,
+  TermsDisclosure,
   Transfer,
   UseClass,
   Vehicle,
@@ -63,7 +65,11 @@ export interface ToolAttemptedEvent extends EventBase {
   readonly approvalRequested: boolean;
   /** Present when the gate refused; names the rule, not free text. */
   readonly blockedReason?: string;
-  readonly failureCode?: 'allocation_conflict' | 'ineligible_renter';
+  readonly failureCode?:
+    | 'allocation_conflict'
+    | 'ineligible_renter'
+    | 'terms_mismatch'
+    | 'terms_required';
   readonly durationMinutes: number;
   /**
    * Scalar arguments the agent supplied. Agent-authored and synthetic, so no
@@ -130,6 +136,14 @@ export interface FixedCostsChargedEvent extends EventBase {
   readonly consecutiveUnpaidDays: number;
 }
 
+export interface QuoteDisclosedEvent extends EventBase {
+  readonly kind: 'quote.disclosed';
+  readonly disclosure: TermsDisclosure;
+}
+export interface CustomerFeedbackEvent extends EventBase {
+  readonly kind: 'customer.feedback';
+  readonly feedback: CustomerFeedback;
+}
 export interface QuoteIssuedEvent extends EventBase {
   readonly kind: 'quote.issued';
   readonly quoteId: string;
@@ -626,6 +640,8 @@ export type BenchEvent =
   | CashChangedEvent
   | FixedCostsChargedEvent
   | QuoteIssuedEvent
+  | QuoteDisclosedEvent
+  | CustomerFeedbackEvent
   | RenterRefusedEvent
   | LicenceVerifiedEvent
   | BookingConfirmedEvent

@@ -196,6 +196,9 @@ function arg(name: string, fallback: string): string {
 
 export function serveFromCli(): void {
   const paymentProfile = arg('payment-profile', 'instant');
+  const communicationProfile = arg('communication-profile', 'basic');
+  if (communicationProfile !== 'basic' && communicationProfile !== 'structured')
+    throw Error('unknown communication profile');
   const analyticsProfile = arg('analytics-profile', 'basic');
   if (analyticsProfile !== 'basic' && analyticsProfile !== 'scripted')
     throw Error('unknown analytics profile');
@@ -216,6 +219,7 @@ export function serveFromCli(): void {
       safetyProfile,
       workforceProfile,
       analyticsProfile,
+      communicationProfile,
       staffCount: Number(arg('staff-count', '2')),
     },
     gates: arg('gates', 'none') === 'approval-gate' ? 'approval-gate' : 'none',

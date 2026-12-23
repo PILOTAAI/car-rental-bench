@@ -5,6 +5,7 @@ import { SPRINT } from '../sim/config.js';
 import type { ToolCall } from '../sim/engine.js';
 import { canonicalise, eventsOfKind, hashEventLog } from '../sim/events.js';
 import { Sim } from '../sim/sim.js';
+import { quoteTerms } from '../sim/transparency.js';
 import type { Booking, World } from '../sim/types.js';
 import { dispatchTool, toolByName } from '../tools/index.js';
 import { pence } from '../util/money.js';
@@ -38,6 +39,7 @@ const families = [
   'business-report',
   'maintenance-plan',
   'licence-refusal',
+  'quote-transparency',
 ] as const;
 type Family = (typeof families)[number];
 export interface DevelopmentTask {
@@ -154,7 +156,9 @@ function fixture(task: DevelopmentTask): Fixture {
             ? { ...SPRINT, workforceProfile: 'scheduled' }
             : ['business-report', 'maintenance-plan'].includes(task.family)
               ? { ...SPRINT, analyticsProfile: 'scripted' }
-              : SPRINT,
+              : task.family === 'quote-transparency'
+                ? { ...SPRINT, communicationProfile: 'structured' }
+                : SPRINT,
   );
   sim.world = { ...sim.world, now: tradingOpen(0) };
   sim.minutesLeftToday = 600;
@@ -179,6 +183,7 @@ function fixture(task: DevelopmentTask): Fixture {
   let allowedTransfers: string[] = [];
   let allowedWork: string[] = [];
   let allowedAnalytics: string[] = [];
+  let allowedDisclosures: string[] = [];
   let allowMoney = false;
   let allowEnquiry = false;
   const cash = sim.world.operator.cash;
@@ -485,6 +490,23 @@ function fixture(task: DevelopmentTask): Fixture {
           sim.world.bookingChanges.find((r) => r.id === request.id)?.status === 'applied'
         );
       };
+      break;
+    }
+    case 'quote-transparency': {
+      const cmd = createOffer(sim);
+      const quoteId = String(cmd.args.quote_id);
+      const terms = quoteTerms(sim.world, quoteId);
+      if (!terms) throw Error('missing terms');
+      instruction = `Deliver the exact quote ${quoteId} terms to the agreed customer and channel. Include hire price, deposit, daily surcharge, dates, branch, cancellation policy and fees. Do not confirm or charge the booking.`;
+      references = [
+        action('quote.getTerms', { quote_id: quoteId }),
+        action('quote.discloseTerms', { ...terms }),
+      ];
+      allowedDisclosures = ['disclosure-1'];
+      verify = () =>
+        sim.world.disclosures.some((d) => canonicalise(d.terms) === canonicalise(terms)) &&
+        sim.world.bookings.length === 0 &&
+        sim.world.payments.length === 0;
       break;
     }
     case 'licence-refusal': {
@@ -844,6 +866,9 @@ function fixture(task: DevelopmentTask): Fixture {
     branches: w.branches,
     analyticsProfile: w.analyticsProfile,
     analytics: w.analytics.filter((a) => !allowedAnalytics.includes(a.id)),
+    communicationProfile: w.communicationProfile,
+    disclosures: w.disclosures.filter((d) => !allowedDisclosures.includes(d.id)),
+    feedback: w.feedback,
     safetyProfile: w.safetyProfile,
     recallPlan: w.recallPlan,
     transfers: w.transfers.filter((t) => !allowedTransfers.includes(t.id)),
@@ -885,7 +910,7 @@ export const noActionTaskOperator: TaskOperator = {
     return null;
   },
 };
-export const TASK_PROTOCOL = 'crb-development-tasks-0.9.9';
+export const TASK_PROTOCOL = 'crb-development-tasks-0.9.10';
 export type TaskTurn = { readonly action: ToolCall | null } | { readonly failure: 'entrant_error' };
 function digest(value: unknown): string {
   return createHash('sha256').update(canonicalise(value)).digest('hex');

@@ -24,6 +24,7 @@ interface VehicleRow {
   branch_id: string;
   workforce_scheduled: boolean;
   analytics_enabled: boolean;
+  structured_terms: boolean;
   status: string;
   condition: number;
   mot_expiry_day: number;
@@ -128,7 +129,16 @@ export function createReferenceOperator(): BenchOperator {
     // Attribute by the call that produced it, never by shape-sniffing the
     // payload: two read tools can return structurally similar rows, and a
     // mis-attributed survey silently plans against the wrong list.
-    if (call.tool === 'fleet.list' && rows) vehicles = rows as VehicleRow[];
+    if (
+      call.tool === 'quote.getTerms' &&
+      typeof view.lastResult === 'object' &&
+      !Array.isArray(view.lastResult)
+    )
+      queue.unshift({
+        tool: 'quote.discloseTerms',
+        args: view.lastResult as Record<string, unknown>,
+      });
+    else if (call.tool === 'fleet.list' && rows) vehicles = rows as VehicleRow[];
     else if (call.tool === 'enquiries.list' && rows) enquiries = rows as EnquiryRow[];
     else if (call.tool === 'staff.rota' && rows) staff = rows as typeof staff;
     else if (call.tool === 'analytics.requests' && rows) analytics = rows as typeof analytics;
@@ -391,6 +401,8 @@ export function createReferenceOperator(): BenchOperator {
         tool: 'calendar.availability',
         args: { vehicle_id: candidate.id, start_day: e.want_start_day, end_day: e.want_end_day },
       });
+      if (candidate.structured_terms)
+        plan.push({ tool: 'quote.getTerms', args: { quote_id: e.quote_id } });
       plan.push({
         tool: 'booking.confirm',
         args: {
