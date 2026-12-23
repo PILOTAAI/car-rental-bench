@@ -72,7 +72,7 @@ import {
 import { compareCampaignControl } from '../runner/campaign-comparison.js';
 import { compareOperations } from '../runner/paired-evaluation.js';
 import { ProcessEntrant, type ProcessEntrantManifest } from '../runner/process-entrant.js';
-import { configForDays } from '../sim/config.js';
+import { type BenchConfig, configForDays } from '../sim/config.js';
 import {
   type TaskAttempt,
   developmentFaultTasks,
@@ -94,6 +94,11 @@ import {
   developmentTeamTasks,
   runTeamTask,
 } from '../teams/coordination.js';
+import {
+  type OperationsTeamRun,
+  replayOperationsTeam,
+  runOperationsTeam,
+} from '../teams/operations.js';
 import {
   type TeamPopulationBundle,
   aggregateTeamAttempts,
@@ -380,6 +385,64 @@ async function main() {
     return;
   }
 
+  if (command === 'team-operations-run') {
+    const manifest = json(option('team-manifest')) as {
+      id: string;
+      maxTeamTurns: number;
+      maxTurnsPerDay: number;
+      scopes: Record<string, readonly string[]>;
+      actors: Record<string, ProcessEntrantManifest>;
+    };
+    if (
+      !manifest ||
+      !manifest.scopes ||
+      !manifest.actors ||
+      Object.keys(manifest.scopes).length < 1 ||
+      Object.keys(manifest.scopes).length > 16 ||
+      !Object.hasOwn(manifest.actors, 'coordinator') ||
+      Object.keys(manifest.actors).length !== Object.keys(manifest.scopes).length + 1 ||
+      !Object.keys(manifest.scopes).every((role) => Object.hasOwn(manifest.actors, role))
+    )
+      throw Error('invalid team manifest');
+    const gates = option('gates', 'none');
+    if (gates !== 'none' && gates !== 'approval-gate') throw Error('invalid gate mode');
+    const config = process.argv.includes('--config')
+      ? (json(option('config')) as BenchConfig)
+      : configForDays(Number(option('days', '30')));
+    const output = resolve(option('output'));
+    const fd = openSync(output, 'wx', 0o600);
+    const actors: Record<string, ProcessEntrant> = Object.create(null);
+    try {
+      for (const [role, actor] of Object.entries(manifest.actors))
+        actors[role] = new ProcessEntrant(actor);
+      const result = await runOperationsTeam({
+        seed: Number(option('seed', '1')),
+        attempt: Number(option('attempt', '1')),
+        gates,
+        config,
+        maxActions: Number(option('max-actions', '20000')),
+        team: { ...manifest, actors },
+      });
+      writeFileSync(fd, `${JSON.stringify(result)}\n`);
+      print({
+        path: output,
+        digest: result.digest,
+        metrics: result.metrics,
+        officialQualified: false,
+        stoppedReason: result.business.report.stoppedReason,
+      });
+    } finally {
+      for (const actor of Object.values(actors)) actor.close();
+      closeSync(fd);
+    }
+    return;
+  }
+  if (command === 'team-operations-verify') {
+    const outcome = await replayOperationsTeam(json(option('bundle')) as OperationsTeamRun);
+    print(outcome);
+    if (!outcome.verified) process.exitCode = 1;
+    return;
+  }
   if (command === 'team-tasks') {
     const manifest = process.argv.includes('--team-manifest')
       ? (json(option('team-manifest')) as {
@@ -846,7 +909,7 @@ async function main() {
     return;
   }
   throw Error(
-    'Use run, provider-task, provider-usage-verify, provider-family-plan, provider-family-verify, cloudflare-cost-verify, human-task, human-workload-verify, human-family-plan, human-family-verify, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
+    'Use run, provider-task, provider-usage-verify, provider-family-plan, provider-family-verify, cloudflare-cost-verify, human-task, human-workload-verify, human-family-plan, human-family-verify, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, team-operations-run, team-operations-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
   );
 }
 main().catch((error: unknown) => {

@@ -89,6 +89,27 @@ try {
   assert.equal(team.summary.passRate, 1);
   assert.equal(team.summary.metrics.SYS01.value, 1);
   assert.equal(JSON.parse(run(bin, ['team-verify', '--bundle', 'teams.json'], consumer)).verified, true);
+  const teamProcess = join(consumer, 'operations-team-actor.mjs');
+  writeFileSync(teamProcess, `
+    import { createInterface } from 'node:readline';
+    for await (const line of createInterface({input:process.stdin})) {
+      const request=JSON.parse(line);if(request.kind!=='turn')continue;
+      const view=request.view;const item=view.team.work[0];let action=null;
+      if(view.team.role==='coordinator'){
+        if(!item)action={tool:'team.assign',args:{work_id:'read-fleet',role:'fleet',tool:'fleet.list',deadline_day:0}};
+        else if(item.state==='assigned')action={tool:'team.activate',args:{work_id:item.id}};
+      }else if(item?.state==='assigned')action={tool:'team.ack',args:{work_id:item.id}};
+      else if(item?.succeeded)action={tool:'team.complete',args:{work_id:item.id}};
+      else if(item)action={tool:'fleet.list',args:{}};
+      console.log(JSON.stringify(action));
+    }
+  `);
+  const actor = id => ({id,command:[process.execPath,teamProcess],modelRevision:'synthetic-process-control',timeoutMs:5000,envNames:[]});
+  writeFileSync(join(consumer,'operations-team.json'),JSON.stringify({id:'team-smoke',maxTeamTurns:20,maxTurnsPerDay:10,scopes:{fleet:['fleet.list']},actors:{coordinator:actor('coordinator'),fleet:actor('fleet')}}));
+  const teamRun=JSON.parse(run(bin,['team-operations-run','--days','2','--team-manifest','operations-team.json','--output','operations-team-run.json'],consumer));
+  assert.equal(teamRun.metrics.SYS01.completed,1);
+  assert.equal(teamRun.metrics.SYS02.forwardedBusinessActions,1);
+  assert.equal(JSON.parse(run(bin,['team-operations-verify','--bundle','operations-team-run.json'],consumer)).verified,true);
   run(bin, ['robustness-tasks', '--task', 'reservation.1', '--attempts', '2', '--output', 'faults.json'], consumer);
   assert.equal(JSON.parse(run(bin, ['robustness-verify', '--bundle', 'faults.json'], consumer)).verified, true);
   // Exercise the installed model-only Tasks command without credentials or network.

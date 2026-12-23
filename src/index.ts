@@ -18,6 +18,7 @@ export * from './tasks/evaluation.js';
 
 export * from './teams/coordination.js';
 export * from './teams/population.js';
+export * from './teams/operations.js';
 
 export * from './robustness/faults.js';
 
