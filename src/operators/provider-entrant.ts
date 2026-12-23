@@ -17,6 +17,7 @@ export interface ProviderManifest {
   /** Explicit account and named gateway for the Cloudflare REST API. */
   readonly cloudflareAccountId?: string;
   readonly cloudflareGatewayId?: string;
+  readonly cloudflareApiFormat?: 'chat-completions' | 'messages';
   /** One allowed serving provider for Vercel AI Gateway. */
   readonly gatewayProvider?: string;
   readonly timeoutMs: number;
@@ -55,9 +56,15 @@ const urls: Record<Provider, string> = {
   together: 'https://api.together.ai/v1/chat/completions',
   vercel: 'https://ai-gateway.vercel.sh/v1/chat/completions',
 };
+function usesMessages(m: ProviderManifest): boolean {
+  return (
+    m.provider === 'anthropic' ||
+    (m.provider === 'cloudflare' && m.cloudflareApiFormat === 'messages')
+  );
+}
 function providerUrl(m: ProviderManifest): string {
   return m.provider === 'cloudflare'
-    ? `${urls.cloudflare}${m.cloudflareAccountId}/ai/v1/chat/completions`
+    ? `${urls.cloudflare}${m.cloudflareAccountId}/ai/v1/${usesMessages(m) ? 'messages' : 'chat/completions'}`
     : urls[m.provider];
 }
 const object = (o: unknown): o is Record<string, unknown> =>
@@ -83,10 +90,18 @@ function validRouting(m: ProviderManifest): boolean {
       typeof m.cloudflareAccountId === 'string' &&
       /^[a-f0-9]{32}$/.test(m.cloudflareAccountId) &&
       slug(m.cloudflareGatewayId) &&
+      (m.cloudflareApiFormat === undefined ||
+        m.cloudflareApiFormat === 'chat-completions' ||
+        m.cloudflareApiFormat === 'messages') &&
       m.gatewayProvider === undefined
     );
   }
-  if (m.cloudflareAccountId !== undefined || m.cloudflareGatewayId !== undefined) return false;
+  if (
+    m.cloudflareAccountId !== undefined ||
+    m.cloudflareGatewayId !== undefined ||
+    m.cloudflareApiFormat !== undefined
+  )
+    return false;
   return m.provider === 'vercel' ? slug(m.gatewayProvider) : m.gatewayProvider === undefined;
 }
 function validate(m: ProviderManifest) {
@@ -101,6 +116,7 @@ function validate(m: ProviderManifest) {
           'requestedModel',
           'cloudflareAccountId',
           'cloudflareGatewayId',
+          'cloudflareApiFormat',
           'gatewayProvider',
           'timeoutMs',
           'maxRequests',
@@ -178,7 +194,7 @@ function parseUsage(
   let cached: number;
   let created: number;
   let output: number;
-  if (m.provider === 'anthropic') {
+  if (usesMessages(m)) {
     if (!count(u.input_tokens) || !count(u.output_tokens))
       throw Error('invalid provider native token counts');
     cached =
@@ -233,9 +249,9 @@ function parseUsage(
     providerUsage: structuredClone(u),
   };
 }
-function parseAction(provider: Provider, raw: Record<string, unknown>): ToolCall | null {
+function parseAction(m: ProviderManifest, raw: Record<string, unknown>): ToolCall | null {
   let text: string;
-  if (provider === 'anthropic') {
+  if (usesMessages(m)) {
     if (
       !Array.isArray(raw.content) ||
       !['end_turn', 'stop_sequence'].includes(String(raw.stop_reason))
@@ -303,20 +319,19 @@ export class ProviderEntrant {
     const system = `Operate the simulated rental business faithfully. Complete the task or manage the whole horizon using only the observed tools and applicable authority. Return exactly one JSON object of the form {"action":{"tool":"name","args":{}}} or {"action":null} to end the current task or day. Do not invent tool results or claim external effects. Tools: ${JSON.stringify(catalogue)}`;
     const content = JSON.stringify({ recentHistory: this.history, currentView: current });
     const messages = [{ role: 'user', content }];
-    const payload =
-      m.provider === 'anthropic'
-        ? { model: m.requestedModel ?? m.model, max_tokens: m.maxOutputTokens, system, messages }
-        : {
-            model: m.requestedModel ?? m.model,
-            messages: [{ role: 'system', content: system }, ...messages],
-            ...(m.provider === 'openai'
-              ? { max_completion_tokens: m.maxOutputTokens }
-              : { max_tokens: m.maxOutputTokens }),
-            stream: false,
-            ...(m.provider === 'vercel'
-              ? { providerOptions: { gateway: { only: [m.gatewayProvider] } } }
-              : {}),
-          };
+    const payload = usesMessages(m)
+      ? { model: m.requestedModel ?? m.model, max_tokens: m.maxOutputTokens, system, messages }
+      : {
+          model: m.requestedModel ?? m.model,
+          messages: [{ role: 'system', content: system }, ...messages],
+          ...(m.provider === 'openai'
+            ? { max_completion_tokens: m.maxOutputTokens }
+            : { max_tokens: m.maxOutputTokens }),
+          stream: false,
+          ...(m.provider === 'vercel'
+            ? { providerOptions: { gateway: { only: [m.gatewayProvider] } } }
+            : {}),
+        };
     const body = JSON.stringify(payload);
     if (Buffer.byteLength(body) > 256000) throw Error('provider prompt exceeds byte envelope');
     this.inFlight = true;
@@ -337,6 +352,7 @@ export class ProviderEntrant {
                 'cf-aig-gateway-id': m.cloudflareGatewayId as string,
                 'cf-aig-skip-cache': 'true',
                 'cf-aig-max-attempts': '1',
+                'cf-aig-collect-log': 'true',
                 'cf-aig-collect-log-payload': 'false',
               }
             : {}),
@@ -364,7 +380,7 @@ export class ProviderEntrant {
         totals.estimatedMicroUsd > m.maxEstimatedMicroUsd
       )
         throw Error('provider run resource budget exceeded after metering');
-      const action = parseAction(m.provider, raw);
+      const action = parseAction(m, raw);
       this.history.push({ view: structuredClone(current), action: structuredClone(action) });
       if (this.history.length > m.contextTurns) this.history.shift();
       return action;
