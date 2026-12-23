@@ -1,12 +1,9 @@
 /**
  * Which named streams are actually drawn from.
  *
- * `RNG_STREAMS` declares eight. Design §4.1 said inbound events "arrive on a
- * seeded interrupt schedule drawn from the `interrupts` PRNG stream" — nothing
- * has ever drawn from `interrupts`. Enquiries come off `demand`, in an
- * overnight batch. The stream list is the kind of thing a reader trusts
- * because it looks mechanical, so the gap between the list and the draws is
- * pinned here rather than described anywhere.
+ * The bounded market draws weekly exogenous demand changes from `interrupts`.
+ * Enquiries still arrive in an overnight batch. The stream list documents
+ * the actual named sources of randomness, with unused streams reserved.
  *
  * Wiring a reserved stream is a real change to the environment: it shifts no
  * other subsystem's draw order, which is the whole point of streams, but it
@@ -30,13 +27,14 @@ const DRAWN: readonly RngStream[] = [
   'counterparty',
   'damage',
   'demand',
+  'interrupts',
   'market',
   'renters',
   'vendors',
 ];
 
 /** Declared, and deliberately not drawn yet. Each needs a subsystem built. */
-const RESERVED: readonly RngStream[] = ['interrupts', 'web'];
+const RESERVED: readonly RngStream[] = ['web'];
 
 function files(dir: string): string[] {
   const found: string[] = [];

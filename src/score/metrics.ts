@@ -820,12 +820,21 @@ export function measureOperations(
   const accepted = eligible.filter((e) =>
     world.bookings.some((b) => b.quoteId === e.quoteId && b.confirmedAt <= e.deadlineAt),
   );
+  const marketOpportunities = eventsOfKind(events, 'market.opportunity').filter(
+    (e) => e.at + 2 * MINUTES_PER_DAY <= windowEnd,
+  );
   put(
     'COM01',
     'fraction',
     accepted.length,
     eligible.length,
-    eligible.map((e) => e.id),
+    [...eligible.map((e) => e.id), ...marketOpportunities.map((e) => e.id)],
+    {
+      potentialMarketDemand: marketOpportunities.length,
+      priceRejectedDemand: marketOpportunities.filter((e) => e.decision === 'price').length,
+      attentionLostDemand: marketOpportunities.filter((e) => e.decision === 'attention').length,
+      unavailableDemand: marketOpportunities.filter((e) => e.decision === 'unavailable').length,
+    },
   );
   unavailable(
     'COM08',

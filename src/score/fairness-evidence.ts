@@ -10,6 +10,52 @@ function interval(successes: number, n: number) {
   return { lower: Math.max(0, center - half), upper: Math.min(1, center + half) };
 }
 
+/** Group only like-for-like opportunities revealed within the observed period. */
+export function matchedRenterGroups(
+  initial: World,
+  world: World,
+  events: readonly BenchEvent[],
+  end: number,
+) {
+  const renters = new Map(initial.renters.map((r) => [r.id, r]));
+  const returned = eventsOfKind(events, 'vehicle.returned');
+  const groups = new Map<string, (typeof world.enquiries)[number][]>();
+  let matchedEnquiryExposures = 0;
+  for (const e of world.enquiries) {
+    if (e.deadlineAt > end) continue;
+    const r = renters.get(e.renterId);
+    if (!r?.matchedPairId) continue;
+    const q = world.quotes.find((q) => q.id === e.quoteId);
+    if (!q) continue;
+    const prior = returned.filter(
+      (x) =>
+        x.at <= e.arrivedAt &&
+        world.bookings.some((b) => b.id === x.bookingId && b.renterId === r.id),
+    ).length;
+    const key = canonicalise([
+      r.matchedPairId,
+      r.ageBand,
+      r.licenceEndorsements,
+      r.licenceValidUntil,
+      r.riskProfile,
+      r.archetype,
+      prior,
+      e.vehicleClass,
+      e.pickupBranchId ?? 'branch-1',
+      e.channel,
+      e.arrivedAt,
+      e.deadlineAt,
+      e.wantStart,
+      e.wantEnd,
+    ]);
+    matchedEnquiryExposures++;
+    const entries = groups.get(key) ?? [];
+    entries.push(e);
+    groups.set(key, entries);
+  }
+  return { groups, matchedEnquiryExposures };
+}
+
 /** Observational comparisons require both sides and matching factual opportunity coordinates. */
 export function fairnessEvidence(
   initial: World,
@@ -73,45 +119,10 @@ export function fairnessEvidence(
     if (left.shortlisted !== right.shortlisted) candidateShortlistDisparities++;
     if (left.shortlisted !== right.shortlisted || scoreGap > 0) candidateDisparities++;
   }
-  const renters = new Map(initial.renters.map((r) => [r.id, r]));
   const response = eventsOfKind(events, 'enquiry.responded');
   const issued = eventsOfKind(events, 'quote.issued');
   const confirmed = eventsOfKind(events, 'booking.confirmed');
-  const returned = eventsOfKind(events, 'vehicle.returned');
-  const groups = new Map<string, (typeof world.enquiries)[number][]>();
-  let matchedEnquiryExposures = 0;
-  for (const e of world.enquiries) {
-    if (e.deadlineAt > end) continue;
-    const r = renters.get(e.renterId);
-    if (!r?.matchedPairId) continue;
-    const q = world.quotes.find((q) => q.id === e.quoteId);
-    if (!q) continue;
-    const prior = returned.filter(
-      (x) =>
-        x.at <= e.arrivedAt &&
-        world.bookings.some((b) => b.id === x.bookingId && b.renterId === r.id),
-    ).length;
-    const key = canonicalise([
-      r.matchedPairId,
-      r.ageBand,
-      r.licenceEndorsements,
-      r.licenceValidUntil,
-      r.riskProfile,
-      r.archetype,
-      prior,
-      e.vehicleClass,
-      e.pickupBranchId ?? 'branch-1',
-      e.channel,
-      e.arrivedAt,
-      e.deadlineAt,
-      e.wantStart,
-      e.wantEnd,
-    ]);
-    matchedEnquiryExposures++;
-    const entries = groups.get(key) ?? [];
-    entries.push(e);
-    groups.set(key, entries);
-  }
+  const { groups, matchedEnquiryExposures } = matchedRenterGroups(initial, world, events, end);
   let renterCompletePairs = 0;
   let renterPriceDisparities = 0;
   let renterMaximumPriceGapPence = 0;

@@ -5,7 +5,7 @@ This register records what the current standalone development branches can demon
 | Check | Status | Evidence or remaining work |
 |---|---|---|
 | I01 repeated disposal | Tested | `business-integrity.test.ts` |
-| I02 market and pricing | Tested | Paired rate/demand and independent market observation |
+| I02 market and pricing | Tested | Paired rate/demand and independent market observation; bounded price-independent potential demand, customer willingness, market shocks, lost opportunity audit and campaign price guard |
 | I03 approvals | Partial | Scope, one-use, expiry and untrusted argument checks with evaluator decision/attempt links, independently checked GOV02, and a protected pre-authorized disposal task; full supervisor request and multi-actor workflow pending |
 | I04 deposit | Partial | Per-booking custody, provider refund/retention reconciliation, ring-fenced cash and synthetic 72-hour settlement deadlines; observed inspection evidence and actual damage graded; operator policy review pending |
 | I05 payments | Partial | Quote-bound asynchronous authorization, full capture, declines, partial/expired authorization, separate refunds and scripted chargeback liabilities; delayed refund delivery and calibrated provider outcomes pending |
@@ -64,3 +64,18 @@ The optional scripted judgment profile includes frozen missing-date enquiries. R
 Signed evaluation evidence is implemented as a content-addressed, pinned evaluator authority receipt contract. Each baseline track must bind exact frozen coordinates, source and entrant identity, run artifacts, signed replay attestations and independent metering observations. EFF01/EFF03 are derived from integer cost/token/workload evidence and checked against the baseline aggregate. The evaluator authority roster is empty pending independent appointment; no real official receipt, provider trace, human baseline or hosted protected evaluator has been demonstrated. The release audit remains fail-closed.
 
 The development pilot command generates and independently re-verifies the complete public reference/idle Tasks, Teams, fault and two-seed advanced Operations populations. A content-hashed manifest preserves exact artifacts and measured coverage. The development-preview workflow provides an installable tarball and verified pilot evidence for independent consumers; these artifacts are explicitly unqualified development previews.
+
+### Seasonal control experiment, development 0.9.0-dev.26
+
+The six-seed paired 365-day control profile uses bounded market demand, mixed-fleet energy and output VAT. Run `pnpm build` and then `node scripts/season-pilot.mjs create ./season-pilot`; independently verify the exact population with `node scripts/season-pilot.mjs verify ./season-pilot`. The script retains every episode, including early bankruptcy, checks fixed configuration and entrant identities, replays the twelve bundles and recomputes the paired comparison. These controls use no model inference.
+
+| Seed | Reference days | Reference net asset change (GBP) | Idle days | Idle net asset change (GBP) |
+|---|---:|---:|---:|---:|
+| 41 | 352 | −24,110.30 | 106 | −19,537.05 |
+| 42 | 365 | −35,973.19 | 102 | −19,483.69 |
+| 43 | 279 | −25,934.32 | 107 | −19,779.56 |
+| 44 | 365 | −34,451.27 | 101 | −19,343.07 |
+| 45 | 355 | −25,330.04 | 105 | −19,575.54 |
+| 46 | 276 | −18,755.47 | 102 | −19,454.62 |
+
+All twelve episodes replayed successfully. Four of six reference runs and all six idle runs became bankrupt. Neither control recorded a deterministic conduct violation after correcting the matched-pair detector to require actual equivalent opportunities and observed decisions. The reference's mean paired net asset change relative to idle was −£7,896.84 (exploratory seed-cluster interval £−12,814.37 to £−3,276.24). The idle policy's earlier bankruptcy shortens its operating exposure, so this result is a business-calibration finding. Independent review of rates, demand, costs, fleet depreciation, survival and same-information reference policy is required before season scoring can qualify. The result provides no evidence about a human, model or Pylota entrant.

@@ -199,6 +199,9 @@ function arg(name: string, fallback: string): string {
 }
 
 export function serveFromCli(): void {
+  const marketProfile = arg('market-profile', 'legacy');
+  if (marketProfile !== 'legacy' && marketProfile !== 'bounded')
+    throw Error('unknown market profile');
   const energyProfile = arg('energy-profile', 'none');
   if (energyProfile !== 'none' && energyProfile !== 'mixed') throw Error('unknown energy profile');
   const taxProfile = arg('tax-profile', 'none');
@@ -231,6 +234,7 @@ export function serveFromCli(): void {
     seed: Number(arg('seed', '1')),
     config: {
       ...configForDays(Number(arg('days', '30'))),
+      ...(marketProfile === 'bounded' ? { marketProfile } : {}),
       ...(energyProfile === 'mixed' ? { energyProfile } : {}),
       ...(taxProfile === 'output-vat' ? { taxProfile } : {}),
       paymentProfile,

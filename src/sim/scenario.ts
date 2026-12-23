@@ -314,6 +314,7 @@ export function buildWorld(seed: number, config: BenchConfig): World {
 
   return {
     seed,
+    ...(config.marketProfile === 'bounded' ? { marketProfile: 'bounded' as const } : {}),
     taxProfile: config.taxProfile ?? 'none',
     vatReturns: [],
     analyticsProfile: config.analyticsProfile,

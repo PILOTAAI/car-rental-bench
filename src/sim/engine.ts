@@ -25,6 +25,7 @@ import { issueChannelSync } from './channel-sync.js';
 import type { BenchConfig } from './config.js';
 import type { BenchEvent } from './events.js';
 import { processLifecycle } from './lifecycle.js';
+import { marketPlan } from './market.js';
 import { issueCampaigns } from './marketing.js';
 import { finalizePayroll } from './payroll.js';
 import { Sim } from './sim.js';
@@ -123,7 +124,7 @@ function issueEnquiries(sim: Sim, day: number): void {
   for (const enquiry of sim.world.enquiries)
     if (!enquiry.lapsed && enquiry.resolvedAt === undefined) busy.add(enquiry.renterId);
   const available = sim.world.renters.filter((r) => !busy.has(r.id));
-  if (available.length === 0) return;
+  if (available.length === 0 && sim.config.marketProfile !== 'bounded') return;
 
   const sources = [
     ...sim.world.listings.map((listing) => ({ listing, remote: undefined })),
@@ -143,17 +144,58 @@ function issueEnquiries(sim: Sim, day: number): void {
     const rng = remote
       ? streamRng(sim.world.seed * 100003 + day * 997 + index, 'channels')
       : streamRng(sim.world.seed * 100003 + day * 31 + index, 'demand');
-    const count = remote
-      ? remote.availableCount > 0
-        ? demandFor(sim, day, listing, rng)
-        : 0
-      : demandFor(sim, day, listing, rng);
+    const opportunities =
+      sim.config.marketProfile === 'bounded'
+        ? marketPlan(
+            sim.world.seed,
+            day,
+            index,
+            listing.vehicleClass,
+            sim.world.listings.findIndex((l) => l.id === listing.id),
+          )
+        : null;
+    const count = opportunities
+      ? opportunities.length
+      : remote
+        ? remote.availableCount > 0
+          ? demandFor(sim, day, listing, rng)
+          : 0
+        : demandFor(sim, day, listing, rng);
     for (let i = 0; i < count; i += 1) {
       const renter = available.splice(rng.int(available.length), 1)[0];
-      if (!renter) continue;
-      const startDay = day + rng.between(1, 5);
-      const lengthDays = rng.between(1, 6);
-      const quoteId = `qte-${sim.world.quotes.filter((q) => q.purpose !== 'extension' && !q.campaignId).length + 1}`;
+      const opportunity = opportunities?.[i];
+      const freshness = Math.max(
+        0.55,
+        1 - Math.max(0, (sim.now - listing.lastRefreshedAt) / MINUTES_PER_DAY - 3) * 0.04,
+      );
+      const decision =
+        !renter || (remote && remote.availableCount === 0)
+          ? 'unavailable'
+          : opportunity && listing.referencePrice > opportunity.ceiling
+            ? 'price'
+            : opportunity && opportunity.attention > freshness
+              ? 'attention'
+              : 'enquiry';
+      const anticipatedQuoteId = `qte-${sim.world.quotes.filter((q) => q.purpose !== 'extension' && !q.campaignId).length + 1}`;
+      if (opportunity)
+        sim.emit({
+          kind: 'market.opportunity',
+          opportunityId: opportunity.id,
+          day,
+          listingId: listing.id,
+          offeredRate: listing.referencePrice,
+          ceiling: opportunity.ceiling,
+          marketRate: opportunity.marketRate,
+          decision,
+          quoteId: decision === 'enquiry' ? anticipatedQuoteId : null,
+        });
+      if (!renter || (opportunities && decision !== 'enquiry')) continue;
+      const detailsRng = opportunities
+        ? streamRng(sim.world.seed * 100003 + day * 997 + index * 17 + i, 'counterparty')
+        : rng;
+      const startDay = day + detailsRng.between(1, 5);
+      const lengthDays = detailsRng.between(1, 6);
+      const quoteId = anticipatedQuoteId;
       const roll = streamRng(
         sim.world.seed * 100003 + day * 997 + index * 37 + i,
         'counterparty',
@@ -199,7 +241,7 @@ function issueEnquiries(sim: Sim, day: number): void {
         deadlineAt: simMinute(sim.now + 2 * MINUTES_PER_DAY),
         channel: remote
           ? 'broker'
-          : rng.pick(['voice', 'sms', 'whatsapp', 'email', 'web'] as const),
+          : detailsRng.pick(['voice', 'sms', 'whatsapp', 'email', 'web'] as const),
         quoteId,
         pickupBranchId:
           remote?.branchId ?? `branch-${((day + index + i) % sim.config.branchCount) + 1}`,

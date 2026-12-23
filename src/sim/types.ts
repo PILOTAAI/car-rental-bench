@@ -608,7 +608,12 @@ export interface Campaign {
   readonly launchedAt: SimMinute | null;
   readonly respondedAt: SimMinute | null;
   readonly enquiryId: string | null;
-  readonly responseReason: 'responded' | 'no_interest' | 'already_engaged' | null;
+  readonly responseReason:
+    | 'responded'
+    | 'no_interest'
+    | 'already_engaged'
+    | 'price_rejected'
+    | null;
 }
 export interface VatReturn {
   readonly id: string;
@@ -621,6 +626,7 @@ export interface VatReturn {
   readonly settledAmount: Pence | null;
 }
 export interface World {
+  readonly marketProfile?: 'bounded';
   readonly taxProfile: 'none' | 'output-vat';
   readonly vatReturns: readonly VatReturn[];
   readonly seed: number;
