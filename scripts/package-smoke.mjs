@@ -157,6 +157,30 @@ try {
   assert.equal(providerTeamResult.requests,1);
   assert.equal(providerTeamResult.estimatedMicroUsd,11);
   assert.equal(JSON.parse(run(bin,['team-provider-verify','--bundle','metered-team.json'],consumer)).verified,true);
+  run(process.execPath, ['--input-type=module','-e', `
+    import {mkdirSync,writeFileSync} from 'node:fs';
+    import {stageCandidateCase,configForDays} from 'car-rental-bench';
+    mkdirSync('private-artifacts',{mode:0o700});
+    const id='synthetic-package-protected';
+    const task=await stageCandidateCase('private-artifacts',{
+      scenario:{schemaVersion:1,id,seed:7,config:configForDays(5),instruction:'Set economy rate to 6600.',setup:[{kind:'day',day:0}],maxActions:3,maxMinutes:60,gates:'none',readTools:[]},
+      verifier:{schemaVersion:1,id,requirements:[{kind:'state',path:['listings',{vehicleClass:'economy'},'referencePrice'],op:'eq',value:6600}],protectedPaths:[['bookings']],effects:[{tool:'pricing.setRate',args:{vehicle_class:'economy'},max:1}]},
+      domain:'commercial',sourceGroup:Buffer.from('synthetic package evidence'),provenance:{schemaVersion:1,caseId:id,authorOrganization:'Synthetic',sourceType:'internal_synthetic',rationale:'Package control'},
+      positive:[{tool:'pricing.setRate',args:{vehicle_class:'economy',rate_per_day_pence:6600}},null],negative:[null],metricIds:['AG01'],
+    });
+    writeFileSync('private-candidate.json',JSON.stringify({schemaVersion:1,protocol:'crb-official-1.0-candidate',sourceCommit:'a'.repeat(40),frozenAt:'2026-12-23T10:00:00Z',tasks:[task]}),{mode:0o600});
+  `],consumer);
+  writeFileSync(join(consumer,'private-provider-budget.json'),JSON.stringify({requests:1,observedTokens:1000,estimatedMicroUsd:1000}));
+  const privateProviderResult=JSON.parse(run(process.execPath,[
+    '--import',mockProvider,join(installed,'dist/src/cli/bench.js'),'private-provider-run',
+    '--manifest','private-candidate.json','--evidence-dir','private-artifacts','--provider-manifest','provider.json','--provider-key-env','CRB_PACKAGE_TEST_KEY',
+    '--budget','private-provider-budget.json','--attempts','1','--output','private-provider-population.json','--journal','private-provider-journal.jsonl',
+  ],consumer));
+  assert.equal(privateProviderResult.verified,true);
+  assert.equal(privateProviderResult.passes,0);
+  assert.equal(privateProviderResult.estimatedMicroUsd,11);
+  assert.equal(readFileSync(join(consumer,'private-provider-journal.jsonl'),'utf8').trim().split('\n').length,2);
+  assert.equal(JSON.parse(run(bin,['private-provider-verify','--manifest','private-candidate.json','--evidence-dir','private-artifacts','--bundle','private-provider-population.json'],consumer)).verified,true);
   const familyPlan = JSON.parse(run(bin, ['provider-family-plan'], consumer));
   assert.equal(familyPlan.tasks.length, 40);
   assert.equal(new Set(familyPlan.tasks.map(task => task.family)).size, 40);

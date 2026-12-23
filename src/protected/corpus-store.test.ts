@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { verifyPrivateCloudflareCost } from '../operators/cloudflare-cost.js';
 import { type CorpusManifest, OFFICIAL_PROTOCOL } from '../release/corpus.js';
 import { configForDays } from '../sim/config.js';
 import { canonicalise } from '../sim/events.js';
@@ -12,10 +13,12 @@ import {
   createProtectedHumanPlan,
   privateArtifactStore,
   runCandidatePopulation,
+  runPrivateProviderPopulation,
   runProtectedHumanAssignment,
   stageCandidateCase,
   stagePublicDevelopmentPopulation,
   validateCandidateCorpus,
+  verifyPrivateProviderPopulation,
   verifyPrivateReviewPacket,
   verifyProtectedHumanPopulation,
 } from './corpus-store.js';
@@ -158,6 +161,122 @@ describe('protected corpus authoring and population', () => {
       expect(
         await verifyProtectedHumanPopulation(combined, store, humanPlan, [first]),
       ).toMatchObject({ verified: false });
+      const provider: import('../operators/provider-entrant.js').ProviderManifest = {
+        id: 'protected-model-control',
+        provider: 'cloudflare',
+        model: 'synthetic-pinned',
+        requestedModel: 'synthetic-catalog',
+        cloudflareAccountId: '0123456789abcdef0123456789abcdef',
+        cloudflareGatewayId: 'benchmark',
+        timeoutMs: 1000,
+        maxRequests: 3,
+        maxOutputTokens: 100,
+        maxObservedTokens: 1000,
+        contextTurns: 0,
+        rateSource: 'https://example.com/synthetic',
+        rateEffectiveDate: '2026-12-23',
+        rates: {
+          inputMicroUsdPerMillion: 1000000,
+          cachedInputMicroUsdPerMillion: 1000000,
+          cacheCreationMicroUsdPerMillion: 1000000,
+          outputMicroUsdPerMillion: 1000000,
+        },
+        maxEstimatedMicroUsd: 10000,
+      };
+      const budget = { requests: 3, observedTokens: 1000, estimatedMicroUsd: 10000 };
+      let requests = 0;
+      const mockProvider: typeof fetch = async (_url, init) => {
+        const body = JSON.parse(String(init?.body));
+        const view = JSON.parse(body.messages[1].content).currentView;
+        expect(Object.keys(view).sort()).toEqual([
+          'actionsRemaining',
+          'day',
+          'instruction',
+          'lastResult',
+          'minutesRemaining',
+        ]);
+        const action = positive[requests] ?? null;
+        return new Response(
+          JSON.stringify({
+            id: `protected-${++requests}`,
+            model: 'synthetic-pinned',
+            choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ action }) } }],
+            usage: { prompt_tokens: 20, completion_tokens: 1, total_tokens: 21 },
+          }),
+        );
+      };
+      await expect(
+        runPrivateProviderPopulation(
+          manifest,
+          store,
+          provider,
+          'test-key',
+          { ...budget, requests: 2 },
+          1,
+          mockProvider,
+        ),
+      ).rejects.toThrow('budget');
+      expect(requests).toBe(0);
+      const persisted: string[] = [];
+      const modelPopulation = await runPrivateProviderPopulation(
+        manifest,
+        store,
+        provider,
+        'test-key',
+        budget,
+        1,
+        mockProvider,
+        undefined,
+        (attempt) => persisted.push(attempt.record.digest),
+      );
+      expect(persisted).toEqual(modelPopulation.records.map((a) => a.record.digest));
+      expect(await verifyPrivateProviderPopulation(manifest, store, modelPopulation)).toMatchObject(
+        { verified: true, meteringVerified: true, attempted: 1, passes: 1, estimatedMicroUsd: 42 },
+      );
+      const logs = modelPopulation.records.flatMap(({ usage }) =>
+        usage.providerRequests.map((request) => ({
+          $metadata: { requestId: request.requestId, account: provider.cloudflareAccountId },
+          source: {
+            gateway_id: provider.cloudflareGatewayId,
+            request: { model: provider.requestedModel, key_source: 'Unified' },
+            response: {
+              model: provider.requestedModel,
+              provider: 'synthetic-serving',
+              status_code: 200,
+              outcome: 'success',
+              cached: false,
+              retry_count: 0,
+              usage: { input_tokens: request.inputTokens, output_tokens: request.outputTokens },
+              cost_usd: request.estimatedMicroUsd / 1_000_000,
+            },
+          },
+        })),
+      );
+      expect(
+        await verifyPrivateCloudflareCost(manifest, store, modelPopulation, logs),
+      ).toMatchObject({ verified: true, requests: 2, gatewayCostUsd: '0.000042' });
+      expect(
+        await verifyPrivateCloudflareCost(manifest, store, modelPopulation, logs.slice(1)),
+      ).toMatchObject({ verified: false });
+      expect(
+        await verifyPrivateProviderPopulation(manifest, store, { ...modelPopulation, records: [] }),
+      ).toMatchObject({ verified: false });
+      const interrupted = await runPrivateProviderPopulation(
+        manifest,
+        store,
+        provider,
+        'test-key',
+        budget,
+        1,
+        async () => {
+          throw Error('unexpected provider failure');
+        },
+      );
+      expect(await verifyPrivateProviderPopulation(manifest, store, interrupted)).toMatchObject({
+        verified: false,
+        meteringVerified: false,
+        attempted: 1,
+      });
       let instances = 0;
       const result = await runCandidatePopulation(
         manifest,

@@ -3,6 +3,11 @@ import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { HumanTaskEntrant, verifyHumanObservationBinding } from '../operators/human-entrant.js';
 import {
+  ProviderEntrant,
+  type ProviderManifest,
+  verifyProviderMetering,
+} from '../operators/provider-entrant.js';
+import {
   CORE_DOMAINS,
   type CorpusManifest,
   type CorpusTask,
@@ -608,6 +613,267 @@ export async function verifyProtectedHumanPopulation(
     };
   } catch {
     return { verified: false, officialQualified: false };
+  }
+}
+
+export interface PrivateProviderBudget {
+  readonly requests: number;
+  readonly observedTokens: number;
+  readonly estimatedMicroUsd: number;
+}
+export interface PrivateProviderAttempt {
+  readonly record: ProtectedAttempt;
+  readonly usage: ReturnType<ProviderEntrant['observation']>;
+}
+export interface PrivateProviderPopulation {
+  readonly schemaVersion: 1;
+  readonly corpusDigest: string;
+  readonly manifest: ProviderManifest;
+  readonly budget: PrivateProviderBudget;
+  readonly attempts: number;
+  readonly records: readonly PrivateProviderAttempt[];
+  readonly stopped: 'complete' | 'unconfirmed_metering' | 'budget_exceeded';
+  readonly reviewStatus: 'internal_unreviewed' | 'independently_reviewed';
+  readonly officialQualified: false;
+  readonly digest: string;
+}
+function checkPrivateProviderBudget(
+  provider: ProviderManifest,
+  budget: PrivateProviderBudget,
+  count: number,
+  attempts: number,
+) {
+  if (
+    !Number.isSafeInteger(attempts) ||
+    attempts < 1 ||
+    attempts > 5 ||
+    !Number.isSafeInteger(count) ||
+    count < 1 ||
+    !budget
+  )
+    throw Error('invalid protected provider attempt population');
+  const ceilings = {
+    requests: provider.maxRequests,
+    observedTokens: provider.maxObservedTokens,
+    estimatedMicroUsd: provider.maxEstimatedMicroUsd,
+  };
+  for (const key of Object.keys(ceilings) as (keyof PrivateProviderBudget)[]) {
+    const ceiling = ceilings[key] * count * attempts;
+    if (
+      !Number.isSafeInteger(ceiling) ||
+      ceiling < 1 ||
+      !Number.isSafeInteger(budget[key]) ||
+      ceiling > budget[key]
+    )
+      throw Error('protected provider population exceeds the preallocated budget');
+  }
+}
+function meteredBudgetExceeded(provider: ProviderManifest, usage: PrivateProviderAttempt['usage']) {
+  return (
+    usage.inputTokens + usage.outputTokens > provider.maxObservedTokens ||
+    usage.estimatedMicroUsd > provider.maxEstimatedMicroUsd ||
+    usage.providerRequests.some((r) => r.outputTokens > provider.maxOutputTokens)
+  );
+}
+/** Model-only protected candidate population with explicit aggregate request, token and estimated-spend ceilings. */
+export async function runPrivateProviderPopulation(
+  manifest: CorpusManifest,
+  store: PrivateArtifactStore,
+  provider: ProviderManifest,
+  credential: string,
+  budget: PrivateProviderBudget,
+  attempts: number,
+  transport?: typeof fetch,
+  policy?: ReviewPolicy,
+  onAttempt?: (attempt: PrivateProviderAttempt) => void,
+): Promise<PrivateProviderPopulation> {
+  if (policy && (attempts !== 5 || !(await validateReviewedCorpus(manifest, policy, store)).valid))
+    throw Error('independently reviewed corpus or attempt count is incomplete or invalid');
+  const loaded = await loadCases(manifest, store);
+  if (loaded.issues.length || !loaded.cases.length)
+    throw Error('protected provider corpus failed preflight');
+  checkPrivateProviderBudget(provider, budget, loaded.cases.length, attempts);
+  const records: PrivateProviderAttempt[] = [];
+  let stopped: PrivateProviderPopulation['stopped'] = 'complete';
+  // One fresh entrant per frozen case coordinate; an ambiguous charge stops subsequent inference.
+  population: for (const { scenario, verifier } of loaded.cases) {
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      const entrant = new ProviderEntrant(provider, credential, transport);
+      const record = await runProtectedCase(scenario, verifier, entrant, attempt);
+      const usage = entrant.observation(record.digest);
+      const evidence = { record, usage };
+      records.push(evidence);
+      onAttempt?.(structuredClone(evidence));
+      if (usage.unconfirmedRequests) {
+        stopped = 'unconfirmed_metering';
+        break population;
+      }
+      if (meteredBudgetExceeded(provider, usage)) {
+        stopped = 'budget_exceeded';
+        break population;
+      }
+    }
+  }
+  const payload = {
+    schemaVersion: 1 as const,
+    corpusDigest: hash(Buffer.from(canonicalise(manifest))),
+    manifest: structuredClone(provider),
+    budget: structuredClone(budget),
+    attempts,
+    records,
+    stopped,
+    reviewStatus: policy ? ('independently_reviewed' as const) : ('internal_unreviewed' as const),
+    officialQualified: false as const,
+  };
+  return { ...payload, digest: hash(Buffer.from(canonicalise(payload))) };
+}
+export async function verifyPrivateProviderPopulation(
+  manifest: CorpusManifest,
+  store: PrivateArtifactStore,
+  population: PrivateProviderPopulation,
+  policy?: ReviewPolicy,
+) {
+  try {
+    if (
+      population.reviewStatus !== (policy ? 'independently_reviewed' : 'internal_unreviewed') ||
+      (policy &&
+        (population.attempts !== 5 ||
+          !(await validateReviewedCorpus(manifest, policy, store)).valid))
+    )
+      throw Error('invalid protected review status');
+    const { digest, ...payload } = population;
+    const loaded = await loadCases(manifest, store);
+    const expected = loaded.cases.length * population.attempts;
+    checkPrivateProviderBudget(
+      population.manifest,
+      population.budget,
+      loaded.cases.length,
+      population.attempts,
+    );
+    if (
+      population.schemaVersion !== 1 ||
+      population.officialQualified !== false ||
+      loaded.issues.length ||
+      population.corpusDigest !== hash(Buffer.from(canonicalise(manifest))) ||
+      digest !== hash(Buffer.from(canonicalise(payload))) ||
+      !Array.isArray(population.records) ||
+      population.records.length < 1 ||
+      population.records.length > expected
+    )
+      throw Error('invalid protected provider population evidence');
+    let passes = 0;
+    const byCase = new Map<string, number>();
+    const byDomain = new Map<string, { attempts: number; passes: number }>();
+    let rejected = 0;
+    let requests = 0;
+    let inputTokens = 0;
+    let outputTokens = 0;
+    let estimatedMicroUsd = 0;
+    let meteringVerified = true;
+    const seen = new Set<string>();
+    let expectedStop: PrivateProviderPopulation['stopped'] = 'complete';
+    for (const [index, { record, usage }] of population.records.entries()) {
+      const c = loaded.cases[Math.floor(index / population.attempts)];
+      if (
+        !c ||
+        record.caseId !== c.descriptor.id ||
+        record.attempt !== (index % population.attempts) + 1 ||
+        canonicalise(usage.manifest) !== canonicalise(population.manifest) ||
+        !(await replayProtectedCase(c.scenario, c.verifier, record)).verified ||
+        expectedStop !== 'complete'
+      )
+        throw Error('invalid protected provider coordinate or replay');
+      const metering = verifyProviderMetering(
+        {
+          digest: record.digest,
+          entrantId: record.entrantId,
+          entrantDigest: record.entrantDigest,
+          trace: record.trace,
+        },
+        usage,
+        true,
+        true,
+      );
+      if (
+        !metering.meteringVerified &&
+        !('confirmedMeteringVerified' in metering && metering.confirmedMeteringVerified)
+      )
+        throw Error('invalid provider usage');
+      meteringVerified &&= metering.meteringVerified;
+      const accepted = metering.verified && !meteredBudgetExceeded(population.manifest, usage);
+      if (!accepted) rejected++;
+      const passed = accepted && record.pass ? 1 : 0;
+      passes += passed;
+      byCase.set(record.caseId, (byCase.get(record.caseId) ?? 0) + passed);
+      const domain = byDomain.get(c.descriptor.domain) ?? { attempts: 0, passes: 0 };
+      domain.attempts++;
+      domain.passes += passed;
+      byDomain.set(c.descriptor.domain, domain);
+      for (const request of usage.providerRequests) {
+        if (seen.has(request.requestId))
+          throw Error('duplicate protected provider request evidence');
+        seen.add(request.requestId);
+      }
+      requests += usage.requests;
+      inputTokens += usage.inputTokens;
+      outputTokens += usage.outputTokens;
+      estimatedMicroUsd += usage.estimatedMicroUsd;
+      if (![requests, inputTokens, outputTokens, estimatedMicroUsd].every(Number.isSafeInteger))
+        throw Error('protected provider usage overflow');
+      if (usage.unconfirmedRequests) expectedStop = 'unconfirmed_metering';
+      else if (meteredBudgetExceeded(population.manifest, usage)) expectedStop = 'budget_exceeded';
+    }
+    const attempted = population.records.length;
+    if (
+      expectedStop !== population.stopped ||
+      (expectedStop === 'complete' && attempted !== expected)
+    )
+      throw Error('protected provider stopping condition mismatch');
+    const complete = attempted === expected && expectedStop === 'complete';
+    const budgetValid =
+      expectedStop !== 'budget_exceeded' &&
+      requests <= population.budget.requests &&
+      inputTokens + outputTokens <= population.budget.observedTokens &&
+      estimatedMicroUsd <= population.budget.estimatedMicroUsd;
+    return {
+      verified: complete && meteringVerified && budgetValid && rejected === 0,
+      meteringVerified,
+      officialQualified: false,
+      complete,
+      budgetValid: meteringVerified ? budgetValid : null,
+      expected,
+      attempted,
+      passes,
+      rejected,
+      stopped: expectedStop,
+      provider: population.manifest.provider,
+      model: population.manifest.model,
+      requests,
+      inputTokens: meteringVerified ? inputTokens : null,
+      outputTokens: meteringVerified ? outputTokens : null,
+      knownInputTokens: inputTokens,
+      knownOutputTokens: outputTokens,
+      estimatedMicroUsd: meteringVerified ? estimatedMicroUsd : null,
+      knownEstimatedMicroUsd: estimatedMicroUsd,
+      estimatedCostPerAttemptMicroUsd: meteringVerified ? estimatedMicroUsd / attempted : null,
+      estimatedCostPerSuccessMicroUsd:
+        meteringVerified && passes ? estimatedMicroUsd / passes : null,
+      pass1: complete ? passes / attempted : null,
+      pass5:
+        complete && population.attempts === 5
+          ? [...byCase.values()].reduce(
+              (sum, successes) => sum + (passK(successes, 5, 5) ?? 0),
+              0,
+            ) / loaded.cases.length
+          : null,
+      byDomain: [...byDomain.entries()].map(([domain, counts]) => ({
+        domain,
+        ...counts,
+        pass1: counts.passes / counts.attempts,
+      })),
+    };
+  } catch {
+    return { verified: false, meteringVerified: false, officialQualified: false };
   }
 }
 
