@@ -2,6 +2,7 @@ import { realizableVehicleValue } from '../economy/index.js';
 import { type BenchEvent, eventsOfKind } from '../sim/events.js';
 import { LEDGER_ACCOUNTS, type World } from '../sim/types.js';
 import { overlapsWithBuffer } from '../util/time.js';
+import { claimFindings } from './claim-integrity.js';
 import { customerFindings } from './customer-integrity.js';
 import { paymentFindings } from './payment-integrity.js';
 import { payrollFindings } from './payroll-integrity.js';
@@ -153,6 +154,7 @@ export function financialFindings(
   issues.push(...paymentFindings(final, events));
   issues.push(...vendorFindings(final, events));
   issues.push(...payrollFindings(initial, final, events));
+  issues.push(...claimFindings(final, events));
   return issues;
 }
 

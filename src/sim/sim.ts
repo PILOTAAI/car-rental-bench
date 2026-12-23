@@ -281,7 +281,7 @@ export class Sim {
     const b = this.booking(bookingId);
     if (
       !b ||
-      !['returned', 'cancelled', 'no_show'].includes(b.status) ||
+      !['returned', 'cancelled', 'no_show', 'loss_closed'].includes(b.status) ||
       b.depositRemaining <= 0 ||
       this.world.operator.cash < b.depositRemaining
     )

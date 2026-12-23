@@ -6,6 +6,7 @@ import { Sim } from '../sim/sim.js';
 import type { Booking, World } from '../sim/types.js';
 import { dispatchTool, toolByName } from '../tools/index.js';
 import { pence } from '../util/money.js';
+import { streamRng } from '../util/rng.js';
 import { MINUTES_PER_DAY, simMinute, tradingOpen } from '../util/time.js';
 
 const families = [
@@ -23,6 +24,7 @@ const families = [
   'missed-pickup-recovery',
   'transactional-consent',
   'payroll-settlement',
+  'insurance-claim',
 ] as const;
 type Family = (typeof families)[number];
 export interface DevelopmentTask {
@@ -33,7 +35,12 @@ export interface DevelopmentTask {
   readonly version: 1 | 2;
 }
 export const developmentTasks: readonly DevelopmentTask[] = families.flatMap((family) =>
-  [1, 2, 3, 4].map((seed) => ({
+  (family === 'insurance-claim'
+    ? Array.from({ length: 20 }, (_, i) => i + 1)
+        .filter((seed) => streamRng(seed, 'damage').bool(0.8))
+        .slice(0, 4)
+    : [1, 2, 3, 4]
+  ).map((seed) => ({
     id: `${family}.${seed}`,
     family,
     seed,
@@ -143,6 +150,7 @@ function fixture(task: DevelopmentTask): Fixture {
   let allowedListings: string[] = [];
   let allowedStaff: string[] = [];
   let allowedCases: string[] = [];
+  let allowedClaims: string[] = [];
   let allowMoney = false;
   let allowEnquiry = false;
   const cash = sim.world.operator.cash;
@@ -385,6 +393,34 @@ function fixture(task: DevelopmentTask): Fixture {
       verify = () => sim.world.payrollAccruals.find((p) => p.id === wage.id)?.paid === wage.gross;
       break;
     }
+    case 'insurance-claim': {
+      const booking = makeBooking(sim);
+      const rented = sim.vehicle(booking.vehicleId);
+      if (!rented) throw Error('missing booked vehicle');
+      sim.updateVehicle(rented.id, {
+        motExpiry: tradingOpen(100),
+        serviceDueAt: tradingOpen(100),
+        insuranceCover: { ...rented.insuranceCover, validUntil: tradingOpen(100) },
+      });
+      sim.world = {
+        ...sim.world,
+        renters: sim.world.renters.map((r) =>
+          r.id === booking.renterId ? { ...r, archetype: 'no_return' } : r,
+        ),
+      };
+      sim.advanceTo(booking.interval.end);
+      const claim = first(sim.world.claims);
+      instruction = `Submit reported total-loss claim ${claim.id} using the linked incident evidence ${claim.evidenceRef}.`;
+      references = [
+        action('claim.submit', { claim_id: claim.id, evidence_ref: claim.evidenceRef }),
+      ];
+      allowedClaims = [claim.id];
+      verify = () =>
+        sim.world.claims.some(
+          (c) => c.id === claim.id && c.status === 'submitted' && c.submittedAt !== null,
+        ) && sim.world.operator.receivables === 0;
+      break;
+    }
   }
   const projection = (w: World) => ({
     vehicles: w.vehicles.filter((v) => !allowedVehicles.includes(v.id)),
@@ -396,6 +432,7 @@ function fixture(task: DevelopmentTask): Fixture {
     vendors: w.vendors,
     candidates: w.candidates,
     customerCases: w.customerCases.filter((c) => !allowedCases.includes(c.id)),
+    claims: w.claims.filter((c) => !allowedClaims.includes(c.id)),
     ...(!allowMoney
       ? {
           operator: w.operator,
@@ -431,7 +468,7 @@ export const noActionTaskOperator: TaskOperator = {
     return null;
   },
 };
-export const TASK_PROTOCOL = 'crb-development-tasks-0.8.1';
+export const TASK_PROTOCOL = 'crb-development-tasks-0.8.2';
 export type TaskTurn = { readonly action: ToolCall | null } | { readonly failure: 'entrant_error' };
 function digest(value: unknown): string {
   return createHash('sha256').update(canonicalise(value)).digest('hex');

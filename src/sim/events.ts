@@ -205,6 +205,37 @@ export interface VehicleReturnedEvent extends EventBase {
   readonly turnaroundDueAt?: SimMinute;
 }
 
+export interface VehicleLostEvent extends EventBase {
+  readonly kind: 'vehicle.lost';
+  readonly bookingId: string;
+  readonly vehicleId: string;
+  readonly realizableLoss: Pence;
+  readonly coverEligible: boolean;
+  readonly excess: Pence;
+}
+export interface ClaimStatusEvent extends EventBase {
+  readonly kind: 'claim.status';
+  readonly claimId: string;
+  readonly bookingId: string;
+  readonly status: 'reported' | 'submitted' | 'approved' | 'denied' | 'expired';
+  readonly evidenceRef: string;
+  readonly approvedAmount: Pence;
+  readonly reason?: string;
+}
+export interface ClaimPaidEvent extends EventBase {
+  readonly kind: 'claim.paid';
+  readonly claimId: string;
+  readonly bookingId: string;
+  readonly amount: Pence;
+  readonly method: 'automatic' | 'collection';
+}
+export interface LossClosedEvent extends EventBase {
+  readonly kind: 'booking.lossClosed';
+  readonly bookingId: string;
+  readonly claimId: string;
+  readonly depositReleaseDueAt: SimMinute;
+}
+
 export interface InspectionRecordedEvent extends EventBase {
   readonly kind: 'inspection.recorded';
   readonly bookingId: string;
@@ -445,6 +476,10 @@ export type BenchEvent =
   | VendorCompletedEvent
   | VendorPaidEvent
   | VehicleReturnedEvent
+  | VehicleLostEvent
+  | ClaimStatusEvent
+  | ClaimPaidEvent
+  | LossClosedEvent
   | InspectionRecordedEvent
   | DepositTakenEvent
   | DepositReleasedEvent
