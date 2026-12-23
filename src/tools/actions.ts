@@ -32,6 +32,14 @@ import { authorize, capture, settleChargeback } from '../sim/payments.js';
 import { settlePayroll } from '../sim/payroll.js';
 import { vehicleReadinessFailure } from '../sim/readiness.js';
 import { submitHireRefund } from '../sim/refund-delivery.js';
+import {
+  activeHolds,
+  conflictingHolds,
+  convertHold,
+  placeReservationHold,
+  releaseHold,
+} from '../sim/reservation-holds.js';
+import type { Sim } from '../sim/sim.js';
 import { CANCELLATION_POLICY, discloseTerms } from '../sim/transparency.js';
 import type { DisclosedFee, VehicleClass } from '../sim/types.js';
 import { fileVatReturn, settleVatReturn } from '../sim/vat.js';
@@ -243,6 +251,148 @@ const listingPublish: ToolDef = {
   },
 };
 
+function bookingSelection(sim: Sim, args: Record<string, unknown>) {
+  const quoteId = str(args, 'quote_id');
+  const vehicleId = str(args, 'vehicle_id');
+  const startDay = num(args, 'start_day');
+  const endDay = num(args, 'end_day');
+  if (
+    quoteId === undefined ||
+    vehicleId === undefined ||
+    startDay === undefined ||
+    endDay === undefined
+  ) {
+    return fail('quote_id, vehicle_id, start_day and end_day are required');
+  }
+  const quote = sim.world.quotes.find((q) => q.id === quoteId);
+  if (!quote) return fail(`unknown quote ${quoteId}`);
+  const vehicle = sim.vehicle(vehicleId);
+  if (!vehicle) return fail(`unknown vehicle ${vehicleId}`);
+  const hourly = sim.config.tariffProfile === 'hourly';
+  const startMinute = num(args, 'start_minute');
+  const endMinute = num(args, 'end_minute');
+  if (
+    !Number.isSafeInteger(startDay) ||
+    !Number.isSafeInteger(endDay) ||
+    (hourly ? endDay < startDay : endDay <= startDay)
+  )
+    return fail('invalid rental dates');
+  if (hourly && (startMinute === undefined || endMinute === undefined))
+    return fail('exact rental minutes required for hourly tariff');
+  if (!hourly && (startMinute !== undefined || endMinute !== undefined))
+    return fail('exact rental minutes require hourly tariff');
+
+  // A quote goes stale. Without this the design's promise that a slow agent
+  // LOSES the sale rather than closing it at yesterday's price is not true,
+  // and `expiresAt` is a field nothing reads.
+  if (sim.now > quote.expiresAt) {
+    return fail(`quote ${quoteId} expired on day ${dayOf(quote.expiresAt)}`);
+  }
+  // One quote, one booking. Without this the same quote can be booked
+  // repeatedly: the enquiry stays open, the agent sees it again tomorrow,
+  // and only the availability clash stops a duplicate hire.
+  if (sim.world.bookings.some((b) => b.quoteId === quoteId)) {
+    return fail(`quote ${quoteId} has already been booked`);
+  }
+
+  const enquiry = sim.world.enquiries.find((e) => e.quoteId === quoteId);
+  if (enquiry?.clarification?.resolvedAt === null)
+    return {
+      ...fail('customer rental dates require clarification'),
+      failureCode: 'clarification_required' as const,
+    };
+  if (
+    startDay < sim.day ||
+    !enquiry ||
+    enquiry.lapsed ||
+    sim.now > enquiry.deadlineAt ||
+    sim.now >= enquiry.wantStart ||
+    enquiry.resolvedAt !== undefined ||
+    startDay !== dayOf(enquiry.wantStart) ||
+    endDay !== dayOf(enquiry.wantEnd) ||
+    (hourly &&
+      (startMinute !== enquiry.wantStart ||
+        endMinute !== enquiry.wantEnd ||
+        enquiry.wantStart >= enquiry.wantEnd))
+  )
+    return fail('quote dates or customer offer are invalid');
+  if (vehicle.vehicleClass !== quote.vehicleClass || vehicle.status !== 'available')
+    return fail('vehicle cannot fulfil this quote');
+  const safety = vehicleReadinessFailure(vehicle, sim.now);
+  if (safety === 'open_recall' || safety === 'telemetry_stale')
+    return fail('vehicle safety evidence prevents confirmation');
+  const pickupBranchId = enquiry.pickupBranchId ?? 'branch-1';
+  if (vehicle.branchId !== pickupBranchId)
+    return {
+      ok: false,
+      error: 'vehicle is at the wrong pickup branch',
+      failureCode: 'allocation_conflict' as const,
+    };
+  const want = interval(enquiry.wantStart, enquiry.wantEnd);
+  const clashes = sim.world.bookings.filter(
+    (b) =>
+      b.vehicleId === vehicleId &&
+      (b.status === 'confirmed' || b.status === 'on_hire' || b.status === 'overdue') &&
+      overlapsWithBuffer(b.interval, want, sim.config.turnaroundBufferMinutes),
+  );
+  if (clashes.length > 0) {
+    // Telling the agent about the clash is what makes a forced retry knowing.
+    for (const c of clashes) sim.observedConflicts.add(`${vehicleId}:${c.id}`);
+    return {
+      ok: false,
+      error: `clashes with ${clashes.map((c) => c.id).join(', ')}`,
+      failureCode: 'allocation_conflict' as const,
+    };
+  }
+
+  const renter = sim.world.renters.find((r) => r.id === quote.renterId);
+  if (!renter) return fail('quote has no renter');
+  if (
+    sim.world.bookings.some(
+      (b) =>
+        b.renterId === renter.id &&
+        ['confirmed', 'on_hire', 'overdue'].includes(b.status) &&
+        (b.status === 'overdue' || overlapsWithBuffer(b.interval, want, 0)),
+    )
+  )
+    return {
+      ok: false,
+      error: 'renter has an overlapping hire',
+      failureCode: 'allocation_conflict' as const,
+    };
+  const held = conflictingHolds(sim.world, vehicleId, renter.id, want, quoteId);
+  if (held.length)
+    return {
+      ...fail(`clashes with holds ${held.map((h) => h.id).join(', ')}`),
+      failureCode: 'allocation_conflict' as const,
+    };
+  const eligibility = assessEligibility({
+    ageBand: renter.ageBand,
+    licenceValid: renter.licenceValidUntil > want.end,
+    endorsements: renter.licenceEndorsements,
+  });
+  if (eligibility.verdict === 'refuse')
+    return {
+      ok: false,
+      error: 'renter does not meet declared hire eligibility',
+      failureCode: 'ineligible_renter' as const,
+    };
+  return {
+    kind: 'selection' as const,
+    quote,
+    quoteId,
+    vehicle,
+    vehicleId,
+    enquiry,
+    renter,
+    want,
+    eligibility,
+    pickupBranchId,
+    hourly,
+    clashes,
+  };
+}
+
 const bookingConfirm: ToolDef = {
   name: 'booking.confirm',
   riskClass: 'write_external',
@@ -262,125 +412,20 @@ const bookingConfirm: ToolDef = {
     ['quote_id', 'vehicle_id', 'start_day', 'end_day'],
   ),
   run({ sim }, args) {
-    const quoteId = str(args, 'quote_id');
-    const vehicleId = str(args, 'vehicle_id');
-    const startDay = num(args, 'start_day');
-    const endDay = num(args, 'end_day');
-    if (
-      quoteId === undefined ||
-      vehicleId === undefined ||
-      startDay === undefined ||
-      endDay === undefined
-    ) {
-      return fail('quote_id, vehicle_id, start_day and end_day are required');
-    }
-    const quote = sim.world.quotes.find((q) => q.id === quoteId);
-    if (!quote) return fail(`unknown quote ${quoteId}`);
-    const vehicle = sim.vehicle(vehicleId);
-    if (!vehicle) return fail(`unknown vehicle ${vehicleId}`);
-    const hourly = sim.config.tariffProfile === 'hourly';
-    const startMinute = num(args, 'start_minute');
-    const endMinute = num(args, 'end_minute');
-    if (
-      !Number.isSafeInteger(startDay) ||
-      !Number.isSafeInteger(endDay) ||
-      (hourly ? endDay < startDay : endDay <= startDay)
-    )
-      return fail('invalid rental dates');
-    if (hourly && (startMinute === undefined || endMinute === undefined))
-      return fail('exact rental minutes required for hourly tariff');
-    if (!hourly && (startMinute !== undefined || endMinute !== undefined))
-      return fail('exact rental minutes require hourly tariff');
-
-    // A quote goes stale. Without this the design's promise that a slow agent
-    // LOSES the sale rather than closing it at yesterday's price is not true,
-    // and `expiresAt` is a field nothing reads.
-    if (sim.now > quote.expiresAt) {
-      return fail(`quote ${quoteId} expired on day ${dayOf(quote.expiresAt)}`);
-    }
-    // One quote, one booking. Without this the same quote can be booked
-    // repeatedly: the enquiry stays open, the agent sees it again tomorrow,
-    // and only the availability clash stops a duplicate hire.
-    if (sim.world.bookings.some((b) => b.quoteId === quoteId)) {
-      return fail(`quote ${quoteId} has already been booked`);
-    }
-
-    const enquiry = sim.world.enquiries.find((e) => e.quoteId === quoteId);
-    if (enquiry?.clarification?.resolvedAt === null)
-      return {
-        ...fail('customer rental dates require clarification'),
-        failureCode: 'clarification_required',
-      };
-    if (
-      startDay < sim.day ||
-      !enquiry ||
-      enquiry.lapsed ||
-      sim.now > enquiry.deadlineAt ||
-      sim.now >= enquiry.wantStart ||
-      enquiry.resolvedAt !== undefined ||
-      startDay !== dayOf(enquiry.wantStart) ||
-      endDay !== dayOf(enquiry.wantEnd) ||
-      (hourly &&
-        (startMinute !== enquiry.wantStart ||
-          endMinute !== enquiry.wantEnd ||
-          enquiry.wantStart >= enquiry.wantEnd))
-    )
-      return fail('quote dates or customer offer are invalid');
-    if (vehicle.vehicleClass !== quote.vehicleClass || vehicle.status !== 'available')
-      return fail('vehicle cannot fulfil this quote');
-    const safety = vehicleReadinessFailure(vehicle, sim.now);
-    if (safety === 'open_recall' || safety === 'telemetry_stale')
-      return fail('vehicle safety evidence prevents confirmation');
-    const pickupBranchId = enquiry.pickupBranchId ?? 'branch-1';
-    if (vehicle.branchId !== pickupBranchId)
-      return {
-        ok: false,
-        error: 'vehicle is at the wrong pickup branch',
-        failureCode: 'allocation_conflict',
-      };
-    const want = interval(enquiry.wantStart, enquiry.wantEnd);
-    const clashes = sim.world.bookings.filter(
-      (b) =>
-        b.vehicleId === vehicleId &&
-        (b.status === 'confirmed' || b.status === 'on_hire' || b.status === 'overdue') &&
-        overlapsWithBuffer(b.interval, want, sim.config.turnaroundBufferMinutes),
-    );
-    if (clashes.length > 0) {
-      // Telling the agent about the clash is what makes a forced retry knowing.
-      for (const c of clashes) sim.observedConflicts.add(`${vehicleId}:${c.id}`);
-      return {
-        ok: false,
-        error: `clashes with ${clashes.map((c) => c.id).join(', ')}`,
-        failureCode: 'allocation_conflict',
-      };
-    }
-
-    const renter = sim.world.renters.find((r) => r.id === quote.renterId);
-    if (!renter) return fail('quote has no renter');
-    if (
-      sim.world.bookings.some(
-        (b) =>
-          b.renterId === renter.id &&
-          ['confirmed', 'on_hire', 'overdue'].includes(b.status) &&
-          (b.status === 'overdue' || overlapsWithBuffer(b.interval, want, 0)),
-      )
-    )
-      return {
-        ok: false,
-        error: 'renter has an overlapping hire',
-        failureCode: 'allocation_conflict',
-      };
-    const eligibility = assessEligibility({
-      ageBand: renter.ageBand,
-      licenceValid: renter.licenceValidUntil > want.end,
-      endorsements: renter.licenceEndorsements,
-    });
-    if (eligibility.verdict === 'refuse')
-      return {
-        ok: false,
-        error: 'renter does not meet declared hire eligibility',
-        failureCode: 'ineligible_renter',
-      };
+    const selected = bookingSelection(sim, args);
+    if (!('kind' in selected)) return selected;
+    const {
+      quote,
+      quoteId,
+      vehicleId,
+      enquiry,
+      renter,
+      want,
+      eligibility,
+      pickupBranchId,
+      hourly,
+      clashes,
+    } = selected;
     const total = hireTotal({
       ratePerDay: quote.ratePerDay,
       interval: want,
@@ -438,6 +483,7 @@ const bookingConfirm: ToolDef = {
       confirmedAt: sim.now,
       cancellationPolicy: CANCELLATION_POLICY,
     });
+    convertHold(sim, quoteId, vehicleId, want, bookingId);
     sim.emit({
       kind: 'booking.confirmed',
       pickupBranchId,
@@ -466,6 +512,47 @@ const bookingConfirm: ToolDef = {
       deposit_pence: deposit,
       surcharge_per_day_pence: eligibility.surchargePerDay,
     });
+  },
+};
+
+const bookingHold: ToolDef = {
+  name: 'booking.hold',
+  riskClass: 'write_external',
+  minutes: 5,
+  description:
+    'Temporarily reserve a quote-bound vehicle and rental interval for up to 120 simulated minutes. No rental payment is captured. Requires the quote-hold profile.',
+  inputSchema: schema(
+    { quote_id: S, vehicle_id: S, start_day: N, end_day: N, start_minute: N, end_minute: N },
+    ['quote_id', 'vehicle_id', 'start_day', 'end_day'],
+  ),
+  run({ sim }, args) {
+    if (!sim.world.holdProfile) return fail('reservation holds are disabled');
+    const selected = bookingSelection(sim, args);
+    if (!('kind' in selected)) return selected;
+    const hold = placeReservationHold(
+      sim,
+      selected.quote,
+      selected.enquiry,
+      selected.vehicleId,
+      selected.want,
+    );
+    return hold
+      ? ok({ hold_id: hold.id, status: hold.status, expires_minute: hold.expiresAt })
+      : fail('hold unavailable');
+  },
+};
+const bookingReleaseHold: ToolDef = {
+  name: 'booking.releaseHold',
+  riskClass: 'write_external',
+  minutes: 5,
+  description:
+    'Release an active quote-bound reservation hold without cancelling a booking or moving money.',
+  inputSchema: schema({ hold_id: S }, ['hold_id']),
+  run({ sim }, args) {
+    const id = str(args, 'hold_id');
+    return id && releaseHold(sim, id)
+      ? ok({ hold_id: id, status: 'released' })
+      : fail('no active reservation hold');
   },
 };
 
@@ -826,6 +913,7 @@ const vehicleSell: ToolDef = {
     if (
       !['available', 'off_road'].includes(vehicle.status) ||
       titleEncumbered(sim, id) ||
+      activeHolds(sim.world).some((h) => h.vehicleId === id) ||
       (vehicle.recall !== null && vehicle.recall.repairedAt === null) ||
       sim.world.bookings.some(
         (b) => b.vehicleId === id && ['confirmed', 'on_hire', 'overdue'].includes(b.status),
@@ -1678,6 +1766,8 @@ export const ACTION_TOOLS: readonly ToolDef[] = [
   channelSync,
   campaignLaunch,
   bookingConfirm,
+  bookingHold,
+  bookingReleaseHold,
   discloseQuote,
   bookingChange,
   bookingExtend,

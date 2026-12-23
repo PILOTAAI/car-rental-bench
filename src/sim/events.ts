@@ -879,6 +879,16 @@ export type BenchEvent =
   | CustomerFeedbackEvent
   | RenterRefusedEvent
   | LicenceVerifiedEvent
+  | (EventBase & {
+      readonly kind: 'booking.holdCreated';
+      readonly hold: import('./types.js').ReservationHold;
+    })
+  | (EventBase & {
+      readonly kind: 'booking.holdClosed';
+      readonly holdId: string;
+      readonly status: 'released' | 'expired' | 'converted';
+      readonly convertedBookingId: string | null;
+    })
   | BookingConfirmedEvent
   | BookingChangeRequestedEvent
   | BookingChangedEvent

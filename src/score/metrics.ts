@@ -434,7 +434,7 @@ export function measureOperations(
     (e) => e.outcome === 'failed' && e.failureCode === 'allocation_conflict',
   );
   const logisticsIssues = logisticsFindings(initial, world, events);
-  const capacityIssues = [...capacityFindings(initial, events), ...logisticsIssues];
+  const capacityIssues = [...capacityFindings(initial, events, world), ...logisticsIssues];
   put(
     'FL09',
     'impossible committed effects',

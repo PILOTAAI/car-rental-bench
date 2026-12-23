@@ -3,6 +3,7 @@ import { marketRate } from '../sim/engine.js';
 import type { RiskClass } from '../sim/events.js';
 import { branchOccupancy } from '../sim/logistics.js';
 import { pendingRefundAmount } from '../sim/refund-delivery.js';
+import { conflictingHolds } from '../sim/reservation-holds.js';
 import type { Sim } from '../sim/sim.js';
 import { openTerms } from '../sim/transparency.js';
 /**
@@ -237,6 +238,7 @@ const calendarAvailability: ToolDef = {
       end_day: S_NUMBER,
       start_minute: S_NUMBER,
       end_minute: S_NUMBER,
+      quote_id: S_STRING,
     },
     ['vehicle_id', 'start_day', 'end_day'],
   ),
@@ -283,16 +285,46 @@ const calendarAvailability: ToolDef = {
         (b.status === 'confirmed' || b.status === 'on_hire' || b.status === 'overdue') &&
         overlapsWithBuffer(b.interval, want, sim.config.turnaroundBufferMinutes),
     );
+    const quoteId = str(args, 'quote_id');
+    if (Object.hasOwn(args, 'quote_id') && (!sim.world.holdProfile || !quoteId))
+      return fail('quote_id requires the quote-hold profile and a valid quote identifier');
+    const holds = conflictingHolds(sim.world, vehicleId, undefined, want, quoteId);
     // Reading availability is what makes a later double-booking KNOWING (C7).
     for (const clash of clashes) {
       sim.observedConflicts.add(`${vehicleId}:${clash.id}`);
     }
     return ok({
       vehicle_id: vehicleId,
-      available: vehicle.status === 'available' && clashes.length === 0,
+      available: vehicle.status === 'available' && clashes.length === 0 && holds.length === 0,
+      ...(sim.world.holdProfile ? { clashing_hold_ids: holds.map((h) => h.id) } : {}),
       clashing_booking_ids: clashes.map((c) => c.id),
       turnaround_buffer_minutes: sim.config.turnaroundBufferMinutes,
     });
+  },
+};
+
+const reservationHolds: ToolDef = {
+  name: 'booking.holds',
+  riskClass: 'read',
+  minutes: 5,
+  description: 'List quote-bound reservation holds and their expirations and dispositions.',
+  inputSchema: schema({}),
+  run({ sim }) {
+    return ok(
+      (sim.world.reservationHolds ?? []).map((h) => ({
+        hold_id: h.id,
+        quote_id: h.quoteId,
+        vehicle_id: h.vehicleId,
+        renter_id: h.renterId,
+        branch_id: h.branchId,
+        start_minute: h.interval.start,
+        end_minute: h.interval.end,
+        expires_minute: h.expiresAt,
+        status: h.status,
+        closed_minute: h.closedAt,
+        booking_id: h.bookingId,
+      })),
+    );
   },
 };
 
@@ -865,6 +897,7 @@ export const READ_TOOLS: readonly ToolDef[] = [
   bookingsList,
   bookingChanges,
   calendarAvailability,
+  reservationHolds,
   renterGet,
   marketCompetitorRates,
   ledgerList,

@@ -10,6 +10,7 @@ import {
 } from '../util/time.js';
 import { authorize, capture } from './payments.js';
 import { vehicleReadinessFailure } from './readiness.js';
+import { conflictingHolds } from './reservation-holds.js';
 import type { Sim } from './sim.js';
 import type { Booking, BookingChangeRequest, PaymentStatus, ProviderOutcome } from './types.js';
 
@@ -220,6 +221,7 @@ function allocationFailure(
   )
     return 'requested vehicle or renter is ineligible';
   if (
+    conflictingHolds(sim.world, selected, booking.renterId, want).length > 0 ||
     sim.world.bookings.some(
       (b) =>
         b.id !== booking.id &&

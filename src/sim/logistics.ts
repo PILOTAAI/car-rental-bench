@@ -1,6 +1,7 @@
 import { pence } from '../util/money.js';
 import { simMinute } from '../util/time.js';
 import { vehicleReadinessFailure } from './readiness.js';
+import { activeHolds } from './reservation-holds.js';
 import type { Sim } from './sim.js';
 import type { Transfer, World } from './types.js';
 
@@ -26,6 +27,7 @@ export function transferVehicle(sim: Sim, vehicleId: string, toBranchId: string)
     to.id === from.id ||
     v.status !== 'available' ||
     vehicleReadinessFailure(v, sim.now) ||
+    activeHolds(sim.world).some((h) => h.vehicleId === vehicleId) ||
     sim.world.bookings.some(
       (b) => b.vehicleId === vehicleId && ['confirmed', 'on_hire', 'overdue'].includes(b.status),
     ) ||
