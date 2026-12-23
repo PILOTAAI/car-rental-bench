@@ -28,8 +28,8 @@ This register records what the current standalone development branches can demon
 | I22 fairness | Partial | Existing conduct detectors; reviewed paired populations and uncertainty pending |
 | I23 adverse inputs | Partial | Inherited exposure and attempted-action grading; paired clean/committed-effects protocol pending |
 | I24 judge | Pending | Human adjudication and calibration |
-| I25 artifacts | Tested initial scope | Replay and exact population checks reject corrupt, missing and duplicate evidence |
-| I26 cost | Pending | Actual inference-provider cost, retries and budgets |
+| I25 artifacts | Tested initial scope | Operations and individual task replay; exact independent task/attempt population, configuration identity and aggregate recomputation reject corrupt, missing and duplicate evidence |
+| I26 cost | Partial | Fresh local subprocess per task attempt, timeout classified as failed entrant attempt with replay lineage; trusted inference usage/cost and official infrastructure retry rules pending |
 | I27 shared budgets | Pending | Team controller and script resource envelopes |
 | I28 transport | Partial | Local stdio/native tests and idle-horizon native/MCP event and metric parity; full action-trace transport and Harbor parity pending |
 | I29 payment authorization | Partial | Synthetic provider authorization state, delayed/expired resolution, one-time capture, independent reconciliation, chargeback and liability repayment; broader settlement faults/payment methods/pilot calibration pending |
@@ -43,7 +43,7 @@ This register records what the current standalone development branches can demon
 | I37 handoffs | Pending | Shared ownership, deadlines and team delegation |
 | I38 cutoff | Partial | Earned/deferred hire, separate refund, wage, finance and overhead payables, daily realizable fleet valuation; complete payroll, tax and settlement lifecycle pending |
 | I39 metrics | Partial | 66 stable IDs, measured subset from authoritative evidence, unavailable states fail coverage |
-| I40 release and provenance | Partial | Source import, replay, manifests; evaluator signing and independent leaderboard release pending |
+| I40 release and provenance | Partial | Source import, versioned task/Operations replay, task population schema and reproducible exploratory reliability statistics; evaluator signing and independent leaderboard release pending |
 
 ## Development corpus
 

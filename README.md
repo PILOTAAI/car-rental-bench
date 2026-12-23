@@ -44,6 +44,16 @@ pnpm crb replay --bundle trial.json
 pnpm crb tasks --entrant reference
 ```
 
+For repeated fresh task attempts and an independently replayable aggregate:
+
+```sh
+pnpm crb tasks --entrant reference --attempts 5 --output task-trials.json
+pnpm crb task-verify --bundle task-trials.json
+pnpm crb tasks --entrant-manifest entrant.json --task price.1 --attempts 5
+```
+
+Task summaries report strict pass rates, pass^5 when at least five attempts per case exist, per-family outcomes and exploratory family-cluster bootstrap intervals. Local external agents receive the task instruction and a fresh subprocess for every attempt. Recorded entrant errors remain failed attempts in the aggregate. All task artifacts are development evidence until the independently reviewed and protected protocol is available.
+
 Use `--payment-profile scripted` with `crb run` to exercise deterministic delayed authorization, declines, partial approvals, expirations and chargebacks. The default `instant` profile retains immediate authorization for existing development workflows. Provider behavior is synthetic and awaits operator calibration.
 
 The 40 development task variants cover ten deterministic scenario families. The metric catalog enumerates all 66 specified metrics and reports unavailable or unimplemented evidence explicitly. Official qualification is disabled until the full protocol and reviewed task population exist.

@@ -1,0 +1,203 @@
+import { canonicalise } from '../sim/events.js';
+import { streamRng } from '../util/rng.js';
+import {
+  type DevelopmentTask,
+  type TaskAttempt,
+  developmentTasks,
+  runTask,
+} from './development.js';
+
+export async function replayTaskAttempt(
+  attempt: TaskAttempt,
+): Promise<{ verified: boolean; reason?: string }> {
+  try {
+    const task = developmentTasks.find(
+      (t) => t.id === attempt.taskId && t.version === attempt.taskVersion,
+    );
+    if (!task || !Array.isArray(attempt.trace) || attempt.trace.length > 21)
+      throw Error('invalid task trace');
+    let cursor = 0;
+    const recreated = await runTask(
+      task,
+      {
+        id: attempt.entrantId,
+        configurationDigest: attempt.entrantDigest,
+        act() {
+          const turn = attempt.trace[cursor++];
+          if (!turn || 'failure' in turn) throw Error('recorded entrant error');
+          return structuredClone(turn.action);
+        },
+      },
+      attempt.attempt,
+    );
+    if (cursor !== attempt.trace.length || canonicalise(recreated) !== canonicalise(attempt))
+      throw Error('task evidence mismatch');
+    return { verified: true };
+  } catch (error) {
+    return {
+      verified: false,
+      reason: error instanceof Error ? error.message : 'invalid task attempt',
+    };
+  }
+}
+
+/** Probability that all k draws without replacement from n attempts succeed. */
+export function passK(successes: number, n: number, k: number): number | null {
+  if (
+    !Number.isSafeInteger(n) ||
+    !Number.isSafeInteger(successes) ||
+    !Number.isSafeInteger(k) ||
+    successes < 0 ||
+    successes > n ||
+    k < 1 ||
+    n < k
+  )
+    return null;
+  if (successes < k) return 0;
+  let probability = 1;
+  for (let i = 0; i < k; i++) probability *= (successes - i) / (n - i);
+  return probability;
+}
+type TaskRate = { family: string; pass1: number; pass5: number | null };
+function mean(values: readonly number[]): number | null {
+  return values.length === 0 ? null : values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+function summarize(rows: readonly TaskRate[]) {
+  return {
+    pass1: mean(rows.map((r) => r.pass1)),
+    pass5: rows.every((r) => r.pass5 !== null) ? mean(rows.map((r) => r.pass5 ?? 0)) : null,
+  };
+}
+
+/** Cluster bootstrap resamples families and task instances within each sampled family. */
+function confidence(rows: readonly TaskRate[]) {
+  const groups = [...new Set(rows.map((r) => r.family))].map((family) =>
+    rows.filter((r) => r.family === family),
+  );
+  if (groups.length < 2) return null;
+  const rng = streamRng(20261222, 'counterparty');
+  const one: number[] = [];
+  const five: number[] = [];
+  for (let draw = 0; draw < 1000; draw++) {
+    const sample: TaskRate[] = [];
+    for (let group = 0; group < groups.length; group++) {
+      const family = rng.pick(groups);
+      for (let task = 0; task < family.length; task++) sample.push(rng.pick(family));
+    }
+    const estimate = summarize(sample);
+    if (estimate.pass1 !== null) one.push(estimate.pass1);
+    if (estimate.pass5 !== null) five.push(estimate.pass5);
+  }
+  const bounds = (samples: number[]) => {
+    if (samples.length === 0) return null;
+    samples.sort((a, b) => a - b);
+    return [
+      samples[Math.floor(samples.length * 0.025)],
+      samples[Math.ceil(samples.length * 0.975) - 1],
+    ];
+  };
+  return {
+    method: 'family-cluster bootstrap, 1000 deterministic draws',
+    pass1: bounds(one),
+    pass5: bounds(five),
+  };
+}
+
+/** An exact expected task/attempt population is verified before any aggregate is reported. */
+export async function aggregateTaskAttempts(
+  tasks: readonly DevelopmentTask[],
+  attempts: number,
+  records: readonly TaskAttempt[],
+) {
+  const reasons: string[] = [];
+  const planned = new Map<string, DevelopmentTask>();
+  if (
+    !Number.isSafeInteger(attempts) ||
+    attempts < 1 ||
+    attempts > 20 ||
+    tasks.length === 0 ||
+    tasks.length > developmentTasks.length
+  )
+    reasons.push('invalid expected population');
+  for (const task of tasks) {
+    if (
+      planned.has(task.id) ||
+      !developmentTasks.some((t) => canonicalise(t) === canonicalise(task))
+    )
+      reasons.push(`invalid expected task:${task.id}`);
+    planned.set(task.id, task);
+  }
+  const seen = new Set<string>();
+  const identities = new Set<string>();
+  const eligible: TaskAttempt[] = [];
+  for (const record of records) {
+    const key = `${record.taskId}:${record.attempt}`;
+    const task = planned.get(record.taskId);
+    if (
+      !task ||
+      task.version !== record.taskVersion ||
+      !Number.isSafeInteger(record.attempt) ||
+      record.attempt < 1 ||
+      record.attempt > attempts ||
+      seen.has(key)
+    ) {
+      reasons.push(`unexpected or duplicate attempt:${key}`);
+      continue;
+    }
+    seen.add(key);
+    identities.add(`${record.entrantId}:${record.entrantDigest}`);
+    const result = await replayTaskAttempt(record);
+    if (!result.verified) {
+      reasons.push(`invalid attempt:${key}`);
+      continue;
+    }
+    eligible.push(record);
+  }
+  const expected = planned.size * attempts;
+  if (eligible.length !== expected) reasons.push('incomplete population');
+  if (identities.size !== 1) reasons.push('inconsistent entrant configuration');
+  const verified = reasons.length === 0;
+  const rows: TaskRate[] = verified
+    ? tasks.map((task) => {
+        const matches = eligible.filter((r) => r.taskId === task.id);
+        const successful = matches.filter((r) => r.pass).length;
+        return {
+          family: task.family,
+          pass1: successful / attempts,
+          pass5: passK(successful, attempts, 5),
+        };
+      })
+    : [];
+  return {
+    verified,
+    reasons,
+    expected,
+    received: records.length,
+    entrantErrors: eligible.filter((r) => r.status === 'entrant_error').length,
+    ...summarize(rows),
+    confidence95: verified ? confidence(rows) : null,
+    byFamily: [...new Set(rows.map((r) => r.family))].map((family) => ({
+      family,
+      ...summarize(rows.filter((r) => r.family === family)),
+      tasks: rows.filter((r) => r.family === family).length,
+    })),
+    evidenceTier: 'development' as const,
+    officialQualified: false as const,
+  };
+}
+
+export interface TaskPopulationBundle {
+  readonly schemaVersion: 1;
+  readonly tasks: readonly DevelopmentTask[];
+  readonly attempts: number;
+  readonly records: readonly TaskAttempt[];
+  readonly summary: Awaited<ReturnType<typeof aggregateTaskAttempts>>;
+}
+export async function verifyTaskPopulation(bundle: TaskPopulationBundle) {
+  if (bundle.schemaVersion !== 1 || !Array.isArray(bundle.tasks) || !Array.isArray(bundle.records))
+    return { verified: false, reason: 'invalid task population bundle' };
+  const summary = await aggregateTaskAttempts(bundle.tasks, bundle.attempts, bundle.records);
+  if (!summary.verified || canonicalise(summary) !== canonicalise(bundle.summary))
+    return { verified: false, reason: 'task population evidence mismatch', summary };
+  return { verified: true, summary };
+}
