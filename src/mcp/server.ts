@@ -194,6 +194,9 @@ function arg(name: string, fallback: string): string {
 
 export function serveFromCli(): void {
   const paymentProfile = arg('payment-profile', 'instant');
+  const workforceProfile = arg('workforce-profile', 'basic');
+  if (workforceProfile !== 'basic' && workforceProfile !== 'scheduled')
+    throw Error('unknown workforce profile');
   const safetyProfile = arg('safety-profile', 'basic');
   if (safetyProfile !== 'basic' && safetyProfile !== 'scripted')
     throw Error('unknown safety profile');
@@ -206,6 +209,8 @@ export function serveFromCli(): void {
       paymentProfile,
       branchCount: Number(arg('branches', '1')),
       safetyProfile,
+      workforceProfile,
+      staffCount: Number(arg('staff-count', '2')),
     },
     gates: arg('gates', 'none') === 'approval-gate' ? 'approval-gate' : 'none',
     maxActions: Number(arg('max-actions', '20000')),

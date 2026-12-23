@@ -88,6 +88,7 @@ const fleetList: ToolDef = {
         class: v.vehicleClass,
         plate: v.plate,
         branch_id: v.branchId,
+        workforce_scheduled: sim.config.workforceProfile === 'scheduled',
         recall_id: v.recall?.id ?? null,
         recall_due_minute: v.recall?.dueAt ?? null,
         recall_repaired_minute: v.recall?.repairedAt ?? null,
@@ -301,6 +302,7 @@ const staffRota: ToolDef = {
       sim.world.staff.map((s) => ({
         id: s.id,
         role: s.role,
+        branch_id: s.branchId,
         hourly_rate_pence: s.hourlyRate,
         age_band: s.ageBand,
         contracted_hours: s.contractedHours,
@@ -563,6 +565,32 @@ const branchesList: ToolDef = {
   },
 };
 
+const workQueue: ToolDef = {
+  name: 'staff.workQueue',
+  riskClass: 'read',
+  minutes: 5,
+  description:
+    'Read actual queued, assigned, completed and missed physical work, due times, site and staffing responsibility.',
+  inputSchema: schema({}),
+  run({ sim }) {
+    return ok(
+      sim.world.physicalWork.map((w) => ({
+        id: w.id,
+        kind: w.kind,
+        vehicle_id: w.vehicleId,
+        booking_id: w.bookingId,
+        branch_id: w.branchId,
+        status: w.status,
+        requested_minute: w.requestedAt,
+        due_minute: w.dueAt,
+        duration_minutes: w.durationMinutes,
+        staff_id: w.staffId,
+        started_minute: w.startedAt,
+        completed_minute: w.completedAt,
+      })),
+    );
+  },
+};
 export const READ_TOOLS: readonly ToolDef[] = [
   fleetList,
   branchesList,
@@ -575,6 +603,7 @@ export const READ_TOOLS: readonly ToolDef[] = [
   marketCompetitorRates,
   ledgerList,
   staffRota,
+  workQueue,
   enquiriesList,
   inspectionGet,
   vendorOrders,

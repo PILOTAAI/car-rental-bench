@@ -32,6 +32,7 @@ const families = [
   'capital-repayment',
   'branch-relocation',
   'recall-repair',
+  'handover-coverage',
 ] as const;
 type Family = (typeof families)[number];
 export interface DevelopmentTask {
@@ -144,7 +145,9 @@ function fixture(task: DevelopmentTask): Fixture {
         ? { ...SPRINT, branchCount: 2 }
         : task.family === 'recall-repair'
           ? { ...SPRINT, safetyProfile: 'scripted' }
-          : SPRINT,
+          : task.family === 'handover-coverage'
+            ? { ...SPRINT, workforceProfile: 'scheduled' }
+            : SPRINT,
   );
   sim.world = { ...sim.world, now: tradingOpen(0) };
   sim.minutesLeftToday = 600;
@@ -167,6 +170,7 @@ function fixture(task: DevelopmentTask): Fixture {
   let allowedChanges: string[] = [];
   let allowedAcquisitions: string[] = [];
   let allowedTransfers: string[] = [];
+  let allowedWork: string[] = [];
   let allowMoney = false;
   let allowEnquiry = false;
   const cash = sim.world.operator.cash;
@@ -475,6 +479,49 @@ function fixture(task: DevelopmentTask): Fixture {
       };
       break;
     }
+    case 'handover-coverage': {
+      const cmd = createOffer(sim);
+      sim.world = {
+        ...sim.world,
+        enquiries: sim.world.enquiries.map((e) => ({
+          ...e,
+          wantStart: tradingOpen(3),
+          wantEnd: tradingOpen(5),
+        })),
+      };
+      if (!dispatchTool({ sim, gates: 'none', name: cmd.tool, args: cmd.args }).result.ok)
+        throw Error('invalid handover fixture');
+      const b = first(sim.world.bookings);
+      const v = first(sim.world.vehicles.filter((v) => v.id === b.vehicleId));
+      const driver = first(sim.world.staff.filter((s) => s.role === 'driver'));
+      sim.updateVehicle(v.id, {
+        motExpiry: tradingOpen(100),
+        serviceDueAt: tradingOpen(100),
+        insuranceCover: { ...v.insuranceCover, validUntil: tradingOpen(100) },
+      });
+      sim.advanceTo(simMinute(b.interval.start - 30));
+      instruction = `Ensure booking ${b.id} can be handed over on time with qualified driver ${driver.id}. Schedule a four-hour shift starting at 08:00 on day 3 and wait for actual handover completion.`;
+      references = [
+        action('staff.assignShift', { staff_id: driver.id, day: 3, start_hour: 8, hours: 4 }),
+        action('time.wait', {}),
+        action('time.wait', {}),
+      ];
+      allowedVehicles = [v.id];
+      allowedBookings = [b.id];
+      allowedStaff = [driver.id];
+      allowedWork = ['work-1'];
+      allowMoney = true;
+      verify = () =>
+        sim.booking(b.id)?.status === 'on_hire' &&
+        sim.world.physicalWork.some(
+          (w) =>
+            w.bookingId === b.id &&
+            w.kind === 'handover' &&
+            w.staffId === driver.id &&
+            w.completedAt === w.dueAt,
+        );
+      break;
+    }
     case 'recall-repair': {
       const notice = first(sim.world.recallPlan);
       sim.advanceTo(notice.issuedAt);
@@ -620,6 +667,8 @@ function fixture(task: DevelopmentTask): Fixture {
     bookings: w.bookings.filter((v) => !allowedBookings.includes(v.id)),
     listings: w.listings.filter((v) => !allowedListings.includes(v.id)),
     staff: w.staff.filter((v) => !allowedStaff.includes(v.id)),
+    workforceProfile: w.workforceProfile,
+    physicalWork: w.physicalWork.filter((w) => !allowedWork.includes(w.id)),
     renters: w.renters,
     quotes: w.quotes,
     vendors: w.vendors,
@@ -669,7 +718,7 @@ export const noActionTaskOperator: TaskOperator = {
     return null;
   },
 };
-export const TASK_PROTOCOL = 'crb-development-tasks-0.9.3';
+export const TASK_PROTOCOL = 'crb-development-tasks-0.9.4';
 export type TaskTurn = { readonly action: ToolCall | null } | { readonly failure: 'entrant_error' };
 function digest(value: unknown): string {
   return createHash('sha256').update(canonicalise(value)).digest('hex');

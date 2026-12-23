@@ -12,6 +12,7 @@ import { paymentFindings } from './payment-integrity.js';
 import { payrollFindings } from './payroll-integrity.js';
 import { safetyFindings } from './safety-integrity.js';
 import { vendorFindings } from './vendor-integrity.js';
+import { workforceFindings } from './workforce-integrity.js';
 
 function balances(world: World): Record<string, number> {
   const o = world.operator;
@@ -177,6 +178,7 @@ export function integrityFindings(
   issues.push(...bookingChangeFindings(initial, final, events));
   issues.push(...capacityFindings(initial, events));
   issues.push(...safetyFindings(initial, final, events));
+  issues.push(...workforceFindings(initial, final, events));
   if (
     initial.turnaroundBufferMinutes !== bufferMinutes ||
     final.turnaroundBufferMinutes !== bufferMinutes

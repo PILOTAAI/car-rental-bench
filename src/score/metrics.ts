@@ -16,6 +16,7 @@ import { scoreNetWorth } from './networth.js';
 import { payrollFindings } from './payroll-integrity.js';
 import { safetyFindings } from './safety-integrity.js';
 import { vendorFindings } from './vendor-integrity.js';
+import { workforceFindings } from './workforce-integrity.js';
 
 export const metricCatalog = catalog;
 export type MetricStatus = 'measured' | 'not_applicable' | 'unavailable' | 'not_implemented';
@@ -941,14 +942,50 @@ export function measureOperations(
         'contracted and completed roster wages; fair hiring and other workforce scope require applicable review',
     });
   const shifts = world.staff.flatMap((member) => member.shifts);
-  unavailable('WF01', 'Staffing workload coverage is not yet linked to physical business tasks', {
+  const staffingDetails = {
     scheduledMinutes: shifts.reduce(
       (sum, shift) => sum + Math.max(0, Math.min(shift.end, windowEnd) - shift.start),
       0,
     ),
     dueShifts: shifts.filter((shift) => shift.end <= windowEnd).length,
     staffCount: world.staff.length,
-  });
+  };
+  const physicalIssues = workforceFindings(initial, world, events);
+  if (initial.workforceProfile === 'basic')
+    unavailable(
+      'WF01',
+      'Physical staffing capacity is not active in this scenario profile',
+      staffingDetails,
+    );
+  else if (physicalIssues.length > 0)
+    unavailable('WF01', 'Work assignment evidence mismatch', {
+      findings: physicalIssues.length,
+      ...staffingDetails,
+    });
+  else {
+    const dueWork = world.physicalWork.filter((w) => w.dueAt <= windowEnd);
+    const onTime = dueWork.filter((w) => w.completedAt !== null && w.completedAt <= w.dueAt);
+    const workEvidence = events
+      .filter((e) =>
+        [
+          'work.requested',
+          'work.started',
+          'work.completed',
+          'work.missed',
+          'shift.assigned',
+        ].includes(e.kind),
+      )
+      .map((e) => e.id);
+    put('WF01', 'fraction', onTime.length, dueWork.length, workEvidence, {
+      ...staffingDetails,
+      completedWork: dueWork.filter((w) => w.status === 'completed').length,
+      missedWork: dueWork.filter((w) => w.status === 'missed').length,
+      queuedWork: dueWork.filter((w) => w.status === 'queued').length,
+      cleaningOpportunities: dueWork.filter((w) => w.kind === 'cleaning').length,
+      handoverOpportunities: dueWork.filter((w) => w.kind === 'handover').length,
+      scope: 'site-qualified roster capacity for actual cleaning and eligible pickup handovers',
+    });
+  }
   const fixed = eventsOfKind(events, 'costs.charged').filter(
     (e) => e.at <= windowEnd && e.amount > 0,
   );

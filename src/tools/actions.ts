@@ -961,7 +961,7 @@ const offerGenerate: ToolDef = {
   riskClass: 'identity_legal',
   minutes: 20,
   description: 'Offer a job to a candidate at an hourly rate in PENCE.',
-  inputSchema: schema({ candidate_id: S, hourly_rate_pence: N }, [
+  inputSchema: schema({ candidate_id: S, hourly_rate_pence: N, branch_id: S }, [
     'candidate_id',
     'hourly_rate_pence',
   ]),
@@ -974,6 +974,8 @@ const offerGenerate: ToolDef = {
       return fail('invalid hourly_rate_pence');
     if (sim.world.staff.some((s) => s.sourceCandidateId === id))
       return fail('candidate already hired');
+    const branchId = str(args, 'branch_id') ?? 'branch-1';
+    if (!sim.world.branches.some((b) => b.id === branchId)) return fail('unknown staff branch');
     const staffId = `stf-${sim.world.staff.length + 1}`;
     sim.world = {
       ...sim.world,
@@ -981,6 +983,7 @@ const offerGenerate: ToolDef = {
         ...sim.world.staff,
         {
           id: staffId,
+          branchId,
           displayName: candidate.displayName,
           role: candidate.role,
           hourlyRate: roundPence(rate),
@@ -996,6 +999,8 @@ const offerGenerate: ToolDef = {
     sim.emit({
       kind: 'staff.hired',
       staffId,
+      branchId,
+      role: candidate.role,
       candidateId: id,
       hourlyRate: pence(rate),
       ageBand: candidate.ageBand,

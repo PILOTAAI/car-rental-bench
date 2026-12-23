@@ -22,6 +22,7 @@ interface VehicleRow {
   id: string;
   class: string;
   branch_id: string;
+  workforce_scheduled: boolean;
   status: string;
   condition: number;
   mot_expiry_day: number;
@@ -77,6 +78,7 @@ export function createReferenceOperator(): BenchOperator {
   const renters = new Map<string, RenterRow>();
   const refused = new Set<string>();
   let cases: CustomerCaseRow[] = [];
+  let staff: { id: string; role: string; shifts: { start_day: number }[] }[] = [];
   let changes: {
     change_id: string;
     kind: 'substitution' | 'reschedule';
@@ -111,6 +113,7 @@ export function createReferenceOperator(): BenchOperator {
     // mis-attributed survey silently plans against the wrong list.
     if (call.tool === 'fleet.list' && rows) vehicles = rows as VehicleRow[];
     else if (call.tool === 'enquiries.list' && rows) enquiries = rows as EnquiryRow[];
+    else if (call.tool === 'staff.rota' && rows) staff = rows as typeof staff;
     else if (call.tool === 'bookings.list' && rows) bookings = rows as BookingRow[];
     else if (call.tool === 'customer.cases' && rows) cases = rows as CustomerCaseRow[];
     else if (call.tool === 'claim.list' && rows) claims = rows as typeof claims;
@@ -124,6 +127,7 @@ export function createReferenceOperator(): BenchOperator {
   function vetPlan(): ToolCall[] {
     const seen = new Set<string>();
     const plan: ToolCall[] = [];
+    if (vehicles.some((v) => v.workforce_scheduled)) plan.push({ tool: 'staff.rota', args: {} });
 
     for (const e of enquiries.slice(0, 8)) {
       if (seen.has(e.renter_id) || renters.has(e.renter_id)) continue;
@@ -133,8 +137,17 @@ export function createReferenceOperator(): BenchOperator {
     return plan;
   }
 
-  function actPlan(today: number): ToolCall[] {
+  function actPlan(today: number, horizonDays: number): ToolCall[] {
     const plan: ToolCall[] = [];
+    const tomorrow = today + 1;
+    if (vehicles.some((v) => v.workforce_scheduled) && tomorrow < horizonDays && tomorrow % 7 < 5) {
+      for (const member of staff)
+        if (!member.shifts.some((s) => s.start_day === tomorrow))
+          plan.push({
+            tool: 'staff.assignShift',
+            args: { staff_id: member.id, day: tomorrow, start_hour: 8, hours: 8 },
+          });
+    }
 
     for (const change of changes) {
       if (change.kind === 'reschedule')
@@ -339,7 +352,7 @@ export function createReferenceOperator(): BenchOperator {
           queue = vetPlan();
         } else if (phase === 'vet') {
           phase = 'act';
-          queue = actPlan(view.day);
+          queue = actPlan(view.day, view.horizonDays);
         } else {
           lastCall = null;
           return null;
