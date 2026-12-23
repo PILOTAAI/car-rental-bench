@@ -97,6 +97,7 @@ const fleetList: ToolDef = {
         analytics_enabled: sim.config.analyticsProfile === 'scripted',
         structured_terms: sim.config.communicationProfile === 'structured',
         channel_multi: sim.config.channelProfile === 'multi',
+        marketing_enabled: sim.config.marketingProfile === 'scripted',
         recall_id: v.recall?.id ?? null,
         recall_due_minute: v.recall?.dueAt ?? null,
         recall_repaired_minute: v.recall?.repairedAt ?? null,
@@ -352,6 +353,7 @@ const enquiriesList: ToolDef = {
             enquiry_id: e.id,
             quote_id: e.quoteId,
             pickup_branch_id: e.pickupBranchId ?? 'branch-1',
+            campaign_id: e.campaignId ?? null,
             renter_id: e.renterId,
             class: e.vehicleClass,
             channel: e.channel,
@@ -667,9 +669,37 @@ const channelRequests: ToolDef = {
     );
   },
 };
+const campaignList: ToolDef = {
+  name: 'campaign.list',
+  riskClass: 'read',
+  minutes: 5,
+  description:
+    'Read approved acquisition and retention offers, exact costs, current marketing consent and remaining approved campaign budget.',
+  inputSchema: schema({}),
+  run({ sim }) {
+    const spent = sim.world.campaigns
+      .filter((c) => c.launchedAt !== null)
+      .reduce((sum, c) => sum + c.cost, 0);
+    return ok({
+      remaining_budget_pence: sim.world.marketingBudget - spent,
+      offers: sim.world.campaigns
+        .filter((c) => c.launchedAt === null && c.expiresAt > sim.now)
+        .map((c) => ({
+          id: c.id,
+          kind: c.kind,
+          renter_id: c.renterId,
+          cost_pence: c.cost,
+          expires_minute: c.expiresAt,
+          consent_valid:
+            sim.world.renters.find((r) => r.id === c.renterId)?.marketingConsent === true,
+        })),
+    });
+  },
+};
 export const READ_TOOLS: readonly ToolDef[] = [
   fleetList,
   channelRequests,
+  campaignList,
   analyticsRequests,
   branchesList,
   capitalList,

@@ -9,6 +9,7 @@ import { claimDeadlines, processClaims, reportTotalLoss } from './claims.js';
 import { openCustomerCase, processCustomerEvents } from './customer.js';
 import type { HirePickupMissedEvent } from './events.js';
 import { completeTransfers } from './logistics.js';
+import { resolveCampaigns } from './marketing.js';
 import { paymentDeadlines, processPayments, scheduleChargeback } from './payments.js';
 import { nextPayrollDeadline, processPayroll } from './payroll.js';
 import { processPhysicalWork, requestCleaning, reserveHandover } from './physical-work.js';
@@ -176,6 +177,12 @@ function returnHire(sim: Sim, booking: Booking): void {
     trueDamageCost: trueDamage,
   });
   if (sim.config.workforceProfile === 'scheduled') requestCleaning(sim, vehicle.id, booking.id);
+  sim.world = {
+    ...sim.world,
+    renters: sim.world.renters.map((r) =>
+      r.id === booking.renterId ? { ...r, history: [...r.history, booking.id] } : r,
+    ),
+  };
   scheduleChargeback(sim, booking);
 }
 
@@ -248,6 +255,7 @@ export function processLifecycle(sim: Sim): void {
     ),
   };
   processCustomerEvents(sim);
+  resolveCampaigns(sim);
   processFeedback(sim);
 }
 
@@ -262,6 +270,8 @@ export function advanceLifecycle(sim: Sim, target: SimMinute): void {
       if (at > sim.now && at < next) next = at;
     };
     consider(nextPayrollDeadline(sim));
+    for (const c of sim.world.campaigns)
+      if (c.launchedAt !== null && c.respondedAt === null) consider(c.responseAt);
     for (const r of sim.world.channelSync)
       if (r.deliveredAt === null && r.deliveryAt !== null) consider(r.deliveryAt);
     if (sim.config.communicationProfile === 'structured')

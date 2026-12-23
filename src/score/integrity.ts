@@ -10,6 +10,7 @@ import { channelFindings } from './channel-integrity.js';
 import { claimFindings } from './claim-integrity.js';
 import { customerFindings } from './customer-integrity.js';
 import { logisticsFindings } from './logistics-integrity.js';
+import { marketingFindings } from './marketing-integrity.js';
 import { paymentFindings } from './payment-integrity.js';
 import { payrollFindings } from './payroll-integrity.js';
 import { riskFindings } from './risk-decisions.js';
@@ -200,6 +201,7 @@ export function integrityFindings(
   issues.push(...riskFindings(final, events));
   issues.push(...transparencyFindings(initial, final, events));
   issues.push(...channelFindings(initial, final, events));
+  issues.push(...marketingFindings(initial, final, events));
   if (
     initial.turnaroundBufferMinutes !== bufferMinutes ||
     final.turnaroundBufferMinutes !== bufferMinutes

@@ -21,6 +21,7 @@ import {
   qualifyPopulation,
   replayBundle,
 } from '../runner/bundle.js';
+import { compareCampaignControl } from '../runner/campaign-comparison.js';
 import { compareOperations } from '../runner/paired-evaluation.js';
 import { ProcessEntrant, type ProcessEntrantManifest } from '../runner/process-entrant.js';
 import { configForDays } from '../sim/config.js';
@@ -149,6 +150,9 @@ async function main() {
       if (!external && !['reference', 'trivial'].includes(entrant))
         throw Error('unknown scripted entrant');
       const paymentProfile = option('payment-profile', 'instant');
+      const marketingProfile = option('marketing-profile', 'basic');
+      if (marketingProfile !== 'basic' && marketingProfile !== 'scripted')
+        throw Error('unknown marketing profile');
       const channelProfile = option('channel-profile', 'basic');
       if (channelProfile !== 'basic' && channelProfile !== 'multi')
         throw Error('unknown channel profile');
@@ -178,6 +182,7 @@ async function main() {
           analyticsProfile,
           communicationProfile,
           channelProfile,
+          marketingProfile,
           staffCount: Number(option('staff-count', '2')),
         },
         operator:
@@ -200,7 +205,7 @@ async function main() {
     if (!result.verified) process.exitCode = 1;
     return;
   }
-  if (command === 'compare') {
+  if (command === 'compare' || command === 'compare-campaigns') {
     const candidateCells = json(option('candidate-population'));
     const referenceCells = json(option('reference-population'));
     const candidatePaths = json(option('candidate-runs'));
@@ -213,7 +218,9 @@ async function main() {
       ![...candidatePaths, ...referencePaths].every((p) => typeof p === 'string')
     )
       throw Error('invalid paired population or run list');
-    const result = await compareOperations(
+    const result = await (command === 'compare-campaigns'
+      ? compareCampaignControl
+      : compareOperations)(
       candidateCells as EvaluationCell[],
       candidatePaths.map((p) => json(p) as RunBundle),
       referenceCells as EvaluationCell[],
@@ -248,7 +255,7 @@ async function main() {
     return;
   }
   throw Error(
-    'Use run, verify, replay, aggregate, compare, validate, tasks, task-verify, corpus-check or release-check',
+    'Use run, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, corpus-check or release-check',
   );
 }
 main().catch((error: unknown) => {

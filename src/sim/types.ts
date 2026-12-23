@@ -179,6 +179,7 @@ export interface Quote {
   readonly providerOutcome?: ProviderOutcome;
   readonly purpose?: 'extension';
   readonly channelListingId?: string;
+  readonly campaignId?: string;
   readonly channelPublicationId?: string | null;
 }
 
@@ -282,6 +283,7 @@ export interface Booking {
  */
 export interface Enquiry {
   readonly id: string;
+  readonly campaignId?: string;
   readonly pickupBranchId?: string;
   readonly renterId: string;
   readonly vehicleClass: VehicleClass;
@@ -575,12 +577,30 @@ export interface ChannelSyncRequest {
   readonly deliveryAt: SimMinute | null;
   readonly deliveredAt: SimMinute | null;
 }
+export interface Campaign {
+  readonly id: string;
+  readonly kind: 'acquisition' | 'retention';
+  readonly day: number;
+  readonly renterId: string;
+  readonly openedAt: SimMinute;
+  readonly expiresAt: SimMinute;
+  readonly responseAt: SimMinute;
+  readonly windowEnd: SimMinute;
+  readonly cost: Pence;
+  readonly launchedAt: SimMinute | null;
+  readonly respondedAt: SimMinute | null;
+  readonly enquiryId: string | null;
+  readonly responseReason: 'responded' | 'no_interest' | 'already_engaged' | null;
+}
 export interface World {
   readonly seed: number;
   readonly analyticsProfile: 'basic' | 'scripted';
   readonly analytics: readonly AnalyticsRequest[];
   readonly communicationProfile: 'basic' | 'structured';
   readonly channelProfile: 'basic' | 'multi';
+  readonly marketingProfile: 'basic' | 'scripted';
+  readonly marketingBudget: Pence;
+  readonly campaigns: readonly Campaign[];
   readonly channelListings: readonly ChannelListing[];
   readonly channelSync: readonly ChannelSyncRequest[];
   readonly disclosures: readonly TermsDisclosure[];

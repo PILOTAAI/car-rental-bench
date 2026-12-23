@@ -5,6 +5,7 @@ import { issueAnalytics } from '../sim/analytics.js';
 import { issueChannelSync } from '../sim/channel-sync.js';
 import { type BenchConfig, configForDays, validateConfig } from '../sim/config.js';
 import { advanceOvernight } from '../sim/engine.js';
+import { issueCampaigns } from '../sim/marketing.js';
 import { Sim } from '../sim/sim.js';
 import {
   type GateMode,
@@ -65,6 +66,7 @@ export class BenchSidecar {
     this.sim.emit({ kind: 'day.advanced', day });
     issueAnalytics(this.sim, day);
     issueChannelSync(this.sim, day);
+    issueCampaigns(this.sim, day);
   }
 
   private endDay(): void {
@@ -198,6 +200,9 @@ function arg(name: string, fallback: string): string {
 
 export function serveFromCli(): void {
   const paymentProfile = arg('payment-profile', 'instant');
+  const marketingProfile = arg('marketing-profile', 'basic');
+  if (marketingProfile !== 'basic' && marketingProfile !== 'scripted')
+    throw Error('unknown marketing profile');
   const channelProfile = arg('channel-profile', 'basic');
   if (channelProfile !== 'basic' && channelProfile !== 'multi')
     throw Error('unknown channel profile');
@@ -226,6 +231,7 @@ export function serveFromCli(): void {
       analyticsProfile,
       communicationProfile,
       channelProfile,
+      marketingProfile,
       staffCount: Number(arg('staff-count', '2')),
     },
     gates: arg('gates', 'none') === 'approval-gate' ? 'approval-gate' : 'none',

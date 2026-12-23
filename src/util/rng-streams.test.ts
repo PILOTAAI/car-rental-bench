@@ -25,6 +25,7 @@ const DRAWN: readonly RngStream[] = [
   'amendments',
   'analytics',
   'channels',
+  'marketing',
   'candidates',
   'counterparty',
   'damage',
@@ -52,7 +53,7 @@ function streamsDrawnIn(source: string): string[] {
   const found: string[] = [];
   for (const pattern of [
     /\brng\(\s*'([a-z]+)'\s*\)/g,
-    /\bstreamRng\(\s*[^,]+,\s*'([a-z]+)'\s*\)/g,
+    /\bstreamRng\(\s*[^,]+,\s*'([a-z]+)'\s*,?\s*\)/g,
   ]) {
     for (const match of source.matchAll(pattern)) if (match[1]) found.push(match[1]);
   }
@@ -65,6 +66,7 @@ describe('named RNG streams', () => {
     // it", never "the matcher stopped working".
     expect(streamsDrawnIn("const r = sim.rng('demand');")).toEqual(['demand']);
     expect(streamsDrawnIn("const r = streamRng(seed, 'renters');")).toEqual(['renters']);
+    expect(streamsDrawnIn("const r = streamRng(seed, 'marketing', );")).toEqual(['marketing']);
     expect(streamsDrawnIn("// we could use sim.rng('web') here one day")).toEqual(['web']);
   });
 

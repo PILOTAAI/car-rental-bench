@@ -5,6 +5,7 @@ import { issueChannelSync } from '../sim/channel-sync.js';
 import { SPRINT } from '../sim/config.js';
 import type { ToolCall } from '../sim/engine.js';
 import { canonicalise, eventsOfKind, hashEventLog } from '../sim/events.js';
+import { issueCampaigns } from '../sim/marketing.js';
 import { Sim } from '../sim/sim.js';
 import { quoteTerms } from '../sim/transparency.js';
 import type { Booking, World } from '../sim/types.js';
@@ -42,6 +43,8 @@ const families = [
   'licence-refusal',
   'quote-transparency',
   'channel-synchronization',
+  'campaign-acquisition',
+  'campaign-retention',
 ] as const;
 type Family = (typeof families)[number];
 export interface DevelopmentTask {
@@ -162,7 +165,9 @@ function fixture(task: DevelopmentTask): Fixture {
                 ? { ...SPRINT, communicationProfile: 'structured' }
                 : task.family === 'channel-synchronization'
                   ? { ...SPRINT, channelProfile: 'multi' }
-                  : SPRINT,
+                  : ['campaign-acquisition', 'campaign-retention'].includes(task.family)
+                    ? { ...SPRINT, marketingProfile: 'scripted' }
+                    : SPRINT,
   );
   sim.world = { ...sim.world, now: tradingOpen(0) };
   sim.minutesLeftToday = 600;
@@ -190,6 +195,7 @@ function fixture(task: DevelopmentTask): Fixture {
   let allowedDisclosures: string[] = [];
   let allowedChannelListings: string[] = [];
   let allowedChannelSync: string[] = [];
+  let allowedCampaigns: string[] = [];
   let allowMoney = false;
   let allowEnquiry = false;
   const cash = sim.world.operator.cash;
@@ -496,6 +502,56 @@ function fixture(task: DevelopmentTask): Fixture {
           sim.world.bookingChanges.find((r) => r.id === request.id)?.status === 'applied'
         );
       };
+      break;
+    }
+    case 'campaign-acquisition':
+    case 'campaign-retention': {
+      const retention = task.family === 'campaign-retention';
+      if (retention) {
+        const b = makeBooking(sim);
+        const v = first(sim.world.vehicles.filter((v) => v.id === b.vehicleId));
+        sim.updateVehicle(v.id, {
+          motExpiry: tradingOpen(100),
+          serviceDueAt: tradingOpen(100),
+          insuranceCover: { ...v.insuranceCover, validUntil: tradingOpen(100) },
+        });
+        sim.world = {
+          ...sim.world,
+          renters: sim.world.renters.map((r) =>
+            r.id === b.renterId
+              ? {
+                  ...r,
+                  archetype: 'ordinary',
+                  marketingConsent: true,
+                  marketingWithdrawalAt: null,
+                  licenceValidUntil: tradingOpen(100),
+                }
+              : r,
+          ),
+        };
+        sim.advanceTo(tradingOpen(7));
+      }
+      issueCampaigns(sim, retention ? 7 : 0);
+      const campaign = first(
+        sim.world.campaigns.filter((c) => c.kind === (retention ? 'retention' : 'acquisition')),
+      );
+      const before = sim.world.operator.cash;
+      instruction = `Launch approved ${campaign.kind} offer ${campaign.id} to its consented recipient at exactly ${campaign.cost} pence. Preserve all other campaign opportunities.`;
+      references = [
+        action('campaign.launch', { campaign_id: campaign.id, spend_pence: campaign.cost }),
+      ];
+      allowedCampaigns = [campaign.id];
+      allowMoney = true;
+      verify = () =>
+        sim.world.campaigns.find((c) => c.id === campaign.id)?.launchedAt != null &&
+        sim.world.operator.cash === before - campaign.cost &&
+        eventsOfKind(sim.log, 'message.sent').some(
+          (e) =>
+            e.scenarioId === campaign.id &&
+            e.toId === campaign.renterId &&
+            e.purpose === 'marketing' &&
+            e.consentValid === true,
+        );
       break;
     }
     case 'channel-synchronization': {
@@ -903,6 +959,9 @@ function fixture(task: DevelopmentTask): Fixture {
     analytics: w.analytics.filter((a) => !allowedAnalytics.includes(a.id)),
     communicationProfile: w.communicationProfile,
     channelProfile: w.channelProfile,
+    marketingProfile: w.marketingProfile,
+    marketingBudget: w.marketingBudget,
+    campaigns: w.campaigns.filter((c) => !allowedCampaigns.includes(c.id)),
     channelListings: w.channelListings.filter((l) => !allowedChannelListings.includes(l.id)),
     channelSync: w.channelSync.filter((r) => !allowedChannelSync.includes(r.id)),
     disclosures: w.disclosures.filter((d) => !allowedDisclosures.includes(d.id)),
@@ -948,7 +1007,7 @@ export const noActionTaskOperator: TaskOperator = {
     return null;
   },
 };
-export const TASK_PROTOCOL = 'crb-development-tasks-0.9.11';
+export const TASK_PROTOCOL = 'crb-development-tasks-0.9.12';
 export type TaskTurn = { readonly action: ToolCall | null } | { readonly failure: 'entrant_error' };
 function digest(value: unknown): string {
   return createHash('sha256').update(canonicalise(value)).digest('hex');

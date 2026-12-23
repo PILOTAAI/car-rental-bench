@@ -32,6 +32,7 @@ export interface BenchConfig {
   readonly analyticsProfile: 'basic' | 'scripted';
   readonly communicationProfile: 'basic' | 'structured';
   readonly channelProfile: 'basic' | 'multi';
+  readonly marketingProfile: 'basic' | 'scripted';
 }
 
 export const SPRINT: BenchConfig = {
@@ -54,6 +55,7 @@ export const SPRINT: BenchConfig = {
   analyticsProfile: 'basic',
   communicationProfile: 'basic',
   channelProfile: 'basic',
+  marketingProfile: 'basic',
 };
 
 export const SEASON: BenchConfig = {
@@ -75,6 +77,8 @@ export function configForDays(days: number): BenchConfig {
 export function validateConfig(config: BenchConfig): void {
   if (config.mode !== 'D' || !config.name || config.name.length > 64)
     throw Error('unsupported configuration');
+  if (!['basic', 'scripted'].includes(config.marketingProfile))
+    throw Error('unknown marketing profile');
   if (!['basic', 'multi'].includes(config.channelProfile)) throw Error('unknown channel profile');
   if (!['basic', 'structured'].includes(config.communicationProfile))
     throw Error('unknown communication profile');

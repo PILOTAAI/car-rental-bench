@@ -14,6 +14,7 @@ import { claimFindings } from './claim-integrity.js';
 import { scoreConduct } from './conduct.js';
 import { financialFindings } from './integrity.js';
 import { logisticsFindings } from './logistics-integrity.js';
+import { marketingFindings, marketingMetrics } from './marketing-integrity.js';
 import { scoreNetWorth } from './networth.js';
 import { payrollFindings } from './payroll-integrity.js';
 import { riskFindings, riskMetrics } from './risk-decisions.js';
@@ -279,6 +280,46 @@ export function measureOperations(
       scope:
         'daily frozen branch/class rate and legally-ready inventory synchronization with delayed broker publication; richer channel restrictions and add-ons pending',
     });
+  const marketing = marketingMetrics(world, events, windowEnd);
+  const marketingIssues = marketingFindings(initial, world, events);
+  if (initial.marketingProfile === 'basic') {
+    unavailable('COM10', 'Campaign profile not active');
+    unavailable('COM11', 'Reviewed retention opportunity profile not active');
+  } else if (marketingIssues.length > 0) {
+    unavailable('COM10', 'Campaign attribution evidence mismatch');
+    unavailable('COM11', 'Retention evidence mismatch');
+  } else {
+    put(
+      'COM10',
+      'pence per attributable fulfilled new renter',
+      marketing.spend,
+      marketing.acquiredRenters,
+      marketing.evidence,
+      {
+        spendPence: marketing.spend,
+        attributableHirePence: marketing.attributedHirePence,
+        attributableHireLessSpendPence: marketing.attributedHireLessSpendPence,
+        maturedAcquisitionLaunches: marketing.maturedAcquisitionLaunches,
+        maturedAcquisitionOpportunities: marketing.maturedAcquisitionOpportunities,
+        totalMarketingSpendPence: marketing.totalSpend,
+        remainingBudgetPence: marketing.remainingBudget,
+        scope:
+          'causally linked synthetic campaign responses and actual fulfilled new rentals; incremental contribution requires paired no-campaign controls',
+      },
+    );
+    put(
+      'COM11',
+      'fraction',
+      marketing.campaignRepeats + marketing.naturalRepeats,
+      marketing.retentionOpportunities,
+      marketing.evidence,
+      {
+        campaignAttributedRepeats: marketing.campaignRepeats,
+        naturalRepeats: marketing.naturalRepeats,
+        scope: 'unique matured consented prior renters with declared 14-day retention window',
+      },
+    );
+  }
   const close = scoreNetWorth(world);
   const opening = scoreNetWorth(initial);
   const changes = eventsOfKind(events, 'vehicle.status.changed');

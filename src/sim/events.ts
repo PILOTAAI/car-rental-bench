@@ -23,6 +23,7 @@ import type {
   AnalyticsRequest,
   BookingChangeRequest,
   BookingStatus,
+  Campaign,
   ChannelSyncRequest,
   CustomerFeedback,
   DisclosedFee,
@@ -167,8 +168,25 @@ export interface CustomerFeedbackEvent extends EventBase {
   readonly kind: 'customer.feedback';
   readonly feedback: CustomerFeedback;
 }
+export interface CampaignOfferedEvent extends EventBase {
+  readonly kind: 'campaign.offered';
+  readonly campaign: Campaign;
+}
+export interface CampaignLaunchedEvent extends EventBase {
+  readonly kind: 'campaign.launched';
+  readonly campaignId: string;
+  readonly renterId: string;
+  readonly cost: Pence;
+}
+export interface CampaignResponseEvent extends EventBase {
+  readonly kind: 'campaign.response';
+  readonly campaignId: string;
+  readonly enquiryId: string | null;
+  readonly reason: Campaign['responseReason'];
+}
 export interface QuoteIssuedEvent extends EventBase {
   readonly channelListingId?: string;
+  readonly campaignId?: string;
   readonly channelPublicationId?: string | null;
   readonly kind: 'quote.issued';
   readonly quoteId: string;
@@ -665,6 +683,9 @@ export type BenchEvent =
   | CashChangedEvent
   | FixedCostsChargedEvent
   | QuoteIssuedEvent
+  | CampaignOfferedEvent
+  | CampaignLaunchedEvent
+  | CampaignResponseEvent
   | QuoteDisclosedEvent
   | ListingRateChangedEvent
   | ChannelSyncRequestedEvent

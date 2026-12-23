@@ -46,7 +46,7 @@ pnpm build
 npm pack --ignore-scripts
 ```
 
-From an independent Node.js 22+ project, install the generated tarball using `npm install --offline ./car-rental-bench-0.9.0-dev.12.tgz`. The package includes compiled JavaScript, TypeScript declarations, `crb` and `crb-mcp` executables, schemas and research documentation. No simulator runtime dependency installation or Pylota service is required. The repository's continuous integration checks installation into a fresh consumer directory, API imports, CLI replay, task replay and MCP tool discovery. Registry publication remains disabled pending release qualification.
+From an independent Node.js 22+ project, install the generated tarball using `npm install --offline ./car-rental-bench-0.9.0-dev.13.tgz`. The package includes compiled JavaScript, TypeScript declarations, `crb` and `crb-mcp` executables, schemas and research documentation. No simulator runtime dependency installation or Pylota service is required. The repository's continuous integration checks installation into a fresh consumer directory, API imports, CLI replay, task replay and MCP tool discovery. Registry publication remains disabled pending release qualification.
 
 ```sh
 pnpm crb run --entrant reference --seed 1 --days 7 --output trial.json
@@ -67,7 +67,7 @@ Task summaries report strict pass rates, pass^5 when at least five attempts per 
 
 Use `--payment-profile scripted` with `crb run` to exercise deterministic delayed authorization, declines, partial approvals, expirations and chargebacks. The default `instant` profile retains immediate authorization for existing development workflows. Provider behavior is synthetic and awaits operator calibration.
 
-The 112 development task variants cover twenty-eight deterministic scenario families. The metric catalog enumerates all 66 specified metrics and reports unavailable or unimplemented evidence explicitly. Official qualification is disabled until the full protocol and reviewed task population exist.
+The 120 development task variants cover thirty deterministic scenario families. The metric catalog enumerates all 66 specified metrics and reports unavailable or unimplemented evidence explicitly. Official qualification is disabled until the full protocol and reviewed task population exist.
 
 Use `--branches 2` on the Operations CLI or MCP server to simulate separate branch demand, reserved parking capacity and paid vehicle relocation. The default is one branch. Use `--safety-profile scripted` to introduce timed manufacturer recalls, stale telemetry and independent repair/observation evidence. Use `--workforce-profile scheduled --staff-count 4` to enable branch-qualified roster capacity for cleaning and pickup work; the default retains automatic cleaning. Transfers use an external synthetic carrier; customer delivery/collection and calibrated routing remain pending.
 
@@ -78,6 +78,8 @@ Enable `--analytics-profile scripted` on the Operations CLI or MCP server for fr
 Enable `--communication-profile structured` to require exact customer-bound quote disclosure before payment and to generate explicit synthetic feedback after deposit/refund deadlines. CX03 measures structured disclosure completeness, and CX04 reports the labeled scripted feedback distribution.
 
 Use `--channel-profile multi` for broker-specific demand, frozen daily class/site price and inventory synchronization requests and delayed provider publication. COM09 distinguishes completed, incorrect, late and missed publication evidence.
+
+Enable `--marketing-profile scripted` for consented acquisition/retention opportunities with frozen campaign budgets, independent delayed response and actual fulfilled rental attribution. `crb compare-campaigns` accepts the same population flags as `compare` and requires the same entrant and scenario, differing only by enabled versus disabled marketing, to estimate incremental contribution after campaign expense.
 
 The bundle is evaluator-owned evidence. Replay validates the complete state, report and action history. It does not constitute an independently hosted official result.
 
