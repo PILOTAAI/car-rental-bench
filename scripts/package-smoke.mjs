@@ -114,7 +114,11 @@ try {
       const request=JSON.parse(line);if(request.kind!=='turn')continue;
       const view=request.view;const item=view.team.work[0];let action=null;
       if(view.team.role==='coordinator'){
-        if(!item)action={tool:'team.assign',args:{work_id:'read-fleet',role:'fleet',tool:'fleet.list',deadline_day:0}};
+        if(view.team.parallel){
+          const missing=['a','b'].find(id=>!view.team.work.some(w=>w.id===id));
+          if(missing)action={tool:'team.assign',args:{work_id:missing,role:missing,tool:'fleet.list',deadline_day:0}};
+          else if(item?.state==='assigned')action={tool:'team.activateBatch',args:{work_ids:['a','b']}};
+        }else if(!item)action={tool:'team.assign',args:{work_id:'read-fleet',role:'fleet',tool:'fleet.list',deadline_day:0}};
         else if(item.state==='assigned')action={tool:'team.activate',args:{work_id:item.id}};
       }else if(item?.state==='assigned')action={tool:'team.ack',args:{work_id:item.id}};
       else if(item?.succeeded)action={tool:'team.complete',args:{work_id:item.id}};
@@ -128,6 +132,10 @@ try {
   assert.equal(teamRun.metrics.SYS01.completed,1);
   assert.equal(teamRun.metrics.SYS02.forwardedBusinessActions,1);
   assert.equal(JSON.parse(run(bin,['team-operations-verify','--bundle','operations-team-run.json'],consumer)).verified,true);
+  writeFileSync(join(consumer,'parallel-operations-team.json'),JSON.stringify({id:'parallel-team-smoke',maxTeamTurns:20,maxTurnsPerDay:20,parallel:{maxRoles:2,timeoutMs:5000},scopes:{a:['fleet.list'],b:['fleet.list']},actors:{coordinator:actor('coordinator'),a:actor('a'),b:actor('b')}}));
+  const parallelRun=JSON.parse(run(bin,['team-operations-run','--days','1','--team-manifest','parallel-operations-team.json','--output','parallel-operations-team-run.json'],consumer));
+  assert.equal(parallelRun.metrics.SYS01.completed,2);assert.equal(parallelRun.metrics.EFF02.simultaneousRounds,3);
+  assert.equal(JSON.parse(run(bin,['team-operations-verify','--bundle','parallel-operations-team-run.json'],consumer)).verified,true);
   const seasonalReference=JSON.parse(run(bin,['team-reference-run','--days','1','--seed','42','--output','seasonal-control.json'],consumer));
   assert.ok(seasonalReference.metrics.SYS01.completed>0);
   assert.equal(JSON.parse(run(bin,['team-operations-verify','--bundle','seasonal-control.json'],consumer)).verified,true);

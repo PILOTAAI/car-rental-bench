@@ -272,3 +272,11 @@ crb concurrent-team-verify --journal ./round-resumed.jsonl --bundle ./round-comp
 ```
 
 Verification binds round snapshots to the checkpoint journal and independently replays each proposal and business effect. A run whose replay prefix already exhausts its business budget still reconstructs and verifies its final round, including abandoned proposals. Journals contain evaluator-private development evidence and follow the same protection rules as individual checkpoints.
+
+### Coordinator-activated parallel assignments (development)
+
+The sustained `team-operations-run` and `team-provider-run` manifests also accept `"parallel": { "maxRoles": 2, "timeoutMs": 5000 }`. The coordinator may assign work using existing accepted deadlines, dependencies and role scopes, then activate two or more ready work IDs with `team.activateBatch`. Every selected assignment must belong to a distinct eligible specialist, and all dependencies must be completed. The coordinator can inspect the configured maximum and disabled roles. An acknowledgement and successful authoritative business receipt are still required for completed work.
+
+Each parallel round presents specialists with isolated work and receipt data from the same business clock, then applies role control decisions and commits eligible business proposals in lexicographic role order. The shared role-turn and business-action budgets cover all proposals; queued proposals that cannot execute before the next day or terminal limit are recorded as abandoned. Idle specialists can resume their current work on a later day. A timed-out or failed specialist closes its active item as failed and is disabled for the rest of the run while other assignments continue. The trace binds the observed role-view digests, round numbers, role decisions and deterministic business effects. The metered provider runner additionally reconciles each model role's actual observed usage against its preallocated ceiling and the shared model resource budget.
+
+This is the development coordinator profile. Durable restarts currently apply to independent concurrent proposal rounds and individual Operations actors; combined checkpointing of the coordinator's dynamic work graph remains pending.

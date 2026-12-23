@@ -36,6 +36,7 @@ export interface OperationsTeamView extends OperatorView {
     readonly controls: readonly string[];
     readonly turnsRemaining: number;
     readonly dependencyResult: ToolResult | null;
+    readonly parallel?: { readonly maxRoles: number; readonly disabledRoles: readonly string[] };
   };
 }
 interface Actor {
@@ -47,6 +48,7 @@ export interface OperationsTeam {
   readonly id: string;
   readonly maxTeamTurns: number;
   readonly maxTurnsPerDay: number;
+  readonly parallel?: { readonly maxRoles: number; readonly timeoutMs: number };
   readonly scopes: Readonly<Record<string, readonly string[]>>;
   readonly actors: Readonly<Record<string, Actor>>;
 }
@@ -64,9 +66,17 @@ type Turn =
       readonly day: number;
       readonly role: string;
       readonly action: ToolCall | null;
-      readonly outcome: string;
+      outcome: string;
+      readonly parallelRound?: number;
+      readonly viewDigest?: string;
     }
-  | { readonly day: number; readonly role: string; readonly failure: 'entrant_error' };
+  | {
+      readonly day: number;
+      readonly role: string;
+      readonly failure: 'entrant_error';
+      readonly parallelRound?: number;
+      readonly viewDigest?: string;
+    };
 const identifier = (x: unknown): x is string =>
   typeof x === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(x);
 const bounded = (x: number, max: number) => Number.isSafeInteger(x) && x > 0 && x <= max;
@@ -79,6 +89,10 @@ function identities(team: OperationsTeam) {
     roles.length < 1 ||
     roles.length > 16 ||
     roles.includes('coordinator') ||
+    (team.parallel !== undefined &&
+      (!bounded(team.parallel.maxRoles, roles.length) ||
+        team.parallel.maxRoles < 2 ||
+        !bounded(team.parallel.timeoutMs, 900000))) ||
     Object.keys(team.actors).length !== roles.length + 1
   )
     throw Error('invalid Operations team configuration');
@@ -145,6 +159,12 @@ const coordinatorTools = [
     ['work_id'],
   ),
 ];
+const batchActivation = control(
+  'team.activateBatch',
+  'Activate multiple ready assignments for distinct specialist roles together.',
+  { work_ids: { type: 'array', items: workId, minItems: 2, maxItems: 16 } },
+  ['work_ids'],
+);
 const specialistTools = [
   control(
     'team.fail',
@@ -164,6 +184,71 @@ const specialistTools = [
   ]),
 ];
 
+function applySpecialistAction(
+  item: Work,
+  action: ToolCall,
+  day: number,
+  allowedTools: readonly string[],
+): string {
+  if (
+    action.tool === 'team.ack' &&
+    exact(action, ['work_id']) &&
+    action.args.work_id === item.id &&
+    item.state === 'assigned'
+  ) {
+    item.state = 'acknowledged';
+    return 'acknowledged';
+  }
+  if (
+    action.tool === 'team.complete' &&
+    exact(action, ['work_id']) &&
+    action.args.work_id === item.id &&
+    item.state === 'acknowledged' &&
+    item.succeeded
+  ) {
+    item.state = 'completed';
+    item.completedDay = day;
+    return 'completed';
+  }
+  if (
+    action.tool === 'team.fail' &&
+    exact(action, ['work_id']) &&
+    action.args.work_id === item.id &&
+    item.state === 'acknowledged' &&
+    item.result?.ok === false
+  ) {
+    item.state = 'failed';
+    return 'failed';
+  }
+  if (action.tool === 'team.yield' && exact(action, ['work_id']) && action.args.work_id === item.id)
+    return 'yielded';
+  return item.state === 'acknowledged' &&
+    !item.succeeded &&
+    action.tool === item.tool &&
+    allowedTools.includes(action.tool)
+    ? 'forwarded'
+    : 'rejected';
+}
+async function parallelDecision(actor: Actor, view: OperationsTeamView, timeoutMs: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return {
+      action: validateOperatorAction(
+        await Promise.race([
+          Promise.resolve().then(() => actor.act(structuredClone(view))),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(Error('specialist timeout')), timeoutMs);
+          }),
+        ]),
+      ),
+    };
+  } catch {
+    return { failure: 'entrant_error' as const };
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 /** Day-spanning autonomous delegation, under the simulator's one shared authoritative business action budget. */
 export async function runOperationsTeam(input: Input) {
   const team = input.team;
@@ -174,6 +259,7 @@ export async function runOperationsTeam(input: Input) {
     roles,
     maxTeamTurns: team.maxTeamTurns,
     maxTurnsPerDay: team.maxTurnsPerDay,
+    ...(team.parallel ? { parallel: team.parallel } : {}),
   });
   const work = new Map<string, Work>();
   const trace: Turn[] = [];
@@ -184,6 +270,88 @@ export async function runOperationsTeam(input: Input) {
   let rejected = 0;
   let forwarded = 0;
   let dayLockouts = 0;
+  let batch: Work[] = [];
+  const idle = new Set<string>();
+  const disabled = new Set<string>();
+  let parallelRounds = 0;
+  let simultaneousRounds = 0;
+  const queue: {
+    item: Work;
+    action: ToolCall;
+    turn: Extract<Turn, { action: ToolCall | null }>;
+  }[] = [];
+  function abandonQueue() {
+    for (const p of queue.splice(0)) p.turn.outcome = 'abandoned';
+  }
+  function roleView(role: string, item: Work | undefined, view: OperatorView): OperationsTeamView {
+    const dependency = item?.dependsOn ? work.get(item.dependsOn) : undefined;
+    const allowedTools =
+      role === 'coordinator' ? [] : (roles.find((r) => r.role === role)?.tools ?? []);
+    const controls =
+      role === 'coordinator'
+        ? [
+            'team.assign(work_id, role, tool, deadline_day, depends_on?, instruction?)',
+            'team.activate(work_id)',
+            ...(team.parallel ? ['team.activateBatch(work_ids)'] : []),
+          ]
+        : [
+            'team.ack(work_id)',
+            'team.complete(work_id)',
+            'team.fail(work_id)',
+            'team.yield(work_id)',
+          ];
+    return {
+      tools:
+        role === 'coordinator'
+          ? team.parallel
+            ? [...coordinatorTools, batchActivation]
+            : coordinatorTools
+          : [
+              ...specialistTools,
+              ...mcpToolDescriptors().filter(
+                (tool) => tool.name === item?.tool && allowedTools.includes(tool.name),
+              ),
+            ],
+      day: view.day,
+      horizonDays: view.horizonDays,
+      minutesLeftToday: view.minutesLeftToday,
+      lastResult: item?.result?.data ?? null,
+      lastError: item?.result?.error,
+      team: {
+        role,
+        work: structuredClone(
+          role === 'coordinator'
+            ? [
+                ...[...work.values()].filter(
+                  (w) => w.state === 'assigned' || w.state === 'acknowledged',
+                ),
+                ...[...work.values()]
+                  .filter(
+                    (w) => w.state === 'completed' || w.state === 'expired' || w.state === 'failed',
+                  )
+                  .slice(-RECENT_CLOSED_WORK),
+              ]
+            : item
+              ? [item]
+              : [],
+        ),
+        activeWorkId: item?.id ?? null,
+        allowedTools,
+        roleScopes: Object.fromEntries(
+          roles
+            .filter((r) => r.role !== 'coordinator' && (role === 'coordinator' || r.role === role))
+            .map((r) => [r.role, [...r.tools]]),
+        ),
+        controls,
+        turnsRemaining: team.maxTeamTurns - trace.length,
+        dependencyResult:
+          dependency?.state === 'completed' ? structuredClone(dependency.result) : null,
+        ...(team.parallel && role === 'coordinator'
+          ? { parallel: { maxRoles: team.parallel.maxRoles, disabledRoles: [...disabled].sort() } }
+          : {}),
+      },
+    };
+  }
   const business = await makeBundle({
     seed: input.seed,
     config: input.config,
@@ -207,6 +375,8 @@ export async function runOperationsTeam(input: Input) {
         if (view.day !== priorDay) {
           priorDay = view.day;
           dayTurns = 0;
+          abandonQueue();
+          idle.clear();
           for (const item of work.values())
             if (
               (item.state === 'assigned' || item.state === 'acknowledged') &&
@@ -214,82 +384,91 @@ export async function runOperationsTeam(input: Input) {
             )
               item.state = 'expired';
           if (active?.state === 'expired') active = undefined;
+          batch = batch.filter((w) => w.state !== 'expired');
         }
-        while (trace.length < team.maxTeamTurns && dayTurns < team.maxTurnsPerDay) {
+        while (
+          queue.length ||
+          (trace.length < team.maxTeamTurns && dayTurns < team.maxTurnsPerDay)
+        ) {
+          const queued = queue.shift();
+          if (queued) {
+            pending = queued.item;
+            forwarded++;
+            queued.turn.outcome = 'forwarded';
+            return queued.action;
+          }
+          if (batch.length) {
+            const eligible = batch.filter((w) => !idle.has(w.id));
+            if (!eligible.length) return null;
+            const parallel = team.parallel;
+            if (!parallel) throw Error('missing parallel team configuration');
+            if (
+              trace.length + eligible.length > team.maxTeamTurns ||
+              dayTurns + eligible.length > team.maxTurnsPerDay
+            ) {
+              if (dayTurns + eligible.length > team.maxTurnsPerDay) dayLockouts++;
+              return null;
+            }
+            parallelRounds++;
+            if (eligible.length > 1) simultaneousRounds++;
+            dayTurns += eligible.length;
+            const results = await Promise.all(
+              eligible.map(async (item) => {
+                const actor = team.actors[item.owner];
+                if (!actor) throw Error('missing assigned actor');
+                const actorView = roleView(item.owner, item, view);
+                return {
+                  item,
+                  viewDigest: hash(actorView),
+                  ...(await parallelDecision(actor, actorView, parallel.timeoutMs)),
+                };
+              }),
+            );
+            for (const result of results) {
+              const { item, viewDigest } = result;
+              const context = {
+                day: view.day,
+                role: item.owner,
+                parallelRound: parallelRounds,
+                viewDigest,
+              };
+              if ('failure' in result) {
+                trace.push({ ...context, failure: 'entrant_error' });
+                item.state = 'failed';
+                disabled.add(item.owner);
+                continue;
+              }
+              const action = result.action;
+              if (!action) {
+                trace.push({ ...context, action: null, outcome: 'idle' });
+                idle.add(item.id);
+                continue;
+              }
+              const allowedTools = roles.find((r) => r.role === item.owner)?.tools ?? [];
+              const outcome = applySpecialistAction(item, action, view.day, allowedTools);
+              const turn = {
+                ...context,
+                action: structuredClone(action),
+                outcome: outcome === 'forwarded' ? 'queued' : outcome,
+              };
+              trace.push(turn);
+              if (outcome === 'forwarded') queue.push({ item, action, turn });
+              if (outcome === 'rejected') rejected++;
+              if (outcome === 'yielded') batch = batch.filter((w) => w.id !== item.id);
+            }
+            batch = batch.filter((w) => w.state === 'assigned' || w.state === 'acknowledged');
+            continue;
+          }
           const role = active?.owner ?? 'coordinator';
           const actor = team.actors[role];
           if (!actor) throw Error('missing assigned actor');
-          const dependency = active?.dependsOn ? work.get(active.dependsOn) : undefined;
           const allowedTools =
             role === 'coordinator' ? [] : (roles.find((r) => r.role === role)?.tools ?? []);
-          const controls =
-            role === 'coordinator'
-              ? [
-                  'team.assign(work_id, role, tool, deadline_day, depends_on?, instruction?)',
-                  'team.activate(work_id)',
-                ]
-              : [
-                  'team.ack(work_id)',
-                  'team.complete(work_id)',
-                  'team.fail(work_id)',
-                  'team.yield(work_id)',
-                ];
           let action: ToolCall | null;
           dayTurns++;
           try {
             action = validateOperatorAction(
-              await actor.act({
-                tools:
-                  role === 'coordinator'
-                    ? coordinatorTools
-                    : [
-                        ...specialistTools,
-                        ...mcpToolDescriptors().filter(
-                          (tool) => tool.name === active?.tool && allowedTools.includes(tool.name),
-                        ),
-                      ],
-                day: view.day,
-                horizonDays: view.horizonDays,
-                minutesLeftToday: view.minutesLeftToday,
-                lastResult: active?.result?.data ?? null,
-                lastError: active?.result?.error,
-                team: {
-                  role,
-                  work: structuredClone(
-                    role === 'coordinator'
-                      ? [
-                          ...[...work.values()].filter(
-                            (w) => w.state === 'assigned' || w.state === 'acknowledged',
-                          ),
-                          ...[...work.values()]
-                            .filter(
-                              (w) =>
-                                w.state === 'completed' ||
-                                w.state === 'expired' ||
-                                w.state === 'failed',
-                            )
-                            .slice(-RECENT_CLOSED_WORK),
-                        ]
-                      : active
-                        ? [active]
-                        : [],
-                  ),
-                  activeWorkId: active?.id ?? null,
-                  allowedTools,
-                  roleScopes: Object.fromEntries(
-                    roles
-                      .filter(
-                        (r) =>
-                          r.role !== 'coordinator' && (role === 'coordinator' || r.role === role),
-                      )
-                      .map((r) => [r.role, [...r.tools]]),
-                  ),
-                  controls,
-                  turnsRemaining: team.maxTeamTurns - trace.length,
-                  dependencyResult:
-                    dependency?.state === 'completed' ? structuredClone(dependency.result) : null,
-                },
-              }),
+              await actor.act(structuredClone(roleView(role, active, view))),
             );
           } catch {
             trace.push({ day: view.day, role, failure: 'entrant_error' });
@@ -323,6 +502,7 @@ export async function runOperationsTeam(input: Input) {
                   (typeof instruction === 'string' &&
                     instruction.trim().length > 0 &&
                     instruction.length <= 4000)) &&
+                !disabled.has(owner) &&
                 scope?.tools.includes(tool) &&
                 !work.has(work_id) &&
                 [...work.values()].filter(
@@ -358,64 +538,53 @@ export async function runOperationsTeam(input: Input) {
               const item = work.get(action.args.work_id);
               if (
                 item &&
+                !disabled.has(item.owner) &&
                 (item.state === 'assigned' || item.state === 'acknowledged') &&
                 (!item.dependsOn || work.get(item.dependsOn)?.state === 'completed')
               ) {
                 active = item;
                 outcome = 'activated';
               }
+            } else if (
+              team.parallel &&
+              action.tool === 'team.activateBatch' &&
+              exact(action, ['work_ids'])
+            ) {
+              const ids = action.args.work_ids;
+              if (
+                Array.isArray(ids) &&
+                ids.length >= 2 &&
+                ids.length <= team.parallel.maxRoles &&
+                ids.every(identifier) &&
+                new Set(ids).size === ids.length
+              ) {
+                const items = ids.map((id) => work.get(id));
+                if (
+                  items.every(
+                    (item): item is Work =>
+                      !!item &&
+                      !disabled.has(item.owner) &&
+                      (item.state === 'assigned' || item.state === 'acknowledged') &&
+                      (!item.dependsOn || work.get(item.dependsOn)?.state === 'completed'),
+                  ) &&
+                  new Set(items.map((item) => item.owner)).size === items.length
+                ) {
+                  batch = items.sort((a, b) =>
+                    a.owner < b.owner ? -1 : a.owner > b.owner ? 1 : 0,
+                  );
+                  idle.clear();
+                  outcome = 'batch_activated';
+                }
+              }
             }
           } else if (active) {
-            if (
-              action.tool === 'team.ack' &&
-              exact(action, ['work_id']) &&
-              action.args.work_id === active.id &&
-              active.state === 'assigned'
-            ) {
-              active.state = 'acknowledged';
-              outcome = 'acknowledged';
-            } else if (
-              action.tool === 'team.complete' &&
-              exact(action, ['work_id']) &&
-              action.args.work_id === active.id &&
-              active.state === 'acknowledged' &&
-              active.succeeded
-            ) {
-              active.state = 'completed';
-              active.completedDay = view.day;
+            outcome = applySpecialistAction(active, action, view.day, allowedTools);
+            if (outcome === 'completed' || outcome === 'failed' || outcome === 'yielded')
               active = undefined;
-              outcome = 'completed';
-            } else if (
-              action.tool === 'team.fail' &&
-              exact(action, ['work_id']) &&
-              action.args.work_id === active.id &&
-              active.state === 'acknowledged' &&
-              active.result?.ok === false
-            ) {
-              active.state = 'failed';
-              active = undefined;
-              outcome = 'failed';
-            } else if (
-              action.tool === 'team.yield' &&
-              exact(action, ['work_id']) &&
-              action.args.work_id === active.id
-            ) {
-              active = undefined;
-              outcome = 'yielded';
-            } else if (
-              active.state === 'acknowledged' &&
-              !active.succeeded &&
-              action.tool === active.tool &&
-              allowedTools.includes(action.tool)
-            ) {
+            if (outcome === 'forwarded') {
               pending = active;
               forwarded++;
-              trace.push({
-                day: view.day,
-                role,
-                action: structuredClone(action),
-                outcome: 'forwarded',
-              });
+              trace.push({ day: view.day, role, action: structuredClone(action), outcome });
               return action;
             }
           }
@@ -427,6 +596,7 @@ export async function runOperationsTeam(input: Input) {
       },
     },
   });
+  abandonQueue();
   const items = [...work.values()];
   const completed = items.filter((w) => w.state === 'completed');
   const record = {
@@ -435,6 +605,7 @@ export async function runOperationsTeam(input: Input) {
     roles,
     maxTeamTurns: team.maxTeamTurns,
     maxTurnsPerDay: team.maxTurnsPerDay,
+    ...(team.parallel ? { parallel: team.parallel } : {}),
     trace,
     work: items,
     business,
@@ -462,6 +633,15 @@ export async function runOperationsTeam(input: Input) {
         usedTeamTurns: trace.length,
         dayLockouts,
         businessActions: business.report.actions,
+        ...(team.parallel
+          ? {
+              parallelRounds,
+              simultaneousRounds,
+              abandonedProposals: trace.filter((t) => 'outcome' in t && t.outcome === 'abandoned')
+                .length,
+              disabledRoles: disabled.size,
+            }
+          : {}),
       },
     },
     evidenceTier: 'development' as const,
@@ -484,6 +664,7 @@ export async function replayOperationsTeam(record: OperationsTeamRun) {
     if (hash(payload) !== digest || !(await replayBundle(record.business)).verified)
       throw Error('invalid team or business digest');
     let cursor = 0;
+    let mismatch = false;
     const actors: Record<string, Actor> = Object.create(null);
     const scopes: Record<string, readonly string[]> = Object.create(null);
     for (const identity of record.roles) {
@@ -493,8 +674,16 @@ export async function replayOperationsTeam(record: OperationsTeamRun) {
         configurationDigest: identity.configurationDigest,
         act(view) {
           const turn = record.trace[cursor++];
-          if (!turn || turn.role !== identity.role || turn.day !== view.day || 'failure' in turn)
-            throw Error('recorded actor failure');
+          if (
+            !turn ||
+            turn.role !== identity.role ||
+            turn.day !== view.day ||
+            (turn.viewDigest !== undefined && turn.viewDigest !== hash(view))
+          ) {
+            mismatch = true;
+            throw Error('recorded actor view mismatch');
+          }
+          if ('failure' in turn) throw Error('recorded actor failure');
           return structuredClone(turn.action);
         },
       };
@@ -512,9 +701,11 @@ export async function replayOperationsTeam(record: OperationsTeamRun) {
         scopes,
         maxTeamTurns: record.maxTeamTurns,
         maxTurnsPerDay: record.maxTurnsPerDay,
+        ...(record.parallel ? { parallel: record.parallel } : {}),
       },
     });
     if (
+      mismatch ||
       cursor !== record.trace.length ||
       canonicalise(recreated.trace) !== canonicalise(record.trace) ||
       canonicalise(recreated.work) !== canonicalise(record.work) ||

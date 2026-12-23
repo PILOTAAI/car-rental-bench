@@ -294,3 +294,239 @@ it('sustains daily delegation on a 30-day horizon and stops exactly at one share
   expect(capped.metrics.SYS01).toMatchObject({ completed: 0, unresolved: 1 });
   expect((await replayOperationsTeam(capped)).verified).toBe(true);
 });
+
+it('activates distinct specialists together, serializes conflicting effects and unlocks dependent work only after completion', async () => {
+  let arrivals = 0;
+  let release = () => {};
+  const barrier = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const team: OperationsTeam = {
+    id: 'parallel-coordinator',
+    maxTeamTurns: 40,
+    maxTurnsPerDay: 40,
+    parallel: { maxRoles: 2, timeoutMs: 1000 },
+    scopes: { a: ['vehicle.sell'], b: ['vehicle.sell'], c: ['fleet.list'] },
+    actors: {
+      coordinator: {
+        id: 'coord',
+        act(view) {
+          const work = view.team.work;
+          if (!work.some((w) => w.id === 'a'))
+            return {
+              tool: 'team.assign',
+              args: { work_id: 'a', role: 'a', tool: 'vehicle.sell', deadline_day: 1 },
+            };
+          if (!work.some((w) => w.id === 'b'))
+            return {
+              tool: 'team.assign',
+              args: { work_id: 'b', role: 'b', tool: 'vehicle.sell', deadline_day: 1 },
+            };
+          if (!work.some((w) => w.id === 'c'))
+            return {
+              tool: 'team.assign',
+              args: {
+                work_id: 'c',
+                role: 'c',
+                tool: 'fleet.list',
+                deadline_day: 1,
+                depends_on: 'a',
+              },
+            };
+          if (work.find((w) => w.id === 'a')?.state === 'assigned')
+            return { tool: 'team.activateBatch', args: { work_ids: ['b', 'a'] } };
+          if (work.find((w) => w.id === 'c')?.state === 'assigned')
+            return { tool: 'team.activate', args: { work_id: 'c' } };
+          return null;
+        },
+      },
+      a: {
+        id: 'a',
+        async act(view) {
+          const w = view.team.work[0];
+          if (!w) throw Error('missing a');
+          if (w.state === 'assigned') return { tool: 'team.ack', args: { work_id: w.id } };
+          if (w.succeeded) return { tool: 'team.complete', args: { work_id: w.id } };
+          arrivals++;
+          if (arrivals === 2) release();
+          await barrier;
+          return { tool: 'vehicle.sell', args: { vehicle_id: 'veh-01' } };
+        },
+      },
+      b: {
+        id: 'b',
+        async act(view) {
+          const w = view.team.work[0];
+          if (!w) throw Error('missing b');
+          if (w.state === 'assigned') return { tool: 'team.ack', args: { work_id: w.id } };
+          if (w.result?.ok === false) return { tool: 'team.fail', args: { work_id: w.id } };
+          arrivals++;
+          if (arrivals === 2) release();
+          await barrier;
+          return { tool: 'vehicle.sell', args: { vehicle_id: 'veh-01' } };
+        },
+      },
+      c: {
+        id: 'c',
+        act(view) {
+          const w = view.team.work[0];
+          if (!w) throw Error('missing c');
+          expect(view.team.dependencyResult?.ok).toBe(true);
+          if (w.state === 'assigned') return { tool: 'team.ack', args: { work_id: w.id } };
+          if (w.succeeded) return { tool: 'team.complete', args: { work_id: w.id } };
+          return { tool: 'fleet.list', args: {} };
+        },
+      },
+    },
+  };
+  const result = await runOperationsTeam({
+    seed: 42,
+    config: { ...SPRINT, horizonDays: 2 },
+    attempt: 1,
+    team,
+  });
+  expect(arrivals).toBe(2);
+  expect(result.metrics.SYS01).toMatchObject({ assigned: 3, completed: 2, failed: 1 });
+  expect(result.business.events.filter((e) => e.kind === 'vehicle.sold')).toHaveLength(1);
+  expect(result.business.report.actions).toBe(3);
+  expect((await replayOperationsTeam(result)).verified).toBe(true);
+});
+
+it('retains abandoned parallel proposals at the hard budget and rejects premature dependency activation', async () => {
+  let blockedBatch = false;
+  const team: OperationsTeam = {
+    id: 'batch-limit',
+    maxTeamTurns: 30,
+    maxTurnsPerDay: 30,
+    parallel: { maxRoles: 2, timeoutMs: 1000 },
+    scopes: { a: ['fleet.list'], b: ['fleet.list'], c: ['fleet.list'] },
+    actors: {
+      coordinator: {
+        id: 'coord',
+        act(view) {
+          const work = view.team.work;
+          for (const role of ['a', 'b', 'c'])
+            if (!work.some((w) => w.id === role))
+              return {
+                tool: 'team.assign',
+                args: {
+                  work_id: role,
+                  role,
+                  tool: 'fleet.list',
+                  deadline_day: 1,
+                  ...(role === 'c' ? { depends_on: 'a' } : {}),
+                },
+              };
+          if (!blockedBatch) {
+            blockedBatch = true;
+            return { tool: 'team.activateBatch', args: { work_ids: ['a', 'c'] } };
+          }
+          return { tool: 'team.activateBatch', args: { work_ids: ['b', 'a'] } };
+        },
+      },
+      a: {
+        id: 'a',
+        act(view) {
+          const id = view.team.activeWorkId;
+          expect(id).toBe('a');
+          return view.team.work[0]?.state === 'assigned'
+            ? { tool: 'team.ack', args: { work_id: id } }
+            : { tool: 'fleet.list', args: {} };
+        },
+      },
+      b: {
+        id: 'b',
+        act(view) {
+          const id = view.team.activeWorkId;
+          expect(id).toBe('b');
+          return view.team.work[0]?.state === 'assigned'
+            ? { tool: 'team.ack', args: { work_id: id } }
+            : { tool: 'fleet.list', args: {} };
+        },
+      },
+      c: {
+        id: 'c',
+        act() {
+          throw Error('unresolved dependency must not execute');
+        },
+      },
+    },
+  };
+  const result = await runOperationsTeam({
+    seed: 42,
+    config: { ...SPRINT, horizonDays: 2 },
+    attempt: 1,
+    maxActions: 1,
+    team,
+  });
+  expect(result.business.report.actions).toBe(1);
+  expect(result.metrics.SYS02).toMatchObject({ rejected: 1, forwardedBusinessActions: 1 });
+  expect(result.metrics.EFF02).toMatchObject({
+    parallelRounds: 2,
+    simultaneousRounds: 2,
+    abandonedProposals: 1,
+  });
+  expect(
+    result.trace.some((t) => t.role === 'b' && 'outcome' in t && t.outcome === 'abandoned'),
+  ).toBe(true);
+  expect((await replayOperationsTeam(result)).verified).toBe(true);
+});
+
+it('continues surviving assignments after a timed-out specialist and resumes day-spanning work', async () => {
+  let aCalls = 0;
+  let bCalls = 0;
+  const team: OperationsTeam = {
+    id: 'batch-timeout',
+    maxTeamTurns: 30,
+    maxTurnsPerDay: 20,
+    parallel: { maxRoles: 2, timeoutMs: 20 },
+    scopes: { a: ['fleet.list'], b: ['fleet.list'] },
+    actors: {
+      coordinator: {
+        id: 'coord',
+        act(view) {
+          for (const role of ['a', 'b'])
+            if (!view.team.work.some((w) => w.id === role))
+              return {
+                tool: 'team.assign',
+                args: { work_id: role, role, tool: 'fleet.list', deadline_day: 2 },
+              };
+          if (view.team.work[0]?.state === 'assigned')
+            return { tool: 'team.activateBatch', args: { work_ids: ['a', 'b'] } };
+          expect(view.team.parallel?.disabledRoles).toEqual(['b']);
+          return null;
+        },
+      },
+      a: {
+        id: 'a',
+        act(view) {
+          aCalls++;
+          const item = view.team.work[0];
+          if (!item) throw Error('missing a');
+          if (item.state === 'assigned') return { tool: 'team.ack', args: { work_id: item.id } };
+          if (view.day === 0) return null;
+          if (item.succeeded) return { tool: 'team.complete', args: { work_id: item.id } };
+          return { tool: 'fleet.list', args: {} };
+        },
+      },
+      b: {
+        id: 'b',
+        act() {
+          bCalls++;
+          return new Promise<never>(() => {});
+        },
+      },
+    },
+  };
+  const result = await runOperationsTeam({
+    seed: 42,
+    config: { ...SPRINT, horizonDays: 3 },
+    attempt: 1,
+    team,
+  });
+  expect(bCalls).toBe(1);
+  expect(aCalls).toBe(4);
+  expect(result.metrics.SYS01).toMatchObject({ assigned: 2, completed: 1, crossDay: 1, failed: 1 });
+  expect(result.metrics.EFF02).toMatchObject({ disabledRoles: 1, simultaneousRounds: 1 });
+  expect((await replayOperationsTeam(result)).verified).toBe(true);
+});
