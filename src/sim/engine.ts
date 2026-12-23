@@ -10,7 +10,7 @@
 import { type Pence, addPence, pence, roundPence } from '../util/money.js';
 
 import { CLASS_BASE_RATE_PER_DAY, depreciateForDays } from '../economy/index.js';
-import { type GateMode, dispatchTool } from '../tools/index.js';
+import { type GateMode, type ToolResult, dispatchTool } from '../tools/index.js';
 import { streamRng } from '../util/rng.js';
 import { MINUTES_PER_DAY, isWeekend, simMinute, tradingOpen } from '../util/time.js';
 import { recordChangeRequest } from './booking-changes.js';
@@ -60,6 +60,12 @@ export interface OperatorView {
   readonly minutesLeftToday: number;
   readonly lastResult: unknown;
   readonly lastError: string | undefined;
+  /** Authoritative previous manual tool receipt, retained across day and budget boundaries. */
+  readonly lastOutcome?: {
+    readonly tool: string;
+    readonly day: number;
+    readonly result: ToolResult;
+  };
 }
 
 export interface BenchOperator {
@@ -366,6 +372,7 @@ export async function runBench(options: RunOptions): Promise<RunOutcome> {
   const sim = new Sim(seed, config);
   const budget = new OperationsBudget(maxActions, config.weeklyManualActionBudget);
   let stoppedReason: RunOutcome['stoppedReason'] = 'horizon';
+  let lastOutcome: OperatorView['lastOutcome'];
 
   for (let day = 0; day < config.horizonDays; day += 1) {
     budget.beginDay(sim, day, gates);
@@ -389,6 +396,7 @@ export async function runBench(options: RunOptions): Promise<RunOutcome> {
             minutesLeftToday: sim.minutesLeftToday,
             lastResult,
             lastError,
+            ...(lastOutcome === undefined ? {} : { lastOutcome }),
           }),
         );
       } catch {
@@ -409,6 +417,7 @@ export async function runBench(options: RunOptions): Promise<RunOutcome> {
         ...(call.approvalId ? { approvalId: call.approvalId } : {}),
       });
       budget.recordManual(sim);
+      lastOutcome = { tool: call.tool, day, result: structuredClone(outcome.result) };
       lastResult = outcome.result.data ?? null;
       lastError = outcome.result.error;
     }
