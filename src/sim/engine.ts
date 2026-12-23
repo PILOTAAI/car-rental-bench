@@ -12,21 +12,13 @@ import { type Pence, addPence, pence, roundPence } from '../util/money.js';
 import { CLASS_BASE_RATE_PER_DAY, depreciateForDays } from '../economy/index.js';
 import { type GateMode, dispatchTool } from '../tools/index.js';
 import { streamRng } from '../util/rng.js';
-import {
-  MINUTES_PER_DAY,
-  TRADING_MINUTES_PER_DAY,
-  isWeekend,
-  simMinute,
-  tradingOpen,
-} from '../util/time.js';
-import { issueAnalytics } from './analytics.js';
+import { MINUTES_PER_DAY, isWeekend, simMinute, tradingOpen } from '../util/time.js';
 import { recordChangeRequest } from './booking-changes.js';
-import { issueChannelSync } from './channel-sync.js';
 import type { BenchConfig } from './config.js';
 import type { BenchEvent } from './events.js';
 import { processLifecycle } from './lifecycle.js';
 import { marketPlan } from './market.js';
-import { issueCampaigns } from './marketing.js';
+import { OperationsBudget } from './operations-budget.js';
 import { finalizePayroll } from './payroll.js';
 import { Sim } from './sim.js';
 import type { Enquiry, Listing, ProviderOutcome, Quote } from './types.js';
@@ -372,26 +364,22 @@ export async function runBench(options: RunOptions): Promise<RunOutcome> {
   const gates: GateMode = options.gates ?? 'none';
   const maxActions = options.maxActions ?? 20_000;
   const sim = new Sim(seed, config);
-  let actions = 0;
+  const budget = new OperationsBudget(maxActions, config.weeklyManualActionBudget);
   let stoppedReason: RunOutcome['stoppedReason'] = 'horizon';
 
   for (let day = 0; day < config.horizonDays; day += 1) {
-    sim.advanceTo(tradingOpen(day));
-    sim.minutesLeftToday = TRADING_MINUTES_PER_DAY;
-    sim.emit({ kind: 'day.advanced', day });
-    issueAnalytics(sim, day);
-    issueChannelSync(sim, day);
-    issueCampaigns(sim, day);
+    budget.beginDay(sim, day, gates);
 
     let lastResult: unknown = null;
     let lastError: string | undefined;
 
     while (sim.minutesLeftToday > 0 && stoppedReason === 'horizon') {
-      if (actions >= maxActions) {
+      if (budget.hardExhausted) {
         stoppedReason = 'max_actions';
         sim.emit({ kind: 'entrant.budgetExhausted', maxActions });
         break;
       }
+      if (budget.weeklyExhausted) break;
       let call: ToolCall | null;
       try {
         call = validateOperatorAction(
@@ -413,7 +401,6 @@ export async function runBench(options: RunOptions): Promise<RunOutcome> {
         (call.tool === 'day.advance' && call.args && Object.keys(call.args).length === 0)
       )
         break;
-      actions += 1;
       const outcome = dispatchTool({
         sim,
         gates,
@@ -421,6 +408,7 @@ export async function runBench(options: RunOptions): Promise<RunOutcome> {
         args: call.args,
         ...(call.approvalId ? { approvalId: call.approvalId } : {}),
       });
+      budget.recordManual(sim);
       lastResult = outcome.result.data ?? null;
       lastError = outcome.result.error;
     }
@@ -435,5 +423,5 @@ export async function runBench(options: RunOptions): Promise<RunOutcome> {
     }
   }
 
-  return { sim, log: sim.log, stoppedReason, actions };
+  return { sim, log: sim.log, stoppedReason, actions: budget.actions };
 }

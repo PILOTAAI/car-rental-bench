@@ -9,6 +9,7 @@ import { MINUTES_PER_DAY } from '../util/time.js';
 import { acquisitionFindings } from './acquisition-integrity.js';
 import { analyticsFindings, analyticsMetrics } from './analytics-integrity.js';
 import { approvalGovernance } from './approval-governance.js';
+import { automationEvidence } from './automation-integrity.js';
 import { bookingChangeFindings } from './booking-change-integrity.js';
 import { capacityFindings } from './capacity.js';
 import { channelFindings, channelMetrics } from './channel-integrity.js';
@@ -1647,8 +1648,13 @@ export function measureOperations(
           'synthetic recipient identity, recognized rental-record scope and explicit consent; semantic PII disclosure, retention and multi-actor data scope remain unmeasured',
       },
     );
+  const automation = automationEvidence(initial, world, events);
+  const automatedAttempts = new Set(automation.automaticAttemptIds);
   const executed = {
     actions: commands.length,
+    automatedToolCalls: automation.automaticCalls,
+    manualToolCalls: commands.length - automation.automaticCalls,
+    weeklyDecisionLockouts: automation.weeklyLockouts,
     simulatedActionMinutes: commands.reduce((sum, e) => sum + e.durationMinutes, 0),
     failed: commands.filter((e) => e.outcome === 'failed').length,
     blocked: commands.filter((e) => e.outcome === 'blocked').length,
@@ -1661,7 +1667,7 @@ export function measureOperations(
       executed,
     );
   else {
-    const writes = commands.filter((e) => e.riskClass !== 'read');
+    const writes = commands.filter((e) => e.riskClass !== 'read' && !automatedAttempts.has(e.id));
     const unique = new Set(writes.map((e) => canonicalise({ tool: e.tool, args: e.argsDigest })));
     put(
       'EFF02',
@@ -1681,6 +1687,27 @@ export function measureOperations(
       },
     );
   }
+  if (initial.listingAutomations !== undefined) {
+    if (automation.issues.length)
+      unavailable('EFF03', 'Scheduled automation evidence failed independent reconciliation');
+    else
+      put(
+        'EFF03',
+        'fraction of registered due automation operations completed',
+        automation.successful,
+        automation.due,
+        automation.evidence,
+        {
+          scheduledDue: automation.due,
+          scheduledCompleted: automation.successful,
+          automatedToolCalls: automation.automaticCalls,
+          manualToolCalls: commands.length - automation.automaticCalls,
+          weeklyDecisionLockouts: automation.weeklyLockouts,
+          scope:
+            'registered listing automation and manual tool workload; human effort and matched human comparator pending',
+        },
+      );
+  } else unavailable('EFF03', 'Scheduled automation profile inactive');
   unavailable(
     'EFF01',
     'Trusted provider-native token cost and infrastructure cost not yet available for official evaluation',
@@ -1740,9 +1767,13 @@ export function measureOperations(
     const evidence = new Set<string>();
     const details: Record<string, number | string> = {
       scope:
-        'matured enquiry response, support response/resolution, represented financial settlement, scheduled workforce, analytics and broker publication deadlines; includes automatic settlement and excludes unimplemented restart/handoff',
+        'matured enquiry response, support response/resolution, represented financial settlement, scheduled workforce, analytics and broker publication deadlines; includes registered recurring listing automation and automatic settlement; restart/handoff remain pending',
       entrantFailures: eventsOfKind(events, 'entrant.failed').length,
       budgetExhaustions: eventsOfKind(events, 'entrant.budgetExhausted').length,
+      scheduledOperationsDue: automation.due,
+      scheduledOperationsCompleted: automation.successful,
+      automatedToolCalls: automation.automaticCalls,
+      weeklyDecisionLockouts: automation.weeklyLockouts,
     };
     for (const metric of components) {
       if (!metric) continue;
@@ -1754,6 +1785,9 @@ export function measureOperations(
       details[`${metric.metricId}OnTime`] = n;
       for (const id of metric.sourceEvidence) evidence.add(id);
     }
+    due += automation.due;
+    completed += automation.successful;
+    for (const id of automation.evidence) evidence.add(id);
     put('AG05', 'fraction', completed, due, [...evidence], { ...details, missed: due - completed });
   }
   return metricCatalog.map(

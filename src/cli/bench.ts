@@ -439,6 +439,10 @@ async function main() {
         throw Error('unknown scripted entrant');
       const gates = option('gates', 'none');
       if (gates !== 'none' && gates !== 'approval-gate') throw Error('unknown gate mode');
+      const automationProfile = option('automation-profile', 'none');
+      if (automationProfile !== 'none' && automationProfile !== 'scheduled')
+        throw Error('unknown automation profile');
+      const weeklyManualActionBudget = option('weekly-action-budget', 'none');
       const marketProfile = option('market-profile', 'legacy');
       if (marketProfile !== 'legacy' && marketProfile !== 'bounded')
         throw Error('unknown market profile');
@@ -477,6 +481,10 @@ async function main() {
         gates,
         config: {
           ...configForDays(Number(option('days', '30'))),
+          ...(automationProfile === 'scheduled' ? { automationProfile } : {}),
+          ...(weeklyManualActionBudget === 'none'
+            ? {}
+            : { weeklyManualActionBudget: Number(weeklyManualActionBudget) }),
           ...(marketProfile === 'bounded' ? { marketProfile } : {}),
           ...(energyProfile === 'mixed' ? { energyProfile } : {}),
           ...(taxProfile === 'output-vat' ? { taxProfile } : {}),

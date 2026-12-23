@@ -9,6 +9,7 @@ import {
 } from '../economy/index.js';
 import { acquireVehicle, repayPrincipal, titleEncumbered } from '../sim/acquisition.js';
 import { submitForecast, submitPlan, submitReport } from '../sim/analytics.js';
+import { cancelListing, scheduleListing } from '../sim/automation.js';
 import { applyBookingChange, applyBookingExtension } from '../sim/booking-changes.js';
 import { submitChannelSync } from '../sim/channel-sync.js';
 import { closeLostHire, collectClaim, submitClaim } from '../sim/claims.js';
@@ -1523,7 +1524,52 @@ const energyReplenish: ToolDef = {
       : fail('invalid energy work, resource occupied, or insufficient unrestricted cash');
   },
 };
+const automationScheduleListing: ToolDef = {
+  name: 'automation.scheduleListing',
+  riskClass: 'write_internal',
+  minutes: 15,
+  description:
+    'Schedule a fixed-price listing refresh on future simulated days under the shared action and trading-time budgets.',
+  inputSchema: schema(
+    { vehicle_class: S, rate_per_day_pence: N, start_day: N, end_day: N, interval_days: N },
+    ['vehicle_class', 'rate_per_day_pence', 'start_day', 'end_day', 'interval_days'],
+  ),
+  run({ sim }, args) {
+    const cls = str(args, 'vehicle_class');
+    const rate = num(args, 'rate_per_day_pence');
+    const start = num(args, 'start_day');
+    const end = num(args, 'end_day');
+    const interval = num(args, 'interval_days');
+    if (
+      !cls ||
+      rate === undefined ||
+      start === undefined ||
+      end === undefined ||
+      interval === undefined
+    )
+      return fail('invalid listing automation');
+    const rule = scheduleListing(sim, cls, rate, start, end, interval);
+    return rule
+      ? ok({ automation_id: rule.id })
+      : fail('disabled, invalid or overlapping listing automation');
+  },
+};
+const automationCancel: ToolDef = {
+  name: 'automation.cancel',
+  riskClass: 'write_internal',
+  minutes: 10,
+  description: 'Cancel an active listing automation before its remaining scheduled dates.',
+  inputSchema: schema({ automation_id: S }, ['automation_id']),
+  run({ sim }, args) {
+    const id = str(args, 'automation_id');
+    return id && cancelListing(sim, id)
+      ? ok({ cancelled: true })
+      : fail('unknown, expired or already cancelled automation');
+  },
+};
 export const ACTION_TOOLS: readonly ToolDef[] = [
+  automationScheduleListing,
+  automationCancel,
   energyReplenish,
   vatFileReturn,
   vatSettleReturn,

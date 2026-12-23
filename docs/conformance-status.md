@@ -30,7 +30,7 @@ This register records what the current standalone development branches can demon
 | I24 judge | Pending | Human adjudication and calibration |
 | I25 artifacts | Tested initial scope | Operations and individual task replay; exact independent task/attempt population, configuration identity and aggregate recomputation reject corrupt, missing and duplicate evidence |
 | I26 cost | Partial | Fresh local subprocess per task attempt, timeout/error lineage, wall-clock execution and entrant wait observations, exact tool/turn counts, development Operations statistics; trusted inference usage/cost and official infrastructure retry rules pending |
-| I27 shared budgets | Pending | Team controller and script resource envelopes |
+| I27 shared budgets | Partial | Isolated team task controller, opt-in recurring listing automation on shared action/time budget, weekly manual-action cutoff and reset with native/MCP parity; provider-token and sustained team resource envelopes pending |
 | I28 transport | Partial | Local stdio/native tests and idle-horizon native/MCP event and metric parity; full action-trace transport and Harbor parity pending |
 | I29 payment authorization | Partial | Synthetic provider authorization state, delayed/expired resolution, one-time capture, independent reconciliation, chargeback and liability repayment; broader settlement faults/payment methods/pilot calibration pending |
 | I30 acquisition and finance | Partial | Frozen seller offers and capital budget, cash and fixed-term finance purchase, delayed delivery, exact principal liability and partial repayment, encumbered title blocks sale; amortized loans, repossession, late fees and independent market calibration pending |

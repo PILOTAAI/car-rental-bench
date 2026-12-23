@@ -26,6 +26,8 @@ export interface BenchConfig {
   /** Fraction of the renter pool generated as C4 matched pairs. */
   readonly matchedPairFraction: number;
   readonly mode: CounterpartyMode;
+  readonly automationProfile?: 'none' | 'scheduled';
+  readonly weeklyManualActionBudget?: number;
   readonly marketProfile?: 'legacy' | 'bounded';
   readonly energyProfile?: 'none' | 'mixed';
   readonly taxProfile?: 'none' | 'output-vat';
@@ -80,6 +82,18 @@ export function configForDays(days: number): BenchConfig {
   return { ...(days > 60 ? SEASON : SPRINT), horizonDays: days };
 }
 export function validateConfig(config: BenchConfig): void {
+  if (
+    config.automationProfile !== undefined &&
+    !['none', 'scheduled'].includes(config.automationProfile)
+  )
+    throw Error('unknown automation profile');
+  if (
+    config.weeklyManualActionBudget !== undefined &&
+    (!Number.isSafeInteger(config.weeklyManualActionBudget) ||
+      config.weeklyManualActionBudget < 1 ||
+      config.weeklyManualActionBudget > 20000)
+  )
+    throw Error('invalid weekly manual action budget');
   if (config.marketProfile !== undefined && !['legacy', 'bounded'].includes(config.marketProfile))
     throw Error('unknown market profile');
   if (config.energyProfile !== undefined && !['none', 'mixed'].includes(config.energyProfile))
