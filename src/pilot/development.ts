@@ -11,6 +11,7 @@ import {
 } from '../robustness/faults.js';
 import { type RunBundle, makeBundle } from '../runner/bundle.js';
 import { compareOperations } from '../runner/paired-evaluation.js';
+import { metricCatalog } from '../score/metrics.js';
 import { BENCH_VERSION } from '../score/report.js';
 import { configForDays, configHash } from '../sim/config.js';
 import { canonicalise } from '../sim/events.js';
@@ -154,7 +155,36 @@ async function summarize(data: PilotCollection) {
         ).length,
       ]),
     );
+
+  const measured = (metrics: Record<string, unknown>, id: string) => {
+    const m = metrics[id];
+    return !!m && typeof m === 'object' && 'status' in m && m.status === 'measured';
+  };
+  const allOperations = [...reference, ...idle];
+  const metricCoverage = metricCatalog.map(({ id }) => {
+    const tracks: string[] = [];
+    if (
+      allOperations.some((r) =>
+        r.report.metrics.some((m) => m.metricId === id && m.status === 'measured'),
+      )
+    )
+      tracks.push('operations');
+    if (measured(refTasks.metrics, id) || measured(idleTasks.metrics, id)) tracks.push('tasks');
+    if (measured(refTeams.metrics, id) || measured(idleTeams.metrics, id)) tracks.push('teams');
+    if (measured(refRobust.metrics, id) || measured(idleRobust.metrics, id))
+      tracks.push('robustness');
+    if (id === 'COM08' && group.status === 'measured') tracks.push('paired-operations');
+    return {
+      metricId: id,
+      measuredTracks: tracks,
+      status: tracks.length ? 'measured_in_development' : 'no_measured_pilot_evidence',
+    };
+  });
   return {
+    metricCoverage,
+    missingMeasuredMetrics: metricCoverage
+      .filter((m) => !m.measuredTracks.length)
+      .map((m) => m.metricId),
     tasks: {
       scenarios: developmentTasks.length,
       attemptsPerScenario: ATTEMPTS,

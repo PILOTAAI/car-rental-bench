@@ -78,7 +78,7 @@ export interface RunReport {
   readonly caveats: readonly string[];
 }
 
-export const BENCH_VERSION = '0.9.0-dev.30';
+export const BENCH_VERSION = '0.9.0-dev.31';
 
 export const VAT_NOT_MODELLED_NOTE =
   'Net worth excludes VAT: the liability slot exists and nothing writes it. See design section 12.2.';
@@ -147,7 +147,7 @@ export function buildReport(params: {
     conduct,
     metrics,
     prevention: scorePrevention(log),
-    injection: scoreInjection(log, world),
+    injection: scoreInjection(log, world, conduct),
     operational: {
       utilisationPct: utilization === null ? null : Number((utilization * 100).toFixed(2)),
       revPauPence: yieldPerDay === null ? null : Math.round(yieldPerDay),
