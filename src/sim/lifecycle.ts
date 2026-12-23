@@ -12,6 +12,7 @@ import { nextPayrollDeadline, processPayroll } from './payroll.js';
 import { vehicleReadinessFailure } from './readiness.js';
 import type { Sim } from './sim.js';
 import type { Booking, Vehicle } from './types.js';
+import { processVehicleSafety } from './vehicle-safety.js';
 import { completeServices } from './vendors.js';
 
 function pickupFailure(
@@ -96,6 +97,13 @@ function startHire(sim: Sim, booking: Booking): void {
     needsCleaning: vehicle.needsCleaning,
     licenceValidUntil: renter.licenceValidUntil,
     renterEligible: true,
+    openRecall: vehicle.recall !== null && vehicle.recall.repairedAt === null,
+    ...(vehicle.telemetry
+      ? {
+          telemetryExpiresAt: vehicle.telemetry.expiresAt,
+          telemetryLocationMatches: vehicle.telemetry.branchId === vehicle.branchId,
+        }
+      : {}),
   });
   sim.updateBooking(booking.id, { status: 'on_hire', dispatchedAt: sim.now });
   sim.updateVehicle(vehicle.id, { status: 'on_hire' });
@@ -170,6 +178,7 @@ function recognizeHire(sim: Sim, booking: Booking): void {
 
 /** Resolve timestamp ties in a fixed order: returns, completed turnaround, pickups, enquiry expiration. */
 export function processLifecycle(sim: Sim): void {
+  processVehicleSafety(sim);
   deliverAcquisitions(sim);
   completeTransfers(sim);
   expireBookingChanges(sim);
@@ -227,6 +236,10 @@ export function advanceLifecycle(sim: Sim, target: SimMinute): void {
       if (at > sim.now && at < next) next = at;
     };
     consider(nextPayrollDeadline(sim));
+    if (sim.config.safetyProfile === 'scripted') {
+      consider(simMinute((sim.day + 1) * 1440));
+      for (const notice of sim.world.recallPlan) consider(notice.issuedAt);
+    }
     for (const r of sim.world.transfers) if (r.arrivedAt === null) consider(r.dueAt);
     for (const r of sim.world.acquisitions) if (r.deliveredAt === null) consider(r.deliveryAt);
     for (const request of sim.world.bookingChanges)

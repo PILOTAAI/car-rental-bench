@@ -148,6 +148,9 @@ async function main() {
       if (!external && !['reference', 'trivial'].includes(entrant))
         throw Error('unknown scripted entrant');
       const paymentProfile = option('payment-profile', 'instant');
+      const safetyProfile = option('safety-profile', 'basic');
+      if (safetyProfile !== 'basic' && safetyProfile !== 'scripted')
+        throw Error('unknown safety profile');
       if (paymentProfile !== 'instant' && paymentProfile !== 'scripted')
         throw Error('unknown payment profile');
       const bundle = await makeBundle({
@@ -157,6 +160,7 @@ async function main() {
           ...configForDays(Number(option('days', '30'))),
           paymentProfile,
           branchCount: Number(option('branches', '1')),
+          safetyProfile: safetyProfile,
         },
         operator:
           external ?? (entrant === 'reference' ? createReferenceOperator() : trivialOperator),

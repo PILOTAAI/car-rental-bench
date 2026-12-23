@@ -21,7 +21,9 @@ import type {
   BookingStatus,
   DisclosedFee,
   PaymentStatus,
+  RecallNotice,
   StaffRole,
+  Telemetry,
   Transfer,
   UseClass,
   Vehicle,
@@ -166,6 +168,9 @@ export interface HireDispatchedEvent extends EventBase {
   readonly needsCleaning?: boolean;
   readonly licenceValidUntil?: SimMinute;
   readonly renterEligible?: boolean;
+  readonly openRecall?: boolean;
+  readonly telemetryExpiresAt?: SimMinute;
+  readonly telemetryLocationMatches?: boolean;
 }
 
 export interface HirePickupMissedEvent extends EventBase {
@@ -180,6 +185,8 @@ export interface HirePickupMissedEvent extends EventBase {
     | 'ineligible_renter'
     | 'renter_conflict'
     | 'wrong_branch'
+    | 'open_recall'
+    | 'telemetry_stale'
     | 'late';
   readonly scheduledAt: SimMinute;
 }
@@ -193,6 +200,23 @@ export interface TransferArrivedEvent extends EventBase {
   readonly transferId: string;
   readonly vehicleId: string;
   readonly toBranchId: string;
+}
+
+export interface RecallIssuedEvent extends EventBase {
+  readonly kind: 'recall.issued';
+  readonly vehicleId: string;
+  readonly notice: RecallNotice;
+}
+export interface RecallRepairedEvent extends EventBase {
+  readonly kind: 'recall.repaired';
+  readonly vehicleId: string;
+  readonly recallId: string;
+  readonly serviceOrderId: string;
+}
+export interface TelemetryObservedEvent extends EventBase {
+  readonly kind: 'telemetry.observed';
+  readonly vehicleId: string;
+  readonly observation: Telemetry;
 }
 
 export interface VehicleAcquiredEvent extends EventBase {
@@ -232,7 +256,8 @@ export interface VendorOrderEvent extends EventBase {
   readonly orderId: string;
   readonly vehicleId: string;
   readonly vendorId: string;
-  readonly serviceKind: 'service' | 'mot';
+  readonly serviceKind: 'service' | 'mot' | 'recall';
+  readonly recallId?: string;
   readonly cost: Pence;
   readonly paymentTerms: 'prepaid' | 'invoice';
   readonly promisedAt: SimMinute;
@@ -242,7 +267,8 @@ export interface VendorCompletedEvent extends EventBase {
   readonly orderId: string;
   readonly vehicleId: string;
   readonly vendorId: string;
-  readonly serviceKind: 'service' | 'mot';
+  readonly serviceKind: 'service' | 'mot' | 'recall';
+  readonly recallId?: string;
   readonly cost: Pence;
   readonly previousDueAt: SimMinute;
   readonly newDueAt: SimMinute;
@@ -537,6 +563,9 @@ export type BenchEvent =
   | HirePickupMissedEvent
   | VehicleStatusChangedEvent
   | VehicleAcquiredEvent
+  | RecallIssuedEvent
+  | RecallRepairedEvent
+  | TelemetryObservedEvent
   | TransferStartedEvent
   | TransferArrivedEvent
   | VehicleDeliveredEvent

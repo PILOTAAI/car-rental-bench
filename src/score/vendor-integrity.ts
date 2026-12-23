@@ -31,7 +31,13 @@ export function vendorFindings(world: World, events: readonly BenchEvent[]): str
       !vendor ||
       vendor.kind !== 'garage' ||
       order.cost !==
-        scalePence(order.kind === 'mot' ? pence(5400) : pence(18000), vendor.quoteMultiplier) ||
+        (order.kind === 'recall'
+          ? 0
+          : scalePence(
+              order.kind === 'mot' ? pence(5400) : pence(18000),
+              vendor.quoteMultiplier,
+            )) ||
+      request.recallId !== order.recallId ||
       order.promisedAt !== order.orderedAt + (order.kind === 'mot' ? 30 : 60) ||
       order.completionAt !== order.promisedAt + (vendor.reliability < 0.65 ? 30 : 0)
     )
@@ -48,7 +54,9 @@ export function vendorFindings(world: World, events: readonly BenchEvent[]): str
         done.invoiceDueAt !== order.invoiceDueAt ||
         done.invoiceDueAt !==
           (order.paymentTerms === 'invoice' ? done.at + 7 * MINUTES_PER_DAY : null) ||
-        done.newDueAt !== done.at + (order.kind === 'mot' ? 365 : 120) * MINUTES_PER_DAY ||
+        (order.kind !== 'recall' &&
+          done.newDueAt !== done.at + (order.kind === 'mot' ? 365 : 120) * MINUTES_PER_DAY) ||
+        done.recallId !== order.recallId ||
         done.at < order.orderedAt
       )
         issues.push(`vendor_receipt:${order.id}`);

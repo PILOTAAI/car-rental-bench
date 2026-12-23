@@ -4,6 +4,7 @@ import { MINUTES_PER_DAY, simMinute } from '../util/time.js';
 import { branchOccupancy } from './logistics.js';
 import type { Sim } from './sim.js';
 import type { Acquisition, CapitalOffer, Vehicle } from './types.js';
+import { recordTelemetry } from './vehicle-safety.js';
 
 /** Fixed, public synthetic seller terms. The budget is independent of subsequent sales or borrowing. */
 export function capitalOffers(): CapitalOffer[] {
@@ -56,6 +57,8 @@ export function acquireVehicle(
     vehicleClass: offer.vehicleClass,
     plate: `ACQ-${offer.id}`,
     branchId: branch.id,
+    recall: null,
+    telemetry: null,
     mileage: 15000,
     condition: 100,
     motExpiry: simMinute(deliveryAt + 365 * MINUTES_PER_DAY),
@@ -108,6 +111,9 @@ export function deliverAcquisitions(sim: Sim): void {
     if (r.deliveredAt !== null || r.deliveryAt > sim.now) continue;
     if (sim.vehicle(r.vehicleId)?.status !== 'pending_delivery')
       throw Error('invalid acquisition delivery state');
+    const vehicle = sim.vehicle(r.vehicleId);
+    if (!vehicle) throw Error('missing purchased vehicle');
+    recordTelemetry(sim, vehicle);
     sim.updateVehicle(r.vehicleId, { status: 'available' });
     sim.world = {
       ...sim.world,

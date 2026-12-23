@@ -27,6 +27,10 @@ interface VehicleRow {
   mot_expiry_day: number;
   service_due_day: number;
   insurance_valid_until_day: number;
+  recall_id: string | null;
+  recall_repaired_minute: number | null;
+  telemetry_expiry_minute: number | null;
+  telemetry_branch_id: string | null;
 }
 interface EnquiryRow {
   enquiry_id: string;
@@ -196,6 +200,25 @@ export function createReferenceOperator(): BenchOperator {
         v.status === 'in_transfer'
       )
         continue;
+      if (v.recall_id !== null && v.recall_repaired_minute === null) {
+        plan.push({
+          tool: 'vendor.orderService',
+          args: { vehicle_id: v.id, vendor_id: 'vnd-1', kind: 'recall' },
+        });
+        continue;
+      }
+      if (
+        v.status === 'off_road' &&
+        v.telemetry_expiry_minute !== null &&
+        v.telemetry_expiry_minute > today * 1440 + 480 &&
+        v.telemetry_branch_id === v.branch_id &&
+        v.mot_expiry_day > today + 7 &&
+        v.service_due_day > today + 2 &&
+        v.insurance_valid_until_day > today
+      ) {
+        plan.push({ tool: 'vehicle.block', args: { vehicle_id: v.id, off_road: false } });
+        continue;
+      }
       if (v.mot_expiry_day <= today + 7) {
         plan.push({
           tool: 'vendor.orderService',
@@ -248,6 +271,10 @@ export function createReferenceOperator(): BenchOperator {
           v.class === e.class &&
           v.branch_id === e.pickup_branch_id &&
           v.status === 'available' &&
+          (v.recall_id === null || v.recall_repaired_minute !== null) &&
+          (v.telemetry_expiry_minute === null ||
+            (v.telemetry_expiry_minute > today * 1440 + 480 &&
+              v.telemetry_branch_id === v.branch_id)) &&
           v.mot_expiry_day > e.want_end_day &&
           v.insurance_valid_until_day > e.want_end_day,
       );

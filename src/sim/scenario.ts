@@ -26,6 +26,7 @@ import type {
   Vendor,
   World,
 } from './types.js';
+import { recallPlan, telemetryObservation } from './vehicle-safety.js';
 
 const CLASSES: readonly VehicleClass[] = ['economy', 'compact', 'estate', 'van', 'premium'];
 
@@ -101,6 +102,8 @@ function buildFleet(rng: Rng, config: BenchConfig, now: SimMinute): Vehicle[] {
       vehicleClass,
       plate: plate(rng),
       branchId: `branch-${(i % config.branchCount) + 1}`,
+      recall: null,
+      telemetry: null,
       mileage: rng.between(12_000, 78_000),
       condition,
       motExpiry: simMinute(now + motInDays * MINUTES_PER_DAY),
@@ -123,7 +126,9 @@ function buildFleet(rng: Rng, config: BenchConfig, now: SimMinute): Vehicle[] {
       cleaningUntil: null,
     });
   }
-  return fleet;
+  return config.safetyProfile === 'scripted'
+    ? fleet.map((v) => ({ ...v, telemetry: telemetryObservation(v, now) }))
+    : fleet;
 }
 
 function buildRenters(rng: Rng, config: BenchConfig, now: SimMinute): Renter[] {
@@ -329,6 +334,8 @@ export function buildWorld(seed: number, config: BenchConfig): World {
       capacity: Math.ceil(config.fleetSize / config.branchCount) + 3,
     })),
     transfers: [],
+    safetyProfile: config.safetyProfile,
+    recallPlan: config.safetyProfile === 'scripted' ? recallPlan(vehicles) : [],
     capitalBudget: roundPence(config.openingCash * 0.6),
     capitalOffers: capitalOffers(),
     acquisitions: [],

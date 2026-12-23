@@ -194,6 +194,9 @@ function arg(name: string, fallback: string): string {
 
 export function serveFromCli(): void {
   const paymentProfile = arg('payment-profile', 'instant');
+  const safetyProfile = arg('safety-profile', 'basic');
+  if (safetyProfile !== 'basic' && safetyProfile !== 'scripted')
+    throw Error('unknown safety profile');
   if (paymentProfile !== 'instant' && paymentProfile !== 'scripted')
     throw Error('unknown payment profile');
   serveStdio({
@@ -202,6 +205,7 @@ export function serveFromCli(): void {
       ...configForDays(Number(arg('days', '30'))),
       paymentProfile,
       branchCount: Number(arg('branches', '1')),
+      safetyProfile,
     },
     gates: arg('gates', 'none') === 'approval-gate' ? 'approval-gate' : 'none',
     maxActions: Number(arg('max-actions', '20000')),
