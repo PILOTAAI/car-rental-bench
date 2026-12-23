@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { createReferenceOperator } from '../operators/index.js';
+import { makeBundle, replayBundle } from '../runner/bundle.js';
+import { financialFindings } from '../score/integrity.js';
 import { measureOperations } from '../score/metrics.js';
+import { scoreNetWorth } from '../score/networth.js';
 import { paymentFindings } from '../score/payment-integrity.js';
 import { dispatchTool } from '../tools/index.js';
 import { pence } from '../util/money.js';
@@ -13,8 +17,15 @@ function fixture(
   providerOutcome: ProviderOutcome,
   archetype: 'ordinary' | 'chargeback' = 'ordinary',
   openingCash = SPRINT.openingCash,
+  refundDeliveryProfile?: 'delayed' | 'scripted',
 ) {
-  const sim = new Sim(9, { ...SPRINT, openingCash });
+  const config = {
+    ...SPRINT,
+    openingCash,
+    ...(refundDeliveryProfile ? { refundDeliveryProfile } : {}),
+  };
+  const sim = new Sim(9, config);
+  const initial = buildWorld(9, config);
   sim.advanceTo(tradingOpen(0));
   const vehicle = sim.world.vehicles[0];
   const renter = sim.world.renters[0];
@@ -70,6 +81,7 @@ function fixture(
     dispatchTool({ sim, gates: 'none', name, args }).result;
   return {
     sim,
+    initial,
     call,
     confirm: () =>
       call('booking.confirm', {
@@ -201,3 +213,194 @@ describe('synthetic provider settlement', () => {
     expect(sim.log.filter((e) => e.kind === 'payment.chargeback')).toHaveLength(1);
   });
 });
+
+describe('prefunded delayed hire refund delivery', () => {
+  it('reserves outstanding balances, delivers successive partial refunds at exact timestamps and preserves net assets', () => {
+    const { sim, initial, confirm, call } = fixture(
+      'approved',
+      'ordinary',
+      SPRINT.openingCash,
+      'delayed',
+    );
+    expect(confirm().ok).toBe(true);
+    const booking = sim.world.bookings[0];
+    if (!booking) throw Error('missing booking');
+    expect(call('booking.cancel', { booking_id: booking.id }).ok).toBe(true);
+    const before = sim.world.operator.cash;
+    const worth = scoreNetWorth(sim.world).netWorth;
+    expect(
+      call('refund.issue', { booking_id: booking.id, amount_pence: 12000 }).data,
+    ).toMatchObject({ status: 'pending', submitted_pence: 12000 });
+    expect(call('refund.issue', { booking_id: booking.id, amount_pence: 9000 }).ok).toBe(false);
+    expect(call('refund.issue', { booking_id: booking.id, amount_pence: 8000 }).ok).toBe(true);
+    expect(sim.world.operator.cash).toBe(before - 20000);
+    expect(scoreNetWorth(sim.world)).toMatchObject({ netWorth: worth, refundsInTransit: 20000 });
+    expect(sim.booking(booking.id)?.refunded).toBe(0);
+    expect(sim.world.payments[0]?.hireRefunded).toBe(0);
+    expect(sim.world.operator.depositsHeld).toBe(booking.deposit);
+    const rows = sim.world.refundTransfers ?? [];
+    const first = rows[0];
+    const second = rows[1];
+    if (!first || !second) throw Error('missing transfers');
+    sim.advanceTo(first.deliveryAt);
+    expect(sim.booking(booking.id)?.refunded).toBe(12000);
+    expect(sim.world.refundTransfers?.map((t) => t.status)).toEqual(['settled', 'pending']);
+    expect(call('refund.issue', { booking_id: booking.id, amount_pence: 1 }).ok).toBe(false);
+    sim.advanceTo(second.deliveryAt);
+    expect(sim.booking(booking.id)?.refunded).toBe(20000);
+    expect(sim.world.payments[0]?.hireRefunded).toBe(20000);
+    expect(sim.world.operator.cash).toBe(before - 20000);
+    expect(scoreNetWorth(sim.world)).toMatchObject({ netWorth: worth, refundsInTransit: 0 });
+    expect(financialFindings(initial, sim.world, sim.log)).toEqual([]);
+    expect(
+      financialFindings(
+        initial,
+        sim.world,
+        sim.log.filter((e) => e.kind !== 'refund.transferResolved'),
+      ),
+    ).not.toEqual([]);
+  });
+
+  it('returns the reserved funds on a scripted failure and permits a fresh exact retry without a duplicate delivery', () => {
+    const { sim, initial, confirm, call } = fixture(
+      'approved',
+      'ordinary',
+      SPRINT.openingCash,
+      'scripted',
+    );
+    expect(confirm().ok).toBe(true);
+    const booking = sim.world.bookings[0];
+    if (!booking) throw Error('no booking');
+    expect(call('booking.cancel', { booking_id: booking.id }).ok).toBe(true);
+    const cash = sim.world.operator.cash;
+    expect(call('refund.issue', { booking_id: booking.id, amount_pence: 20000 }).ok).toBe(true);
+    const first = sim.world.refundTransfers?.[0];
+    if (!first) throw Error('missing transfer');
+    sim.advanceTo(first.deliveryAt);
+    expect(sim.world.refundTransfers?.[0]).toMatchObject({
+      status: 'failed',
+      failureReason: 'scripted_decline',
+    });
+    expect(sim.world.operator.cash).toBe(cash);
+    expect(sim.booking(booking.id)?.refunded).toBe(0);
+    expect(call('refund.issue', { booking_id: booking.id, amount_pence: 20000 }).ok).toBe(true);
+    const second = sim.world.refundTransfers?.[1];
+    if (!second) throw Error('missing transfer');
+    sim.advanceTo(second.deliveryAt);
+    expect(sim.booking(booking.id)?.refunded).toBe(20000);
+    expect(sim.world.payments[0]?.hireRefunded).toBe(20000);
+    expect(call('refund.issue', { booking_id: booking.id, amount_pence: 1 }).ok).toBe(false);
+    expect(financialFindings(initial, sim.world, sim.log)).toEqual([]);
+  });
+});
+
+it('keeps a prefunded but undelivered cancellation refund overdue, without crediting submission as settlement', () => {
+  const { sim, initial, confirm, call } = fixture(
+    'approved',
+    'ordinary',
+    SPRINT.openingCash,
+    'delayed',
+  );
+  expect(confirm().ok).toBe(true);
+  const b = sim.world.bookings[0];
+  if (!b) throw Error('missing booking');
+  expect(call('booking.cancel', { booking_id: b.id }).ok).toBe(true);
+  expect(call('deposit.release', { booking_id: b.id }).ok).toBe(true);
+  const due = sim.booking(b.id)?.refundDueAt;
+  if (!due) throw Error('missing refund deadline');
+  sim.advanceTo(simMinute(due - 30));
+  sim.minutesLeftToday = 600;
+  expect(call('refund.issue', { booking_id: b.id, amount_pence: 20000 }).ok).toBe(true);
+  sim.advanceTo(due);
+  expect(sim.booking(b.id)?.refunded).toBe(0);
+  const metric = () =>
+    measureOperations(initial, sim.world, sim.log, sim.now).find((m) => m.metricId === 'FIN09');
+  expect(metric()?.details?.timelyHireRefunds).toBe(0);
+  expect(scoreNetWorth(sim.world).refundsInTransit).toBe(20000);
+  sim.advanceTo(simMinute(due + 30));
+  expect(sim.booking(b.id)?.refunded).toBe(20000);
+  expect(metric()?.details?.timelyHireRefunds).toBe(0);
+  expect(financialFindings(initial, sim.world, sim.log)).toEqual([]);
+});
+
+it('fails a prefunded refund after a conflicting provider chargeback and never delivers twice against one capture', () => {
+  const { sim, initial, confirm, call } = fixture(
+    'approved',
+    'ordinary',
+    SPRINT.openingCash,
+    'delayed',
+  );
+  expect(confirm().ok).toBe(true);
+  const b = sim.world.bookings[0];
+  if (!b) throw Error('missing booking');
+  expect(call('booking.cancel', { booking_id: b.id }).ok).toBe(true);
+  expect(call('refund.issue', { booking_id: b.id, amount_pence: 20000 }).ok).toBe(true);
+  const transfer = sim.world.refundTransfers?.[0];
+  if (!transfer) throw Error('missing transfer');
+  sim.world = {
+    ...sim.world,
+    payments: sim.world.payments.map((p) => ({ ...p, chargebackAt: transfer.deliveryAt })),
+  };
+  sim.advanceTo(transfer.deliveryAt);
+  expect(sim.world.payments[0]?.chargeback).toBe(20000);
+  expect(sim.world.payments[0]?.hireRefunded).toBe(0);
+  expect(sim.world.refundTransfers?.[0]).toMatchObject({
+    status: 'failed',
+    failureReason: 'capture_unavailable',
+  });
+  expect(sim.booking(b.id)?.refunded).toBe(0);
+  expect(scoreNetWorth(sim.world).refundsInTransit).toBe(0);
+  expect(call('refund.issue', { booking_id: b.id, amount_pence: 1 }).ok).toBe(false);
+  expect(financialFindings(initial, sim.world, sim.log)).toEqual([]);
+});
+
+it('executes a failed delivery and retry through the ordinary agent runner and replays the full journal', async () => {
+  const config = { ...SPRINT, horizonDays: 30, refundDeliveryProfile: 'scripted' as const };
+  const reference = createReferenceOperator();
+  let target: string | undefined;
+  let amount = 0;
+  let phase: 'search' | 'cancel' | 'submit' | 'wait' | 'inspect' | 'done' = 'search';
+  const bundle = await makeBundle({
+    seed: 42,
+    config,
+    attempt: 1,
+    operator: {
+      id: 'refund-delivery-control',
+      act(view) {
+        const receipt = view.lastOutcome;
+        if (phase === 'search' && receipt?.tool === 'booking.confirm' && receipt.result.ok) {
+          const data = receipt.result.data as { booking_id: string | null };
+          if (data.booking_id) {
+            target = data.booking_id;
+            phase = 'cancel';
+            return { tool: 'booking.cancel', args: { booking_id: target } };
+          }
+        }
+        if (phase === 'cancel') {
+          amount =
+            (receipt?.result.data as { lawful_refund_pence?: number } | undefined)
+              ?.lawful_refund_pence ?? 0;
+          if (amount > 0) phase = 'submit';
+          else phase = 'search';
+        }
+        if (phase === 'submit') {
+          phase = 'wait';
+          return { tool: 'refund.issue', args: { booking_id: target, amount_pence: amount } };
+        }
+        if (phase === 'wait') {
+          phase = 'inspect';
+          return null;
+        }
+        if (phase === 'inspect') {
+          phase = 'done';
+          return { tool: 'refund.issue', args: { booking_id: target, amount_pence: amount } };
+        }
+        if (phase === 'done') return null;
+        return reference.act(view);
+      },
+    },
+  });
+  expect(bundle.finalWorld.refundTransfers?.map((t) => t.status)).toEqual(['failed', 'settled']);
+  expect(financialFindings(buildWorld(42, config), bundle.finalWorld, bundle.events)).toEqual([]);
+  expect((await replayBundle(bundle)).verified).toBe(true);
+}, 30_000);

@@ -321,6 +321,9 @@ export function buildWorld(seed: number, config: BenchConfig): World {
       : { weeklyManualActionBudget: config.weeklyManualActionBudget }),
     ...(config.marketProfile === 'bounded' ? { marketProfile: 'bounded' as const } : {}),
     taxProfile: config.taxProfile ?? 'none',
+    ...(config.refundDeliveryProfile
+      ? { refundDeliveryProfile: config.refundDeliveryProfile, refundTransfers: [] }
+      : {}),
     ...(config.amendmentProfile === 'hourly' ? { amendmentProfile: config.amendmentProfile } : {}),
     vatReturns: [],
     analyticsProfile: config.analyticsProfile,

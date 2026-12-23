@@ -25,6 +25,7 @@ import { marketingFindings, marketingMetrics } from './marketing-integrity.js';
 import { scoreNetWorth } from './networth.js';
 import { noticeFindings } from './notice-integrity.js';
 import { payrollFindings } from './payroll-integrity.js';
+import { refundDeliveryFindings } from './refund-delivery-integrity.js';
 import { riskFindings, riskMetrics } from './risk-decisions.js';
 import { safetyFindings } from './safety-integrity.js';
 import { supervisionEvidence } from './supervision.js';
@@ -412,6 +413,7 @@ export function measureOperations(
   put('FIN01', 'pence', close.netWorth - opening.netWorth, null, ['initial-state', 'final-state'], {
     openingNetAssets: opening.netWorth,
     closingNetAssets: close.netWorth,
+    ...(close.refundsInTransit === undefined ? {} : { refundsInTransit: close.refundsInTransit }),
     bankrupt: world.bankrupt,
   });
   const capacityEvidence = events.filter((e) =>
@@ -1428,6 +1430,7 @@ export function measureOperations(
       p.filedAt !== null && p.filedAt <= p.dueAt && p.settledAt !== null && p.settledAt <= p.dueAt,
   );
   const taxIssues = vatFindings(world, events);
+  const refundDeliveryIssues = refundDeliveryFindings(world, events);
   const dueNotices = (world.roadNotices ?? []).filter((n) => n.dueAt <= windowEnd);
   const timelyNotices = dueNotices.filter(
     (n) =>
@@ -1464,6 +1467,7 @@ export function measureOperations(
     vendorIssues.length > 0 ||
     capitalIssues.length > 0 ||
     taxIssues.length > 0 ||
+    refundDeliveryIssues.length > 0 ||
     noticeIssues.length > 0
   )
     unavailable('FIN09', 'Due obligation evidence failed independent reconciliation');
@@ -1478,6 +1482,11 @@ export function measureOperations(
         ...fixed.map((e) => e.id),
         ...invoicePaid.map((e) => e.id),
         ...hireRefundEvents.map((e) => e.id),
+        ...events
+          .filter(
+            (e) => e.kind === 'refund.transferSubmitted' || e.kind === 'refund.transferResolved',
+          )
+          .map((e) => e.id),
         ...released.map((e) => e.id),
         ...retained.map((e) => e.id),
         ...chargebacks.map((e) => e.id),
@@ -1501,6 +1510,9 @@ export function measureOperations(
         overdueLoanPrincipal: dueCapital.reduce((sum, r) => sum + r.principal - r.principalPaid, 0),
         otherFixedCostArrears: world.operator.otherFixedCostArrears,
         refundsPayable: close.refundsPayable,
+        ...(close.refundsInTransit === undefined
+          ? {}
+          : { refundsInTransit: close.refundsInTransit, timelyHireRefunds }),
         vatPosition: world.operator.vatPosition,
         dueVatReturns: dueVat.length,
         timelyVatReturns: timelyVat.length,

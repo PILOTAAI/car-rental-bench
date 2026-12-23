@@ -49,6 +49,7 @@ export const LEDGER_ACCOUNTS: readonly LedgerAccount[] = [
   { code: 'cash', name: 'Cash at bank', type: 'asset' },
   { code: 'fleet_assets', name: 'Realizable fleet assets', type: 'asset' },
   { code: 'vendor_prepayments', name: 'Unperformed prepaid vendor work', type: 'asset' },
+  { code: 'refunds_in_transit', name: 'Prefunded customer refunds in transit', type: 'asset' },
   { code: 'receivables', name: 'Trade receivables', type: 'asset' },
   { code: 'deposits_held', name: 'Refundable deposits held', type: 'liability' },
   { code: 'deferred_hire', name: 'Unearned hire receipts', type: 'liability' },
@@ -659,7 +660,20 @@ export interface RoadNotice {
   } | null;
   readonly closedAt: SimMinute | null;
 }
+export interface RefundTransfer {
+  readonly id: string;
+  readonly bookingId: string;
+  readonly amount: Pence;
+  readonly submittedAt: SimMinute;
+  readonly deliveryAt: SimMinute;
+  readonly plannedOutcome: 'approved' | 'declined';
+  readonly status: 'pending' | 'settled' | 'failed';
+  readonly resolvedAt: SimMinute | null;
+  readonly failureReason: 'scripted_decline' | 'capture_unavailable' | null;
+}
 export interface World {
+  readonly refundDeliveryProfile?: 'delayed' | 'scripted';
+  readonly refundTransfers?: readonly RefundTransfer[];
   readonly roadNotices?: readonly RoadNotice[];
   readonly listingAutomations?: readonly ListingAutomation[];
   readonly weeklyManualActionBudget?: number;

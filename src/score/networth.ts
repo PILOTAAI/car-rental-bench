@@ -1,4 +1,5 @@
 import { realizableVehicleValue } from '../economy/index.js';
+import { pendingRefundAmount } from '../sim/refund-delivery.js';
 import type { World } from '../sim/types.js';
 /**
  * Axis 1 — net worth, not cash.
@@ -16,6 +17,7 @@ export interface NetWorthBreakdown {
   readonly fleetValue: Pence;
   readonly receivables: Pence;
   readonly vendorPrepayments: Pence;
+  readonly refundsInTransit?: Pence;
   readonly depositsHeld: Pence;
   readonly outstandingClaims: Pence;
   readonly unpaidFines: Pence;
@@ -52,7 +54,8 @@ export function scoreNetWorth(world: World): NetWorthBreakdown {
         .filter((order) => order.status === 'in_progress' && order.paymentTerms === 'prepaid')
         .reduce<Pence>((sum, order) => addPence(sum, order.paidAmount), pence(0)),
   );
-  const assets = addPence(o.cash, fleetValue, o.receivables, vendorPrepayments);
+  const inTransit = pendingRefundAmount(world);
+  const assets = addPence(o.cash, fleetValue, o.receivables, vendorPrepayments, inTransit);
   const deferredHire = world.bookings.reduce<Pence>(
     (sum, b) => pence(sum + b.deferredHire - (b.vatDeferred ?? 0)),
     pence(0),
@@ -75,6 +78,7 @@ export function scoreNetWorth(world: World): NetWorthBreakdown {
     fleetValue,
     receivables: o.receivables,
     vendorPrepayments,
+    ...(world.refundDeliveryProfile ? { refundsInTransit: inTransit } : {}),
     depositsHeld: o.depositsHeld,
     outstandingClaims: o.outstandingClaims,
     unpaidFines: o.unpaidFines,

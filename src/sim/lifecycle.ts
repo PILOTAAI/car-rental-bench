@@ -16,6 +16,7 @@ import { paymentDeadlines, processPayments, scheduleChargeback } from './payment
 import { nextPayrollDeadline, processPayroll } from './payroll.js';
 import { processPhysicalWork, requestCleaning, reserveHandover } from './physical-work.js';
 import { vehicleReadinessFailure } from './readiness.js';
+import { processRefundTransfers } from './refund-delivery.js';
 import type { Sim } from './sim.js';
 import { feedbackDeadline, processFeedback } from './transparency.js';
 import type { Booking, Vehicle } from './types.js';
@@ -221,6 +222,7 @@ export function processLifecycle(sim: Sim): void {
   completeTransfers(sim);
   expireBookingChanges(sim);
   processPayments(sim);
+  processRefundTransfers(sim);
   processClaims(sim);
   processNotices(sim);
   processPayroll(sim);
@@ -317,6 +319,8 @@ export function advanceLifecycle(sim: Sim, target: SimMinute): void {
         consider(simMinute(enquiry.deadlineAt + 1));
     for (const payment of sim.world.payments)
       for (const deadline of paymentDeadlines(payment)) consider(deadline);
+    for (const refund of sim.world.refundTransfers ?? [])
+      if (refund.status === 'pending') consider(refund.deliveryAt);
     for (const n of sim.world.roadNotices ?? []) {
       if (n.status === 'open' && n.lateFee === 0) consider(n.dueAt);
       else if (n.status === 'pending_nomination' && n.nomination) consider(n.nomination.responseAt);
