@@ -313,6 +313,9 @@ export function buildWorld(seed: number, config: BenchConfig): World {
     analytics: [],
     communicationProfile: config.communicationProfile,
     channelProfile: config.channelProfile,
+    marketingProfile: config.marketingProfile,
+    marketingBudget: roundPence(config.openingCash * 0.02),
+    campaigns: [],
     channelSync: [],
     channelListings:
       config.channelProfile === 'multi'

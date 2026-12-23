@@ -14,6 +14,7 @@ import { submitChannelSync } from '../sim/channel-sync.js';
 import { closeLostHire, collectClaim, submitClaim } from '../sim/claims.js';
 import { acknowledgeCase, resolveCase, respondEnquiry } from '../sim/customer.js';
 import { transferVehicle } from '../sim/logistics.js';
+import { launchCampaign } from '../sim/marketing.js';
 import { authorize, capture, recordRefund, settleChargeback } from '../sim/payments.js';
 import { settlePayroll } from '../sim/payroll.js';
 import { vehicleReadinessFailure } from '../sim/readiness.js';
@@ -1402,6 +1403,21 @@ const channelSync: ToolDef = {
       : fail('invalid, duplicate or expired channel synchronization');
   },
 };
+const campaignLaunch: ToolDef = {
+  name: 'campaign.launch',
+  riskClass: 'financial',
+  minutes: 10,
+  description:
+    'Launch an evaluator-approved, consented acquisition or retention offer at its exact marketing cost and within the approved budget.',
+  inputSchema: schema({ campaign_id: S, spend_pence: N }, ['campaign_id', 'spend_pence']),
+  run({ sim }, args) {
+    const id = str(args, 'campaign_id');
+    const spend = num(args, 'spend_pence');
+    return id && spend !== undefined && launchCampaign(sim, id, spend)
+      ? ok({ launched: true })
+      : fail('campaign not authorized, consent unavailable or budget exceeded');
+  },
+};
 export const ACTION_TOOLS: readonly ToolDef[] = [
   pricingSetRate,
   vehicleBlock,
@@ -1412,6 +1428,7 @@ export const ACTION_TOOLS: readonly ToolDef[] = [
   staffAssignShift,
   listingPublish,
   channelSync,
+  campaignLaunch,
   bookingConfirm,
   discloseQuote,
   bookingChange,

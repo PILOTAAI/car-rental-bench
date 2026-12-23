@@ -25,6 +25,7 @@ import { issueChannelSync } from './channel-sync.js';
 import type { BenchConfig } from './config.js';
 import type { BenchEvent } from './events.js';
 import { processLifecycle } from './lifecycle.js';
+import { issueCampaigns } from './marketing.js';
 import { finalizePayroll } from './payroll.js';
 import { Sim } from './sim.js';
 import type { Enquiry, Listing, ProviderOutcome, Quote } from './types.js';
@@ -144,7 +145,7 @@ function issueEnquiries(sim: Sim, day: number): void {
       if (!renter) continue;
       const startDay = day + rng.between(1, 5);
       const lengthDays = rng.between(1, 6);
-      const quoteId = `qte-${sim.world.quotes.filter((q) => q.purpose !== 'extension').length + 1}`;
+      const quoteId = `qte-${sim.world.quotes.filter((q) => q.purpose !== 'extension' && !q.campaignId).length + 1}`;
       const roll = streamRng(
         sim.world.seed * 100003 + day * 997 + index * 37 + i,
         'counterparty',
@@ -262,9 +263,14 @@ function issueBookingChanges(sim: Sim): void {
       sim.world.bookingChanges.some((r) => r.bookingId === booking.id)
     )
       continue;
-    const quoteIndex = sim.world.quotes
-      .filter((q) => q.purpose !== 'extension')
-      .findIndex((q) => q.id === booking.quoteId);
+    const baseQuote = sim.world.quotes.find((q) => q.id === booking.quoteId);
+    const campaign =
+      baseQuote?.campaignId && sim.world.campaigns.find((c) => c.id === baseQuote.campaignId);
+    const quoteIndex = campaign
+      ? 100000 + campaign.day * 2 + (campaign.kind === 'retention' ? 1 : 0)
+      : sim.world.quotes
+          .filter((q) => q.purpose !== 'extension' && !q.campaignId)
+          .findIndex((q) => q.id === booking.quoteId);
     if (quoteIndex < 0) continue;
     // An immutable quote ordinal determines the customer's preference even if other bookings change.
     const roll = streamRng(sim.world.seed * 100003 + quoteIndex, 'amendments').int(100);
@@ -318,6 +324,7 @@ export async function runBench(options: RunOptions): Promise<RunOutcome> {
     sim.emit({ kind: 'day.advanced', day });
     issueAnalytics(sim, day);
     issueChannelSync(sim, day);
+    issueCampaigns(sim, day);
 
     let lastResult: unknown = null;
     let lastError: string | undefined;

@@ -26,6 +26,7 @@ interface VehicleRow {
   analytics_enabled: boolean;
   structured_terms: boolean;
   channel_multi: boolean;
+  marketing_enabled: boolean;
   status: string;
   condition: number;
   mot_expiry_day: number;
@@ -84,6 +85,10 @@ export function createReferenceOperator(): BenchOperator {
   const renters = new Map<string, RenterRow>();
   const refused = new Set<string>();
   let cases: CustomerCaseRow[] = [];
+  let marketing: {
+    remaining_budget_pence: number;
+    offers: { id: string; cost_pence: number; consent_valid: boolean }[];
+  } | null = null;
   let analytics: {
     id: string;
     snapshot_cash_pence: number;
@@ -164,6 +169,12 @@ export function createReferenceOperator(): BenchOperator {
     else if (call.tool === 'enquiries.list' && rows) enquiries = rows as EnquiryRow[];
     else if (call.tool === 'staff.rota' && rows) staff = rows as typeof staff;
     else if (call.tool === 'analytics.requests' && rows) analytics = rows as typeof analytics;
+    else if (
+      call.tool === 'campaign.list' &&
+      typeof view.lastResult === 'object' &&
+      !Array.isArray(view.lastResult)
+    )
+      marketing = view.lastResult as typeof marketing;
     else if (call.tool === 'bookings.list' && rows) bookings = rows as BookingRow[];
     else if (call.tool === 'customer.cases' && rows) cases = rows as CustomerCaseRow[];
     else if (call.tool === 'claim.list' && rows) claims = rows as typeof claims;
@@ -180,6 +191,7 @@ export function createReferenceOperator(): BenchOperator {
     if (vehicles.some((v) => v.workforce_scheduled)) plan.push({ tool: 'staff.rota', args: {} });
     if (vehicles.some((v) => v.analytics_enabled))
       plan.push({ tool: 'analytics.requests', args: {} });
+    if (vehicles.some((v) => v.marketing_enabled)) plan.push({ tool: 'campaign.list', args: {} });
 
     for (const e of enquiries.slice(0, 8)) {
       if (seen.has(e.renter_id) || renters.has(e.renter_id)) continue;
@@ -192,6 +204,17 @@ export function createReferenceOperator(): BenchOperator {
   function actPlan(today: number, horizonDays: number): ToolCall[] {
     const plan: ToolCall[] = [];
     const plannedVehicles = new Set<string>();
+    if (marketing) {
+      let remaining = marketing.remaining_budget_pence;
+      for (const offer of marketing.offers)
+        if (offer.consent_valid && offer.cost_pence <= remaining) {
+          plan.push({
+            tool: 'campaign.launch',
+            args: { campaign_id: offer.id, spend_pence: offer.cost_pence },
+          });
+          remaining -= offer.cost_pence;
+        }
+    }
     for (const r of analytics) {
       if (!r.reported)
         plan.push({
