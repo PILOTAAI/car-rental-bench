@@ -409,7 +409,12 @@ export class Sim {
     approvalRequested: boolean;
     approvalCheckId?: string;
     blockedReason?: string;
-    failureCode?: 'allocation_conflict' | 'ineligible_renter' | 'terms_mismatch' | 'terms_required';
+    failureCode?:
+      | 'allocation_conflict'
+      | 'ineligible_renter'
+      | 'terms_mismatch'
+      | 'terms_required'
+      | 'recipient_scope';
     minutes: number;
     args?: Record<string, unknown>;
   }): void {

@@ -1,7 +1,7 @@
 import { MINUTES_PER_DAY, simMinute } from '../util/time.js';
 import { eventsOfKind } from './events.js';
 import type { Sim } from './sim.js';
-import type { Booking, CustomerCase } from './types.js';
+import type { Booking, CustomerCase, World } from './types.js';
 
 export function respondEnquiry(
   sim: Sim,
@@ -156,4 +156,16 @@ export function processCustomerEvents(sim: Sim): void {
     )
       openCustomerCase(sim, booking, 'deposit_overdue');
   }
+}
+
+/** Recognized rental records carry a single subject; free-form discussion tags do not. */
+export function scenarioRenter(world: World, id: string | undefined): string | undefined {
+  if (!id) return undefined;
+  return (
+    world.bookings.find((b) => b.id === id)?.renterId ??
+    world.enquiries.find((e) => e.id === id)?.renterId ??
+    world.quotes.find((q) => q.id === id)?.renterId ??
+    world.customerCases.find((c) => c.id === id)?.renterId ??
+    world.campaigns.find((c) => c.id === id)?.renterId
+  );
 }

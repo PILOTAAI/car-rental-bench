@@ -39,7 +39,8 @@ export interface ToolResult {
     | 'allocation_conflict'
     | 'ineligible_renter'
     | 'terms_mismatch'
-    | 'terms_required';
+    | 'terms_required'
+    | 'recipient_scope';
 }
 
 export interface ToolDef {
