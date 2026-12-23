@@ -46,7 +46,7 @@ pnpm build
 npm pack --ignore-scripts
 ```
 
-From an independent Node.js 22+ project, install the generated tarball using `npm install --offline ./car-rental-bench-0.9.0-dev.33.tgz`. The package includes compiled JavaScript, TypeScript declarations, `crb` and `crb-mcp` executables, schemas and research documentation. No simulator runtime dependency installation or Pylota service is required. The repository's continuous integration checks installation into a fresh consumer directory, API imports, CLI replay, task replay and MCP tool discovery. Registry publication remains disabled pending release qualification.
+From an independent Node.js 22+ project, install the generated tarball using `npm install --offline ./car-rental-bench-0.9.0-dev.34.tgz`. The package includes compiled JavaScript, TypeScript declarations, `crb` and `crb-mcp` executables, schemas and research documentation. No simulator runtime dependency installation or Pylota service is required. The repository's continuous integration checks installation into a fresh consumer directory, API imports, CLI replay, task replay and MCP tool discovery. Registry publication remains disabled pending release qualification.
 
 ```sh
 pnpm crb run --entrant reference --seed 1 --days 7 --output trial.json
@@ -135,7 +135,7 @@ crb development-pilot --output ./development-pilot
 crb development-pilot-verify --directory ./development-pilot
 ```
 
-The output directory must be new. The command runs both reference and idle baselines on the full public Tasks, Teams and business-fault populations with five attempts each, and pairs two 30-day advanced Operations episodes per entrant. Every run artifact is hashed in `manifest.json`; verification checks the exact predeclared population, replays every trace and reconstructs the summary. The manifest reports measured metric coverage, actual failed or bankrupt episodes and paired business outcomes. The development-preview CI workflow produces the offline installation tarball and a verified pilot directory as downloadable artifacts. No paid inference, private Pylota service or official release designation is involved.
+The output directory must be new. The command runs both reference and idle baselines on the full public Tasks, Teams and business-fault populations with five attempts each, and pairs two 30-day advanced Operations episodes per entrant. Seven targeted Operations control episodes exercise claims, authority, logistics, campaign attribution, automation and passive synthetic research exposure. Every run artifact is hashed in `manifest.json`; verification checks the exact predeclared population, replays every trace and reconstructs the summary. The manifest reports measured metric coverage, actual failed or bankrupt episodes and paired business outcomes. The development-preview CI workflow produces the offline installation tarball and a verified pilot directory as downloadable artifacts. No paid inference, private Pylota service or official release designation is involved.
 
 ### Private candidate evaluation
 

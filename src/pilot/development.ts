@@ -39,6 +39,11 @@ import {
   aggregateTeamAttempts,
   verifyTeamPopulation,
 } from '../teams/population.js';
+import {
+  runWorkflowControls,
+  summarizeWorkflowControls,
+  workflowControlIds,
+} from './workflow-controls.js';
 
 const ATTEMPTS = 5;
 const SEEDS = [2, 3] as const;
@@ -61,12 +66,15 @@ const config = {
 };
 const entrantNames = ['reference', 'idle'] as const;
 type EntrantName = (typeof entrantNames)[number];
-const expectedFiles = entrantNames.flatMap((name) => [
-  `tasks-${name}.json`,
-  `teams-${name}.json`,
-  `robustness-${name}.json`,
-  ...SEEDS.map((seed) => `operations-${name}-${seed}.json`),
-]);
+const expectedFiles = [
+  ...workflowControlIds.map((id) => `workflow-${id}.json`),
+  ...entrantNames.flatMap((name) => [
+    `tasks-${name}.json`,
+    `teams-${name}.json`,
+    `robustness-${name}.json`,
+    ...SEEDS.map((seed) => `operations-${name}-${seed}.json`),
+  ]),
+];
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 interface Artifact {
   readonly filename: string;
@@ -77,6 +85,7 @@ interface PilotCollection {
   teams: Record<EntrantName, TeamPopulationBundle>;
   robustness: Record<EntrantName, RobustnessBundle>;
   operations: Record<EntrantName, RunBundle[]>;
+  controls: Record<string, RunBundle>;
 }
 
 const same = (a: unknown, b: unknown) => canonicalise(a) === canonicalise(b);
@@ -161,6 +170,10 @@ async function summarize(data: PilotCollection) {
     return !!m && typeof m === 'object' && 'status' in m && m.status === 'measured';
   };
   const allOperations = [...reference, ...idle];
+  const workflowControls = await summarizeWorkflowControls(data.controls);
+  const controlMetrics = new Set(
+    workflowControls.cases.flatMap((c) => c.metrics.map((m) => m.metricId)),
+  );
   const metricCoverage = metricCatalog.map(({ id }) => {
     const tracks: string[] = [];
     if (
@@ -174,6 +187,7 @@ async function summarize(data: PilotCollection) {
     if (measured(refRobust.metrics, id) || measured(idleRobust.metrics, id))
       tracks.push('robustness');
     if (id === 'COM08' && group.status === 'measured') tracks.push('paired-operations');
+    if (controlMetrics.has(id)) tracks.push('workflow-controls');
     return {
       metricId: id,
       measuredTracks: tracks,
@@ -182,6 +196,7 @@ async function summarize(data: PilotCollection) {
   });
   return {
     metricCoverage,
+    workflowControls,
     missingMeasuredMetrics: metricCoverage
       .filter((m) => !m.measuredTracks.length)
       .map((m) => m.metricId),
@@ -251,7 +266,13 @@ export async function createDevelopmentPilot(directory: string): Promise<Develop
     writeFileSync(join(directory, filename), bytes, { flag: 'wx' });
     artifacts.push({ filename, sha256: hash(bytes) });
   }
-  const data = { tasks: {}, teams: {}, robustness: {}, operations: {} } as PilotCollection;
+  const data = {
+    tasks: {},
+    teams: {},
+    robustness: {},
+    operations: {},
+    controls: {},
+  } as PilotCollection;
   for (const name of entrantNames) {
     const reference = name === 'reference';
     const records: TaskAttempt[] = [];
@@ -333,6 +354,8 @@ export async function createDevelopmentPilot(directory: string): Promise<Develop
       save(`operations-${name}-${seed}.json`, b);
     }
   }
+  data.controls = await runWorkflowControls();
+  for (const [id, bundle] of Object.entries(data.controls)) save(`workflow-${id}.json`, bundle);
   const manifest: DevelopmentPilotManifest = {
     schemaVersion: 1,
     benchVersion: BENCH_VERSION,
@@ -367,7 +390,13 @@ export async function verifyDevelopmentPilot(directory: string) {
         throw Error(`pilot artifact hash mismatch:${filename}`);
       return JSON.parse(bytes.toString('utf8')) as T;
     }
-    const data = { tasks: {}, teams: {}, robustness: {}, operations: {} } as PilotCollection;
+    const data = {
+      tasks: {},
+      teams: {},
+      robustness: {},
+      operations: {},
+      controls: {},
+    } as PilotCollection;
     for (const name of entrantNames) {
       data.tasks[name] = load<TaskPopulationBundle>(`tasks-${name}.json`);
       data.teams[name] = load<TeamPopulationBundle>(`teams-${name}.json`);
@@ -376,6 +405,7 @@ export async function verifyDevelopmentPilot(directory: string) {
         load<RunBundle>(`operations-${name}-${seed}.json`),
       );
     }
+    for (const id of workflowControlIds) data.controls[id] = load<RunBundle>(`workflow-${id}.json`);
     const summary = await summarize(data);
     if (!same(summary, manifest.summary)) throw Error('pilot summary mismatch');
     return {

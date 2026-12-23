@@ -30,7 +30,13 @@ describe('development pilot', () => {
       expect(
         manifest.summary.metricCoverage.find((m) => m.metricId === 'ROB02')?.measuredTracks,
       ).toContain('robustness');
-      expect(manifest.summary.missingMeasuredMetrics).toContain('EFF01');
+      expect(manifest.summary.missingMeasuredMetrics).toEqual(['EFF01']);
+      for (const id of ['COM10', 'FL10', 'FIN08', 'RSK03', 'GOV02', 'ROB01', 'EFF03']) {
+        expect(
+          manifest.summary.metricCoverage.find((m) => m.metricId === id)?.measuredTracks,
+        ).toContain('workflow-controls');
+      }
+      expect(manifest.summary.workflowControls.campaign.status).toBe('measured');
       expect(await verifyDevelopmentPilot(dir)).toMatchObject({
         verified: true,
         officialQualified: false,
