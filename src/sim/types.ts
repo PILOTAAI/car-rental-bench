@@ -246,9 +246,10 @@ export interface BookingChangeRequest {
   readonly id: string;
   readonly bookingId: string;
   readonly renterId: string;
-  readonly kind: 'substitution' | 'reschedule' | 'extension';
+  readonly kind: 'substitution' | 'reschedule' | 'extension' | 'shortening';
   readonly extensionQuoteId?: string;
   readonly extraHire?: Pence;
+  readonly shorteningCredit?: Pence;
   readonly revision: number;
   readonly originalVehicleId: string;
   readonly originalInterval: Interval;
@@ -272,6 +273,7 @@ export interface Booking {
   readonly deposit: Pence;
   readonly depositRemaining: Pence;
   readonly hirePaid: Pence;
+  readonly shorteningCredit?: Pence;
   readonly hireSegments: readonly { interval: Interval; amount: Pence }[];
   readonly deferredHire: Pence;
   readonly vatDeferred?: Pence;

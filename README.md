@@ -46,7 +46,7 @@ pnpm build
 npm pack --ignore-scripts
 ```
 
-From an independent Node.js 22+ project, install the generated tarball using `npm install --offline ./car-rental-bench-0.9.0-dev.35.tgz`. The package includes compiled JavaScript, TypeScript declarations, `crb` and `crb-mcp` executables, schemas and research documentation. No simulator runtime dependency installation or Pylota service is required. The repository's continuous integration checks installation into a fresh consumer directory, API imports, CLI replay, task replay and MCP tool discovery. Registry publication remains disabled pending release qualification.
+From an independent Node.js 22+ project, install the generated tarball using `npm install --offline ./car-rental-bench-0.9.0-dev.36.tgz`. The package includes compiled JavaScript, TypeScript declarations, `crb` and `crb-mcp` executables, schemas and research documentation. No simulator runtime dependency installation or Pylota service is required. The repository's continuous integration checks installation into a fresh consumer directory, API imports, CLI replay, task replay and MCP tool discovery. Registry publication remains disabled pending release qualification.
 
 ```sh
 pnpm crb run --entrant reference --seed 1 --days 7 --output trial.json
@@ -67,7 +67,7 @@ Task summaries report strict pass rates, pass^5 when at least five attempts per 
 
 Use `--payment-profile scripted` with `crb run` to exercise deterministic delayed authorization, declines, partial approvals, expirations and chargebacks. The default `instant` profile retains immediate authorization for existing development workflows. Provider behavior is synthetic and awaits operator calibration.
 
-The 156 development task variants cover thirty-nine deterministic scenario families. The metric catalog enumerates all 66 specified metrics and reports unavailable or unimplemented evidence explicitly. Official qualification is disabled until the full protocol and reviewed task population exist.
+The 160 development task variants cover forty deterministic scenario families. The metric catalog enumerates all 66 specified metrics and reports unavailable or unimplemented evidence explicitly. Official qualification is disabled until the full protocol and reviewed task population exist.
 
 Use `--branches 2` on the Operations CLI or MCP server to simulate separate branch demand, reserved parking capacity and paid vehicle relocation. The default is one branch. Use `--safety-profile scripted` to introduce timed manufacturer recalls, stale telemetry and independent repair/observation evidence. Use `--workforce-profile scheduled --staff-count 4` to enable branch-qualified roster capacity for cleaning and pickup work; the default retains automatic cleaning. Transfers use an external synthetic carrier; customer delivery/collection and calibrated routing remain pending.
 

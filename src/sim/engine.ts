@@ -339,7 +339,16 @@ function issueBookingChanges(sim: Sim): void {
         { start: booking.interval.start, end: simMinute(booking.interval.end + MINUTES_PER_DAY) },
         outcome,
       );
-    } else if (booking.status === 'confirmed' && booking.interval.start > expiry && roll < 6)
+    } else if (
+      roll >= 24 &&
+      roll < 30 &&
+      booking.interval.end - booking.interval.start > MINUTES_PER_DAY
+    )
+      recordChangeRequest(sim, booking.id, 'shortening', expiry, {
+        start: booking.interval.start,
+        end: simMinute(booking.interval.end - MINUTES_PER_DAY),
+      });
+    else if (booking.status === 'confirmed' && booking.interval.start > expiry && roll < 6)
       recordChangeRequest(sim, booking.id, 'substitution', expiry);
     else if (booking.status === 'confirmed' && booking.interval.start > expiry && roll < 12)
       recordChangeRequest(sim, booking.id, 'reschedule', expiry, {

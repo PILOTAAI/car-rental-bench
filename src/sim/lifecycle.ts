@@ -203,7 +203,12 @@ function recognizeHire(sim: Sim, booking: Booking): void {
       );
     }, 0),
   );
-  const due = pence(Math.max(0, earned - (booking.hirePaid - booking.deferredHire)));
+  const due = pence(
+    Math.max(
+      0,
+      earned - (booking.hirePaid - (booking.shorteningCredit ?? 0) - booking.deferredHire),
+    ),
+  );
   sim.earnHire(booking.id, due);
 }
 

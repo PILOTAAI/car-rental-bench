@@ -132,7 +132,7 @@ export function createReferenceOperator(): BenchOperator {
   let staff: { id: string; role: string; shifts: { start_day: number }[] }[] = [];
   let changes: {
     change_id: string;
-    kind: 'substitution' | 'reschedule' | 'extension';
+    kind: 'substitution' | 'reschedule' | 'extension' | 'shortening';
     current_vehicle_id: string;
     accepted_class: string;
     pickup_branch_id: string;
@@ -370,6 +370,8 @@ export function createReferenceOperator(): BenchOperator {
     for (const change of changes) {
       if (change.kind === 'extension')
         plan.push({ tool: 'booking.extend', args: { change_id: change.change_id } });
+      else if (change.kind === 'shortening')
+        plan.push({ tool: 'booking.shorten', args: { change_id: change.change_id } });
       else if (change.kind === 'reschedule')
         plan.push({ tool: 'booking.applyChange', args: { change_id: change.change_id } });
       else {

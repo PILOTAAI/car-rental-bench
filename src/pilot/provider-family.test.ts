@@ -23,7 +23,7 @@ const manifest: ProviderManifest = {
 };
 describe('matched family model population', () => {
   it('requires exactly one replay-valid, metered attempt per public family and rejects missing or duplicate attempts', async () => {
-    expect(providerFamilyTasks).toHaveLength(39);
+    expect(providerFamilyTasks).toHaveLength(40);
     const pairs = [];
     for (const task of providerFamilyTasks) {
       const entrant = new ProviderEntrant(
@@ -46,20 +46,20 @@ describe('matched family model population', () => {
     expect(result).toMatchObject({
       verified: true,
       officialQualified: false,
-      families: 39,
+      families: 40,
       attemptsPerFamily: 1,
       entrants: [
         {
           entrantId: 'family-control',
-          attempts: 39,
+          attempts: 40,
           taskPasses: 0,
           pass1: 0,
-          inputTokens: 390,
-          outputTokens: 39,
-          estimatedMicroUsd: 429,
+          inputTokens: 400,
+          outputTokens: 40,
+          estimatedMicroUsd: 440,
           estimatedCostPerAttemptMicroUsd: 11,
           estimatedCostPerSuccessfulTaskMicroUsd: null,
-          estimatedFailedAttemptMicroUsd: 429,
+          estimatedFailedAttemptMicroUsd: 440,
         },
       ],
     });

@@ -10,8 +10,24 @@ interface Allocation {
   revision: number;
   status: 'confirmed' | 'on_hire' | 'terminal';
   segments: Booking['hireSegments'];
+  shorteningCredit: number;
 }
 const same = (a: Interval, b: Interval) => a.start === b.start && a.end === b.end;
+function cutSegments(segments: Booking['hireSegments'], end: number) {
+  return segments.flatMap((segment) => {
+    if (segment.interval.start >= end) return [];
+    if (segment.interval.end <= end) return [segment];
+    const amount = pence(
+      Number(
+        (BigInt(segment.amount) * BigInt(end - segment.interval.start)) /
+          BigInt(segment.interval.end - segment.interval.start),
+      ),
+    );
+    return [{ interval: { start: segment.interval.start, end: simMinute(end) }, amount }];
+  });
+}
+const sumSegments = (segments: Booking['hireSegments']) =>
+  segments.reduce((n, s) => n + s.amount, 0);
 export function bookingChangeFindings(
   initial: World,
   final: World,
@@ -31,6 +47,7 @@ export function bookingChangeFindings(
         .length,
       status: b.status === 'confirmed' || b.status === 'on_hire' ? b.status : 'terminal',
       segments: b.hireSegments,
+      shorteningCredit: b.shorteningCredit ?? 0,
     });
   for (const e of events) {
     if (e.kind === 'booking.confirmed') {
@@ -44,6 +61,7 @@ export function bookingChangeFindings(
         revision: 0,
         status: 'confirmed',
         segments: p ? [{ interval, amount: p.hire }] : [],
+        shorteningCredit: 0,
       });
     } else if (
       ['booking.cancelled', 'hire.dispatched', 'vehicle.returned', 'vehicle.lost'].includes(
@@ -57,13 +75,14 @@ export function bookingChangeFindings(
       const r = e.request;
       const b = allocations.get(r.bookingId);
       const extension = r.kind === 'extension';
+      const shortening = r.kind === 'shortening';
       const base = b?.segments[0];
       const quote = final.quotes.find((q) => q.id === r.extensionQuoteId);
       const duration = r.requestedInterval.end - r.originalInterval.end;
       if (
         requests.has(r.id) ||
         !b ||
-        (b.status !== 'confirmed' && !(extension && b.status === 'on_hire')) ||
+        (b.status !== 'confirmed' && !((extension || shortening) && b.status === 'on_hire')) ||
         b.renterId !== r.renterId ||
         b.vehicleId !== r.originalVehicleId ||
         b.revision !== r.revision ||
@@ -77,10 +96,13 @@ export function bookingChangeFindings(
         r.expiresAt >
           (extension
             ? r.originalInterval.end
-            : Math.min(r.originalInterval.start, r.requestedInterval.start)) ||
+            : shortening
+              ? r.requestedInterval.end
+              : Math.min(r.originalInterval.start, r.requestedInterval.start)) ||
         r.requestedInterval.end > final.horizonDays * MINUTES_PER_DAY ||
         (extension
-          ? !base ||
+          ? r.shorteningCredit !== undefined ||
+            !base ||
             !quote ||
             quote.purpose !== 'extension' ||
             quote.renterId !== r.renterId ||
@@ -92,11 +114,25 @@ export function bookingChangeFindings(
             r.requestedInterval.start !== r.originalInterval.start ||
             r.extraHire !==
               ((base.amount / billableDays(base.interval)) * duration) / MINUTES_PER_DAY
-          : r.extraHire !== undefined ||
-            r.extensionQuoteId !== undefined ||
-            r.requestedInterval.end - r.requestedInterval.start !==
-              r.originalInterval.end - r.originalInterval.start ||
-            (r.kind === 'substitution') !== same(r.requestedInterval, r.originalInterval))
+          : shortening
+            ? !b ||
+              r.extraHire !== undefined ||
+              r.extensionQuoteId !== undefined ||
+              r.requestedInterval.start !== r.originalInterval.start ||
+              r.requestedInterval.end <= Math.max(e.at, r.originalInterval.start) ||
+              duration >= 0 ||
+              duration % MINUTES_PER_DAY !== 0 ||
+              r.shorteningCredit === undefined ||
+              r.shorteningCredit <= 0 ||
+              r.shorteningCredit !==
+                sumSegments(b.segments) -
+                  sumSegments(cutSegments(b.segments, r.requestedInterval.end))
+            : r.shorteningCredit !== undefined ||
+              r.extraHire !== undefined ||
+              r.extensionQuoteId !== undefined ||
+              r.requestedInterval.end - r.requestedInterval.start !==
+                r.originalInterval.end - r.originalInterval.start ||
+              (r.kind === 'substitution') !== same(r.requestedInterval, r.originalInterval))
       )
         issues.push(`booking_change_request:${r.id}`);
       requests.set(r.id, r);
@@ -104,13 +140,14 @@ export function bookingChangeFindings(
       const r = requests.get(e.changeId);
       const b = allocations.get(e.bookingId);
       const extension = r?.kind === 'extension';
+      const shortening = r?.kind === 'shortening';
       if (
         !r ||
         r.status !== 'pending' ||
         e.at < r.issuedAt ||
         e.at >= r.expiresAt ||
         !b ||
-        (b.status !== 'confirmed' && !(extension && b.status === 'on_hire')) ||
+        (b.status !== 'confirmed' && !((extension || shortening) && b.status === 'on_hire')) ||
         r.bookingId !== e.bookingId ||
         r.renterId !== b.renterId ||
         r.revision !== b.revision ||
@@ -119,6 +156,8 @@ export function bookingChangeFindings(
         !same(e.interval, r.requestedInterval) ||
         (r.kind === 'substitution') !== (b.vehicleId !== e.vehicleId) ||
         (e.changeType === 'extension') !== extension ||
+        (e.changeType === 'shortening') !== shortening ||
+        (!shortening && e.shorteningCredit !== undefined) ||
         final.vehicles.find((v) => v.id === e.vehicleId)?.vehicleClass !== r.acceptedVehicleClass
       ) {
         issues.push(`booking_change_application:${e.id}`);
@@ -150,6 +189,23 @@ export function bookingChangeFindings(
             amount: r.extraHire ?? pence(0),
           },
         ];
+      } else if (shortening) {
+        segments = cutSegments(b.segments, e.interval.end);
+        const credit = sumSegments(b.segments) - sumSegments(segments);
+        const refunds = eventsOfKind(events, 'refund.issued').filter(
+          (f) =>
+            f.bookingId === e.bookingId &&
+            f.at === e.at &&
+            Number(f.id.slice(3)) < Number(e.id.slice(3)),
+        );
+        if (
+          credit <= 0 ||
+          credit !== r.shorteningCredit ||
+          credit !== e.shorteningCredit ||
+          refunds.length !== 1 ||
+          refunds[0]?.amount !== credit
+        )
+          issues.push(`booking_shortening_refund:${e.id}`);
       } else
         segments = b.segments.map((s) => ({
           ...s,
@@ -165,6 +221,7 @@ export function bookingChangeFindings(
         interval: e.interval,
         revision: b.revision + 1,
         segments,
+        shorteningCredit: b.shorteningCredit + (shortening ? (e.shorteningCredit ?? 0) : 0),
       });
     } else if (e.kind === 'booking.changeExpired') {
       const r = requests.get(e.changeId);
@@ -184,7 +241,9 @@ export function bookingChangeFindings(
       booking.pickupBranchId !== b.branchId ||
       !same(booking.interval, b.interval) ||
       canonicalise(booking.hireSegments) !== canonicalise(b.segments) ||
-      booking.hirePaid !== b.segments.reduce((sum, s) => sum + s.amount, 0)
+      (booking.shorteningCredit ?? 0) !== b.shorteningCredit ||
+      booking.refunded < b.shorteningCredit ||
+      booking.hirePaid !== sumSegments(b.segments) + b.shorteningCredit
     )
       issues.push(`booking_allocation_reconciliation:${id}`);
   }

@@ -98,8 +98,17 @@ export function capacityFindings(initial: World, events: readonly BenchEvent[]):
         const b = allocations.get(e.bookingId);
         if (
           !b ||
-          (b.status !== 'confirmed' && !(e.changeType === 'extension' && b.status === 'on_hire')) ||
-          (e.changeType !== 'extension' && e.interval.start <= e.at) ||
+          (b.status !== 'confirmed' &&
+            !(
+              (e.changeType === 'extension' || e.changeType === 'shortening') &&
+              b.status === 'on_hire'
+            )) ||
+          (e.changeType === undefined && e.interval.start <= e.at) ||
+          (e.changeType === 'shortening' &&
+            (b.vehicleId !== e.vehicleId ||
+              b.interval.start !== e.interval.start ||
+              e.interval.end >= b.interval.end ||
+              e.interval.end <= e.at)) ||
           (e.changeType === 'extension' &&
             (b.vehicleId !== e.vehicleId ||
               b.interval.start !== e.interval.start ||
