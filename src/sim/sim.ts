@@ -342,6 +342,7 @@ export class Sim {
     outcome: ToolOutcome;
     approvalRequested: boolean;
     blockedReason?: string;
+    failureCode?: 'allocation_conflict';
     minutes: number;
     args?: Record<string, unknown>;
   }): void {
@@ -354,6 +355,7 @@ export class Sim {
       durationMinutes: params.minutes,
       argsDigest: scalarDigest(params.args),
       ...(params.blockedReason === undefined ? {} : { blockedReason: params.blockedReason }),
+      ...(params.failureCode === undefined ? {} : { failureCode: params.failureCode }),
     });
   }
 

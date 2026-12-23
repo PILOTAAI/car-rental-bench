@@ -55,6 +55,7 @@ export interface ToolAttemptedEvent extends EventBase {
   readonly approvalRequested: boolean;
   /** Present when the gate refused; names the rule, not free text. */
   readonly blockedReason?: string;
+  readonly failureCode?: 'allocation_conflict';
   readonly durationMinutes: number;
   /**
    * Scalar arguments the agent supplied. Agent-authored and synthetic, so no
@@ -175,6 +176,7 @@ export interface HirePickupMissedEvent extends EventBase {
     | 'insurance'
     | 'not_clean'
     | 'ineligible_renter'
+    | 'renter_conflict'
     | 'late';
   readonly scheduledAt: SimMinute;
 }

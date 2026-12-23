@@ -97,7 +97,8 @@ export function applyBookingChange(sim: Sim, changeId: string, vehicleId?: strin
         ['confirmed', 'on_hire', 'overdue'].includes(b.status) &&
         ((b.vehicleId === selected &&
           overlapsWithBuffer(b.interval, want, sim.config.turnaroundBufferMinutes)) ||
-          (b.renterId === booking.renterId && overlapsWithBuffer(b.interval, want, 0))),
+          (b.renterId === booking.renterId &&
+            (b.status === 'overdue' || overlapsWithBuffer(b.interval, want, 0)))),
     )
   )
     return 'requested allocation conflicts';

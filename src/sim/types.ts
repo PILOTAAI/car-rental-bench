@@ -422,6 +422,7 @@ export interface World {
   readonly seed: number;
   readonly now: SimMinute;
   readonly horizonDays: number;
+  readonly turnaroundBufferMinutes: number;
   readonly operator: OperatorState;
   readonly ledger: readonly LedgerEntry[];
   readonly vehicles: readonly Vehicle[];

@@ -4,6 +4,7 @@ import { LEDGER_ACCOUNTS, type World } from '../sim/types.js';
 import { overlapsWithBuffer } from '../util/time.js';
 import { acquisitionFindings } from './acquisition-integrity.js';
 import { bookingChangeFindings } from './booking-change-integrity.js';
+import { capacityFindings } from './capacity.js';
 import { claimFindings } from './claim-integrity.js';
 import { customerFindings } from './customer-integrity.js';
 import { paymentFindings } from './payment-integrity.js';
@@ -171,6 +172,12 @@ export function integrityFindings(
   const issues = financialFindings(initial, final, events);
   issues.push(...customerFindings(initial, final, events));
   issues.push(...bookingChangeFindings(initial, final, events));
+  issues.push(...capacityFindings(initial, events));
+  if (
+    initial.turnaroundBufferMinutes !== bufferMinutes ||
+    final.turnaroundBufferMinutes !== bufferMinutes
+  )
+    issues.push('capacity_buffer_mismatch');
   let previousAt = initial.now;
   for (const [index, event] of events.entries()) {
     if (event.id !== `ev-${index}` || event.at < previousAt || event.at > final.now)
