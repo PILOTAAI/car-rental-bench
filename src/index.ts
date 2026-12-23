@@ -31,3 +31,5 @@ export * from './pilot/human-family.js';
 export * from './protected/cases.js';
 export * from './protected/corpus-store.js';
 export * from './protected/remote-entrant.js';
+
+export * from './teams/provider-operations.js';

@@ -139,6 +139,21 @@ try {
   assert.equal(providerResult.observedProviderUsage.estimatedMicroUsd, 11);
   assert.equal(providerResult.observedProviderUsage.inputTokens, 10);
   assert.equal(JSON.parse(run(bin, ['provider-usage-verify', '--bundle', 'model-task.json', '--usage', 'model-usage.json'], consumer)).verified, true);
+  const providerActor = JSON.parse(readFileSync(join(consumer, 'provider.json'), 'utf8'));
+  writeFileSync(join(consumer, 'provider-team.json'), JSON.stringify({
+    id:'provider-team-smoke',maxTeamTurns:10,maxTurnsPerDay:10,scopes:{fleet:['fleet.list']},
+    actors:{coordinator:{...providerActor,id:'metered-coordinator'},fleet:{...providerActor,id:'metered-fleet'}},
+    budget:{requests:2,observedTokens:2000,estimatedMicroUsd:2000},
+  }));
+  writeFileSync(join(consumer, 'provider-team-keys.json'),JSON.stringify({coordinator:'CRB_PACKAGE_TEST_KEY',fleet:'CRB_PACKAGE_TEST_KEY'}));
+  const providerTeamResult = JSON.parse(run(process.execPath, [
+    '--import', mockProvider, join(installed, 'dist/src/cli/bench.js'), 'team-provider-run',
+    '--days','1','--team-manifest','provider-team.json','--role-key-environments','provider-team-keys.json','--output','metered-team.json',
+  ],consumer));
+  assert.equal(providerTeamResult.verified,true);
+  assert.equal(providerTeamResult.requests,1);
+  assert.equal(providerTeamResult.estimatedMicroUsd,11);
+  assert.equal(JSON.parse(run(bin,['team-provider-verify','--bundle','metered-team.json'],consumer)).verified,true);
   const familyPlan = JSON.parse(run(bin, ['provider-family-plan'], consumer));
   assert.equal(familyPlan.tasks.length, 40);
   assert.equal(new Set(familyPlan.tasks.map(task => task.family)).size, 40);

@@ -180,3 +180,16 @@ crb private-human-verify --manifest ./review-manifest.json --evidence-dir ./evid
 ```
 
 The assignment index is a JSON array of relative paths to every planned private result. The verifier reconciles the exact roster, independently replays each business attempt, verifies the interaction clock and trace binding, and reports pass^1, pass^5 (when five attempts are present), failed workload and time per attempted/successful case. The evidence remains candidate-tier until qualified by the independent evaluator, with genuine participants, reviewed scenarios, labor-cost records and signed official evidence.
+
+
+### Metered multi-model Operations team
+
+The provider team manifest uses the same role scopes, coordinator and common team-turn limits, with a frozen provider manifest per actor and a `budget` object containing `requests`, `observedTokens` and `estimatedMicroUsd`. Each role has its own model identity and preallocated request, token and inferred-spend limit. The sum of all role ceilings must fit the common envelope before any inference request. Supply a separate JSON role-to-environment-variable mapping for provider credentials; the evidence contains no credential values. OpenAI, Anthropic, Z.ai, Cloudflare AI Gateway, Fireworks, Together and Vercel use their existing model-only transport contracts.
+
+```sh
+crb team-provider-run --team-manifest ./provider-team.json --role-key-environments ./roles.json \
+  --days 30 --seed 42 --max-actions 2000 --output ./metered-team.json
+crb team-provider-verify --bundle ./metered-team.json
+```
+
+Every role receives only its allowed controls and allocated business tool descriptor. The verifier independently replays the entire team and simulator, binds each role to its provider configuration and trace, recomputes native metering, rejects duplicate requests across roles and counts unused roles at zero cost. It reports requests, tokens, estimated microdollars and USD by model and role, total cost per business action and completed work item, and retains metered identity or observed-budget breaches as rejected results. The preallocated budgets stop new requests once exhausted; an unexpectedly large response can breach an observed token or estimated-cost ceiling and is retained as a rejected observation. Use independently enforced provider spend controls and reconciled provider billing for actual cost and official EFF01 evidence. Tests use synthetic responses; no claim of live multi-role model performance follows from these controls.
