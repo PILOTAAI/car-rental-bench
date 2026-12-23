@@ -1,7 +1,12 @@
 import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
-import type { BenchOperator, OperatorView, ToolCall } from '../sim/engine.js';
+import {
+  type BenchOperator,
+  type OperatorView,
+  type ToolCall,
+  validateOperatorAction,
+} from '../sim/engine.js';
 import { canonicalise } from '../sim/events.js';
 import type { TaskView } from '../tasks/development.js';
 import { mcpToolDescriptors } from '../tools/index.js';
@@ -34,21 +39,7 @@ function validate(value: ProcessEntrantManifest) {
 }
 function parseAction(line: string): ToolCall | null {
   if (line.length > 64000) throw Error('entrant reply exceeds limit');
-  const value: unknown = JSON.parse(line);
-  if (value === null) return null;
-  if (typeof value !== 'object' || !value || Array.isArray(value))
-    throw Error('invalid entrant reply');
-  const record = value as Record<string, unknown>;
-  if (
-    Object.keys(record).length !== 2 ||
-    typeof record.tool !== 'string' ||
-    !record.tool ||
-    typeof record.args !== 'object' ||
-    record.args === null ||
-    Array.isArray(record.args)
-  )
-    throw Error('invalid entrant tool call');
-  return { tool: record.tool, args: record.args as Record<string, unknown> };
+  return validateOperatorAction(JSON.parse(line));
 }
 /** Developer-owned JSONL process adapter. Official runs additionally need evaluator-hosted isolation and audited usage. */
 export class ProcessEntrant implements BenchOperator {

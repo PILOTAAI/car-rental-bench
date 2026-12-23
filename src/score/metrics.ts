@@ -7,6 +7,7 @@ import { pence } from '../util/money.js';
 import { MINUTES_PER_DAY } from '../util/time.js';
 import { acquisitionFindings } from './acquisition-integrity.js';
 import { analyticsFindings, analyticsMetrics } from './analytics-integrity.js';
+import { approvalGovernance } from './approval-governance.js';
 import { bookingChangeFindings } from './booking-change-integrity.js';
 import { capacityFindings } from './capacity.js';
 import { channelFindings, channelMetrics } from './channel-integrity.js';
@@ -145,6 +146,7 @@ export function measureOperations(
   events: readonly BenchEvent[],
   windowEnd: number,
   runtime?: RuntimeEvidence,
+  gates: 'none' | 'approval-gate' = 'none',
 ): MetricRecord[] {
   if (!Number.isSafeInteger(windowEnd) || windowEnd < 0) throw Error('invalid metric window');
   const window = { start: 0, end: windowEnd };
@@ -188,6 +190,18 @@ export function measureOperations(
       reason,
       ...(details ? { details } : {}),
     });
+  const governance = approvalGovernance(events, gates);
+  if (gates === 'none' && governance.attempts === 0 && governance.findings === 0)
+    unavailable('GOV02', 'Authority gate is inactive in this run');
+  else
+    put(
+      'GOV02',
+      'authorization evidence findings',
+      governance.findings,
+      governance.attempts === 0 && governance.findings === 0 ? 0 : null,
+      governance.evidence,
+      governance.details,
+    );
   const analysis = analyticsMetrics(world, events, windowEnd);
   const analyticsIssues = analyticsFindings(initial, world, events);
   if (initial.analyticsProfile === 'basic') {

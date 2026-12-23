@@ -43,7 +43,7 @@
       ],
       "properties": {
         "protocol": {
-          "const": "crb-development-0.9.13"
+          "const": "crb-development-0.9.14"
         },
         "configHash": {
           "type": "string",
@@ -124,7 +124,8 @@
                       },
                       "args": {
                         "type": "object"
-                      }
+                      },
+                      "approvalId": { "type": "string", "minLength": 1, "maxLength": 128 }
                     }
                   }
                 ]
