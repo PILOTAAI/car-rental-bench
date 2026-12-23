@@ -74,6 +74,17 @@ try {
     consumer,
   );
   assert.equal(JSON.parse(run(bin, ['replay', '--bundle', 'run.json'], consumer)).verified, true);
+  run(bin,['run','--seed','2','--days','1','--entrant','trivial','--output','calibration-run-2.json'],consumer);
+  const calibrationFirst=JSON.parse(readFileSync(join(consumer,'run.json'),'utf8'));
+  const calibrationMetric=calibrationFirst.report.metrics.find(metric=>metric.metricId==='FL01');
+  assert.equal(calibrationMetric.status,'measured');
+  const {seed:calibrationSeed,attempt:calibrationAttempt,...calibrationConfiguration}=calibrationFirst.cell;
+  writeFileSync(join(consumer,'calibration-definition.json'),JSON.stringify({configuration:calibrationConfiguration,cells:[{seed:calibrationSeed,attempt:calibrationAttempt},{seed:2,attempt:1}],minimumClusters:2,metrics:[{metricId:'FL01',metricVersion:calibrationMetric.metricVersion,unit:calibrationMetric.unit,minimumExposure:1,meanTolerance:0,quantileTolerance:0}]}));
+  writeFileSync(join(consumer,'calibration-observed.json'),JSON.stringify({schemaVersion:1,profileId:'synthetic-control',sourceType:'synthetic_control',sourceDigest:'a'.repeat(64),windowDays:1,rows:['operator-a','operator-b'].map(operatorRef=>({operatorRef,metricId:'FL01',metricVersion:calibrationMetric.metricVersion,unit:calibrationMetric.unit,value:calibrationMetric.value,exposure:calibrationMetric.exposure,sourceDigest:'b'.repeat(64)}))}));
+  writeFileSync(join(consumer,'calibration-index.json'),JSON.stringify(['run.json','calibration-run-2.json']));
+  run(bin,['calibration-plan','--definition','calibration-definition.json','--observed','calibration-observed.json','--output','calibration-plan.json'],consumer);
+  const calibration=JSON.parse(run(bin,['calibration-verify','--plan','calibration-plan.json','--observed','calibration-observed.json','--population','calibration-index.json'],consumer));
+  assert.equal(calibration.verified,true);assert.equal(calibration.withinTolerance,true);assert.equal(calibration.officialQualified,false);
   run(bin, ['run', '--seed', '2', '--days', '30', '--gates', 'approval-gate', '--entrant', 'reference', '--output', 'gated.json'], consumer);
   const gated = JSON.parse(readFileSync(join(consumer, 'gated.json'), 'utf8'));
   assert.equal(gated.cell.gates, 'approval-gate');
