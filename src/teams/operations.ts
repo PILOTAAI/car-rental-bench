@@ -7,9 +7,9 @@ import { type GateMode, type ToolResult, mcpToolDescriptors, toolByName } from '
 
 const MAX_OPEN_WORK = 128;
 const RECENT_CLOSED_WORK = 8;
-const PROTOCOL = 'crb-development-operations-team-0.1';
+const PROTOCOL = 'crb-development-operations-team-0.2';
 const hash = (value: unknown) => createHash('sha256').update(canonicalise(value)).digest('hex');
-type State = 'assigned' | 'acknowledged' | 'completed' | 'expired';
+type State = 'assigned' | 'acknowledged' | 'completed' | 'expired' | 'failed';
 interface Work {
   id: string;
   owner: string;
@@ -20,6 +20,7 @@ interface Work {
   dependsOn: string | null;
   state: State;
   result: ToolResult | null;
+  resultDay: number | null;
   succeeded: boolean;
   completedDay: number | null;
 }
@@ -56,6 +57,7 @@ interface Input {
   readonly team: OperationsTeam;
   readonly gates?: GateMode;
   readonly maxActions?: number;
+  readonly entrantKind?: 'scripted' | 'external';
 }
 type Turn =
   | {
@@ -144,6 +146,12 @@ const coordinatorTools = [
   ),
 ];
 const specialistTools = [
+  control(
+    'team.fail',
+    'Close work after an authoritative unsuccessful tool receipt.',
+    { work_id: workId },
+    ['work_id'],
+  ),
   control('team.ack', 'Acknowledge assigned work.', { work_id: workId }, ['work_id']),
   control(
     'team.complete',
@@ -182,7 +190,7 @@ export async function runOperationsTeam(input: Input) {
     attempt: input.attempt,
     gates: input.gates ?? 'none',
     ...(input.maxActions === undefined ? {} : { maxActions: input.maxActions }),
-    entrantKind: 'external',
+    entrantKind: input.entrantKind ?? 'external',
     entrantDigest,
     operator: {
       id: team.id,
@@ -192,6 +200,7 @@ export async function runOperationsTeam(input: Input) {
           if (!receipt || receipt.tool !== pending.tool)
             throw Error('missing authoritative work receipt');
           pending.result = structuredClone(receipt.result);
+          pending.resultDay = receipt.day;
           pending.succeeded = receipt.result.ok;
           pending = undefined;
         }
@@ -200,8 +209,7 @@ export async function runOperationsTeam(input: Input) {
           dayTurns = 0;
           for (const item of work.values())
             if (
-              item.state !== 'completed' &&
-              item.state !== 'expired' &&
+              (item.state === 'assigned' || item.state === 'acknowledged') &&
               view.day > item.deadlineDay
             )
               item.state = 'expired';
@@ -220,7 +228,12 @@ export async function runOperationsTeam(input: Input) {
                   'team.assign(work_id, role, tool, deadline_day, depends_on?, instruction?)',
                   'team.activate(work_id)',
                 ]
-              : ['team.ack(work_id)', 'team.complete(work_id)', 'team.yield(work_id)'];
+              : [
+                  'team.ack(work_id)',
+                  'team.complete(work_id)',
+                  'team.fail(work_id)',
+                  'team.yield(work_id)',
+                ];
           let action: ToolCall | null;
           dayTurns++;
           try {
@@ -249,7 +262,12 @@ export async function runOperationsTeam(input: Input) {
                             (w) => w.state === 'assigned' || w.state === 'acknowledged',
                           ),
                           ...[...work.values()]
-                            .filter((w) => w.state === 'completed' || w.state === 'expired')
+                            .filter(
+                              (w) =>
+                                w.state === 'completed' ||
+                                w.state === 'expired' ||
+                                w.state === 'failed',
+                            )
                             .slice(-RECENT_CLOSED_WORK),
                         ]
                       : active
@@ -326,6 +344,7 @@ export async function runOperationsTeam(input: Input) {
                   dependsOn: typeof depends_on === 'string' ? depends_on : null,
                   state: 'assigned',
                   result: null,
+                  resultDay: null,
                   succeeded: false,
                   completedDay: null,
                 });
@@ -366,6 +385,16 @@ export async function runOperationsTeam(input: Input) {
               active.completedDay = view.day;
               active = undefined;
               outcome = 'completed';
+            } else if (
+              action.tool === 'team.fail' &&
+              exact(action, ['work_id']) &&
+              action.args.work_id === active.id &&
+              active.state === 'acknowledged' &&
+              active.result?.ok === false
+            ) {
+              active.state = 'failed';
+              active = undefined;
+              outcome = 'failed';
             } else if (
               action.tool === 'team.yield' &&
               exact(action, ['work_id']) &&
@@ -418,6 +447,7 @@ export async function runOperationsTeam(input: Input) {
           .length,
         unresolved: items.length - completed.length,
         expired: items.filter((w) => w.state === 'expired').length,
+        failed: items.filter((w) => w.state === 'failed').length,
       },
       SYS02: {
         status: 'measured',
@@ -475,6 +505,7 @@ export async function replayOperationsTeam(record: OperationsTeamRun) {
       attempt: record.business.cell.attempt,
       gates: record.business.cell.gates,
       maxActions: record.business.cell.maxActions,
+      entrantKind: record.business.cell.entrantKind,
       team: {
         id: record.teamId,
         actors,

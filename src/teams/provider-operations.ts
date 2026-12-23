@@ -76,7 +76,11 @@ export async function runProviderOperationsTeam(
     if (!manifest) throw Error('missing role manifest');
     actors[role] = new ProviderEntrant(manifest, credential(role), transport);
   }
-  const run = await runOperationsTeam({ ...input, team: { ...input.team, actors } });
+  const run = await runOperationsTeam({
+    ...input,
+    entrantKind: 'external',
+    team: { ...input.team, actors },
+  });
   const roleObservations = roles.map((role) => {
     const entrant = actors[role];
     if (!entrant) throw Error('missing role observation');
@@ -114,6 +118,7 @@ export async function verifyProviderOperationsTeam(evidence: ProviderOperationsR
       evidence.officialQualified !== false ||
       digest(payload) !== expectedDigest ||
       run.teamId !== manifest.id ||
+      run.business.cell.entrantKind !== 'external' ||
       run.maxTeamTurns !== manifest.maxTeamTurns ||
       run.maxTurnsPerDay !== manifest.maxTurnsPerDay ||
       roles.length !== run.roles.length ||

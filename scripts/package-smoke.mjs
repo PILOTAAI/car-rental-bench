@@ -110,6 +110,9 @@ try {
   assert.equal(teamRun.metrics.SYS01.completed,1);
   assert.equal(teamRun.metrics.SYS02.forwardedBusinessActions,1);
   assert.equal(JSON.parse(run(bin,['team-operations-verify','--bundle','operations-team-run.json'],consumer)).verified,true);
+  const seasonalReference=JSON.parse(run(bin,['team-reference-run','--days','1','--seed','42','--output','seasonal-control.json'],consumer));
+  assert.ok(seasonalReference.metrics.SYS01.completed>0);
+  assert.equal(JSON.parse(run(bin,['team-operations-verify','--bundle','seasonal-control.json'],consumer)).verified,true);
   run(bin, ['robustness-tasks', '--task', 'reservation.1', '--attempts', '2', '--output', 'faults.json'], consumer);
   assert.equal(JSON.parse(run(bin, ['robustness-verify', '--bundle', 'faults.json'], consumer)).verified, true);
   // Exercise the installed model-only Tasks command without credentials or network.
