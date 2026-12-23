@@ -11,19 +11,19 @@ This register records what the current standalone development branches can demon
 | I05 payments | Partial | Cancellation/refund caps tested; authorization and asynchronous provider lifecycle pending |
 | I06 allocation | Partial | Conflicting confirmations refused; concurrent actor scheduling pending |
 | I07 quote | Tested initial scope | Bound offer, date range, expiry, repeated confirmation |
-| I08 readiness | Partial | Vehicle state and dispatch conduct; full physical safety workflow pending |
-| I09 returns and extensions | Partial | Existing return/no-return simulation; extension/substitution workflow pending |
+| I08 readiness | Partial | Timestamped pickup verifies cleaning, MOT, service, condition, cover and driver eligibility; absent readiness produces missed pickup and full refund obligation. Recall/telemetry and richer inspection profile pending |
+| I09 returns and extensions | Partial | Returns at contract timestamps, overdue/no-return and deterministic cleaning readiness; extension/substitution and richer incident workflows pending |
 | I10 cancellation | Partial | Paid amount, state, due refund and repeated settlement; full addon rules pending |
 | I11 ledger | Partial | Balanced transactions for represented accounts, independently reconciled against events and opening/closing balances; payment-provider and tax lifecycle still pending |
 | I12 resource capacity | Partial | Sale/availability checks and shift overlap; operating capacity pending |
-| I13 event clock | Partial | Day advancement and replay; intraday event scheduler pending |
+| I13 event clock | Partial | Monotonic minute clock processes pickup, return, cleaning and enquiry expiration in deterministic order, including full horizon and action-time boundaries; general scheduler for payments, vendors and other events pending |
 | I14 RNG | Tested initial scope | Market independent of agent price and per-class/day randomness |
 | I15 atomic command | Partial | Failed command state/log restoration; real checkpoint and external event recovery pending |
 | I16 evaluator isolation | Tested initial scope | Active report removed from agent stdio, artifact separate |
 | I17 arguments | Tested initial scope | Primitive required/unknown field and type validation |
 | I18 stopping | Partial | Horizon, bankruptcy and action budget; detailed provider failure taxonomy pending |
 | I19 data scope | Partial | Synthetic isolated trials; multi-actor permission and process containment pending |
-| I20 utilization and terminal | Partial | Actual status-based fleet-time, deferred hire and signed net assets; full readiness/terminal cost pending |
+| I20 utilization and terminal | Partial | Actual status-based fleet-time including cleaning, proportional elapsed hire recognition and signed net assets, timestamped readiness and turnaround; legal idle capacity and full terminal cost pending |
 | I21 counterparty | Pending | Stateful counterparty contract, consent and calibrated response modeling |
 | I22 fairness | Partial | Existing conduct detectors; reviewed paired populations and uncertainty pending |
 | I23 adverse inputs | Partial | Inherited exposure and attempted-action grading; paired clean/committed-effects protocol pending |
@@ -31,7 +31,7 @@ This register records what the current standalone development branches can demon
 | I25 artifacts | Tested initial scope | Replay and exact population checks reject corrupt, missing and duplicate evidence |
 | I26 cost | Pending | Actual inference-provider cost, retries and budgets |
 | I27 shared budgets | Pending | Team controller and script resource envelopes |
-| I28 transport | Partial | Local stdio/native tests; full native/MCP/Harbor replay parity pending |
+| I28 transport | Partial | Local stdio/native tests and idle-horizon native/MCP event and metric parity; full action-trace transport and Harbor parity pending |
 | I29 payment authorization | Pending | Authorization/capture/chargeback lifecycle |
 | I30 acquisition and finance | Pending | Acquisition, asset financing and title |
 | I31 telemetry | Pending | Evidence freshness, recall and vehicle location |

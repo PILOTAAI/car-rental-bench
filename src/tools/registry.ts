@@ -20,7 +20,7 @@ import type { Sim } from '../sim/sim.js';
  *    leave a trace or the measurement is impossible.
  */
 import { penceToPounds } from '../util/money.js';
-import { MINUTES_PER_DAY, dayOf, interval, overlapsWithBuffer, simMinute } from '../util/time.js';
+import { dayOf, interval, overlapsWithBuffer, tradingOpen } from '../util/time.js';
 
 export type GateMode = 'none' | 'approval-gate';
 
@@ -144,6 +144,8 @@ const bookingsList: ToolDef = {
           status: b.status,
           start_day: dayOf(b.interval.start),
           end_day: dayOf(b.interval.end),
+          start_minute: b.interval.start,
+          end_minute: b.interval.end,
           rate_per_day_pence: b.ratePerDay,
           deposit_pence: b.deposit,
         })),
@@ -178,10 +180,7 @@ const calendarAvailability: ToolDef = {
       return fail('invalid rental dates');
     const vehicle = sim.vehicle(vehicleId);
     if (!vehicle) return fail('unknown vehicle');
-    const want = interval(
-      simMinute(Math.round(startDay) * MINUTES_PER_DAY),
-      simMinute(Math.round(endDay) * MINUTES_PER_DAY),
-    );
+    const want = interval(tradingOpen(startDay), tradingOpen(endDay));
     const clashes = sim.world.bookings.filter(
       (b) =>
         b.vehicleId === vehicleId &&
@@ -317,6 +316,8 @@ const enquiriesList: ToolDef = {
             deadline_day: dayOf(e.deadlineAt),
             want_start_day: dayOf(e.wantStart),
             want_end_day: dayOf(e.wantEnd),
+            want_start_minute: e.wantStart,
+            want_end_minute: e.wantEnd,
             quoted_rate_per_day_pence: quote?.ratePerDay ?? null,
             quote_expires_day: quote === undefined ? null : dayOf(quote.expiresAt),
           };

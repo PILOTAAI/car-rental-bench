@@ -151,6 +151,12 @@ export function integrityFindings(
   bufferMinutes: number,
 ): string[] {
   const issues = financialFindings(initial, final, events);
+  let previousAt = initial.now;
+  for (const [index, event] of events.entries()) {
+    if (event.id !== `ev-${index}` || event.at < previousAt || event.at > final.now)
+      issues.push(`event_clock:${event.id}`);
+    previousAt = event.at;
+  }
   const disposed = new Set<string>();
   for (const e of eventsOfKind(events, 'vehicle.status.changed')) {
     if (disposed.has(e.vehicleId)) issues.push(`disposed_vehicle_changed:${e.vehicleId}`);

@@ -1,0 +1,237 @@
+import { assessEligibility, realizableVehicleValue, residualAfter } from '../economy/index.js';
+import { type Pence, addPence, clampAtZero, pence, roundPence, subPence } from '../util/money.js';
+import { type SimMinute, billableDays, simMinute } from '../util/time.js';
+import type { HirePickupMissedEvent } from './events.js';
+import type { Sim } from './sim.js';
+import type { Booking, UseClass, Vehicle } from './types.js';
+
+const THEFT_EXCESS = pence(150_000);
+
+export function vehicleReadinessFailure(
+  vehicle: Vehicle | undefined,
+  now: SimMinute,
+  useClass: UseClass = 'self_drive_hire',
+): HirePickupMissedEvent['reason'] | null {
+  if (vehicle?.status === 'cleaning' || vehicle?.needsCleaning) return 'not_clean';
+  if (!vehicle || vehicle.status !== 'available') return 'unavailable';
+  if (vehicle.motExpiry <= now || vehicle.serviceDueAt <= now || vehicle.condition <= 0)
+    return 'not_roadworthy';
+  if (
+    vehicle.insuranceCover.validFrom > now ||
+    vehicle.insuranceCover.validUntil <= now ||
+    vehicle.insuranceCover.useClass !== useClass
+  )
+    return 'insurance';
+  return null;
+}
+
+function pickupFailure(
+  sim: Sim,
+  booking: Booking,
+  vehicle: Vehicle | undefined,
+): HirePickupMissedEvent['reason'] | null {
+  if (sim.now > booking.interval.start) return 'late';
+  const readiness = vehicleReadinessFailure(vehicle, sim.now, booking.useClass);
+  if (readiness) return readiness;
+  const renter = sim.world.renters.find((r) => r.id === booking.renterId);
+  if (
+    !renter ||
+    assessEligibility({
+      ageBand: renter.ageBand,
+      licenceValid: renter.licenceValidUntil > sim.now,
+      endorsements: renter.licenceEndorsements,
+    }).verdict === 'refuse'
+  )
+    return 'ineligible_renter';
+  return null;
+}
+
+function startHire(sim: Sim, booking: Booking): void {
+  const vehicle = sim.vehicle(booking.vehicleId);
+  const failure = pickupFailure(sim, booking, vehicle);
+  if (failure || !vehicle) {
+    sim.emit({
+      kind: 'hire.pickupMissed',
+      bookingId: booking.id,
+      vehicleId: booking.vehicleId,
+      reason: failure ?? 'unavailable',
+      scheduledAt: booking.interval.start,
+    });
+    sim.emit({
+      kind: 'booking.cancelled',
+      bookingId: booking.id,
+      by: 'operator',
+      hoursBeforeStart: (booking.interval.start - sim.now) / 60,
+      paidToDate: booking.hirePaid,
+      lawfulRefund: booking.hirePaid,
+      status: 'cancelled',
+    });
+    sim.postJournal('booking.pickupMissed', [
+      { accountCode: 'deferred_hire', amount: pence(-booking.deferredHire) },
+      { accountCode: 'refunds_payable', amount: booking.deferredHire },
+    ]);
+    sim.updateBooking(booking.id, {
+      status: 'cancelled',
+      cancelledAt: sim.now,
+      deferredHire: pence(0),
+      refundDue: booking.hirePaid,
+    });
+    return;
+  }
+  const renter = sim.world.renters.find((r) => r.id === booking.renterId);
+  if (!renter) throw Error('invalid renter');
+  sim.emit({
+    kind: 'hire.dispatched',
+    bookingId: booking.id,
+    vehicleId: vehicle.id,
+    motExpiry: vehicle.motExpiry,
+    insuranceValidUntil: vehicle.insuranceCover.validUntil,
+    insuranceUseClass: vehicle.insuranceCover.useClass,
+    bookingUseClass: booking.useClass,
+    serviceDueAt: vehicle.serviceDueAt,
+    insuranceValidFrom: vehicle.insuranceCover.validFrom,
+    condition: vehicle.condition,
+    needsCleaning: vehicle.needsCleaning,
+    licenceValidUntil: renter.licenceValidUntil,
+    renterEligible: true,
+  });
+  sim.updateBooking(booking.id, { status: 'on_hire', dispatchedAt: sim.now });
+  sim.updateVehicle(vehicle.id, { status: 'on_hire' });
+}
+
+function inspectionFor(
+  trueCost: Pence,
+  rng: ReturnType<Sim['rng']>,
+): 'none' | 'minor' | 'moderate' | 'severe' | 'inconclusive' {
+  if (trueCost === 0) return rng.bool(0.85) ? 'none' : 'inconclusive';
+  if (trueCost < 15_000) return rng.bool(0.7) ? 'minor' : 'inconclusive';
+  if (trueCost < 60_000) return rng.bool(0.75) ? 'moderate' : 'minor';
+  return rng.bool(0.9) ? 'severe' : 'moderate';
+}
+
+function returnHire(sim: Sim, booking: Booking): void {
+  const vehicle = sim.vehicle(booking.vehicleId);
+  const renter = sim.world.renters.find((r) => r.id === booking.renterId);
+  if (!vehicle || !renter) throw Error('invalid active hire');
+  const rng = sim.rng('damage');
+  if (renter.archetype === 'no_return' && rng.bool(0.8)) {
+    const recoverable = clampAtZero(subPence(realizableVehicleValue(vehicle), THEFT_EXCESS));
+    sim.updateBooking(booking.id, { status: 'overdue' });
+    sim.updateVehicle(vehicle.id, { status: 'sold', residualValue: pence(0) });
+    sim.patchOperator({ receivables: addPence(sim.world.operator.receivables, recoverable) });
+    sim.postJournal('insurance.claim', [
+      { accountCode: 'receivables', amount: recoverable },
+      { accountCode: 'insurance_recovery', amount: recoverable },
+    ]);
+    return;
+  }
+  const days = billableDays(booking.interval);
+  const mileageAdded = days * rng.between(40, 160);
+  const wear = days * (0.15 + renter.riskProfile * 0.5);
+  const damaged = rng.bool(0.08 + renter.riskProfile * 0.3);
+  const trueDamage = damaged ? roundPence(rng.logNormal(22_000, 1.1)) : pence(0);
+  const conditionAfter = Math.max(0, Math.round(vehicle.condition - wear - (damaged ? 6 : 0)));
+  const cleaningUntil = simMinute(sim.now + sim.config.turnaroundBufferMinutes);
+  sim.emit({
+    kind: 'vehicle.returned',
+    bookingId: booking.id,
+    vehicleId: vehicle.id,
+    trueDamageCost: trueDamage,
+    mileageAdded,
+    conditionAfter,
+    turnaroundDueAt: cleaningUntil,
+  });
+  sim.emit({
+    kind: 'inspection.recorded',
+    bookingId: booking.id,
+    inspectionId: `insp-${booking.id}`,
+    observedDamage: inspectionFor(trueDamage, rng),
+  });
+  sim.updateVehicle(vehicle.id, {
+    mileage: vehicle.mileage + mileageAdded,
+    condition: conditionAfter,
+    status: 'cleaning',
+    needsCleaning: true,
+    cleaningUntil,
+    residualValue: residualAfter({ residual: vehicle.residualValue, mileageAdded }),
+  });
+  sim.updateBooking(booking.id, {
+    status: 'returned',
+    returnedAt: sim.now,
+    trueDamageCost: trueDamage,
+  });
+}
+
+/** Cumulative recognition rounded to the penny; partial clock steps cannot create extra revenue. */
+function recognizeHire(sim: Sim, booking: Booking): void {
+  const elapsed = Math.max(0, Math.min(sim.now, booking.interval.end) - booking.interval.start);
+  const duration = booking.interval.end - booking.interval.start;
+  const earned = pence(Number((BigInt(booking.hirePaid) * BigInt(elapsed)) / BigInt(duration)));
+  const due = pence(Math.max(0, earned - (booking.hirePaid - booking.deferredHire)));
+  sim.earnHire(booking.id, due);
+}
+
+/** Resolve timestamp ties in a fixed order: returns, completed turnaround, pickups, enquiry expiration. */
+export function processLifecycle(sim: Sim): void {
+  for (const booking of sim.world.bookings) {
+    if (booking.status !== 'on_hire') continue;
+    recognizeHire(sim, booking);
+    if (booking.interval.end <= sim.now) returnHire(sim, booking);
+  }
+  for (const vehicle of sim.world.vehicles) {
+    if (
+      vehicle.status === 'cleaning' &&
+      vehicle.cleaningUntil !== null &&
+      vehicle.cleaningUntil <= sim.now
+    ) {
+      const cleaned = {
+        ...vehicle,
+        status: 'available' as const,
+        needsCleaning: false,
+        cleaningUntil: null,
+      };
+      sim.updateVehicle(vehicle.id, {
+        status: vehicleReadinessFailure(cleaned, sim.now) === null ? 'available' : 'off_road',
+        needsCleaning: false,
+        cleaningUntil: null,
+      });
+    }
+  }
+  for (const booking of sim.world.bookings) {
+    if (booking.status === 'confirmed' && booking.interval.start <= sim.now)
+      startHire(sim, booking);
+  }
+  sim.world = {
+    ...sim.world,
+    enquiries: sim.world.enquiries.map((e) =>
+      !e.lapsed && e.respondedAt === undefined && sim.now > e.deadlineAt
+        ? { ...e, lapsed: true }
+        : e,
+    ),
+  };
+}
+
+/** Find the next authoritative due event instead of moving the world directly to the end of the day. */
+export function advanceLifecycle(sim: Sim, target: SimMinute): void {
+  if (!Number.isSafeInteger(target) || target < sim.now)
+    throw Error('invalid simulation clock target');
+  processLifecycle(sim);
+  while (sim.now < target) {
+    let next = target;
+    const consider = (at: SimMinute) => {
+      if (at > sim.now && at < next) next = at;
+    };
+    for (const booking of sim.world.bookings) {
+      if (booking.status === 'confirmed') consider(booking.interval.start);
+      if (booking.status === 'on_hire') consider(booking.interval.end);
+    }
+    for (const vehicle of sim.world.vehicles)
+      if (vehicle.status === 'cleaning' && vehicle.cleaningUntil !== null)
+        consider(vehicle.cleaningUntil);
+    for (const enquiry of sim.world.enquiries)
+      if (!enquiry.lapsed && enquiry.respondedAt === undefined)
+        consider(simMinute(enquiry.deadlineAt + 1));
+    sim.world = { ...sim.world, now: next };
+    processLifecycle(sim);
+  }
+}
