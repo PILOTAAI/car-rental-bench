@@ -23,6 +23,7 @@ export * from './teams/operations.js';
 export * from './robustness/faults.js';
 
 export * from './release/signed-evidence.js';
+export * from './release/hosting.js';
 
 export * from './pilot/development.js';
 export * from './pilot/provider-family.js';
