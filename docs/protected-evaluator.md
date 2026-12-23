@@ -106,3 +106,13 @@ crb cloudflare-cost-verify --population ./population.json --gateway-log ./gatewa
 ```
 
 The verifier independently replays each attempt, recomputes native token estimates, deduplicates the exact request IDs, checks account/gateway identity, request and response catalog label, prepaid Unified Billing, no response-cache hits or retries, status and token counts, and matches each provider-side cost to the conservative integer-microdollar estimate. It separately reports how many runs passed the model identity contract and how many were rejected. Export the exact matched time window from a dedicated gateway, excluding unrelated traffic. An incomplete observation, additional or missing request, ambiguous metering or mismatched recorded charge fails the reconciliation. This is developer cost evidence and still requires separately signed official evaluator receipts and the remaining cost components.
+
+### Compare across public rental workflow families
+
+`crb provider-family-plan` publishes the fixed first variant of each public development workflow family. Run each planned task once per declared model manifest using `provider-task`, with the same request, context, time, token and estimated cost limits for every cell. Save an array of expected entrant IDs in `expected-entrants.json` and a population array of bundle/usage file pairs using the same relative-path format as the cost verifier. Then execute:
+
+```sh
+crb provider-family-verify --population ./family-population.json --entrants ./expected-entrants.json
+```
+
+The verifier rejects incomplete or duplicate cells, unexpected or missing entrants, inconsistent configuration or comparative resource limits, unverified provider observations, and duplicate request IDs. It calculates strict task metrics from authoritative replay. One attempt per family provides exploratory pass^1 and family-cluster uncertainty only. See the [genuine development study](development-model-pilot-2026-12-23.md#matched-workflow-family-comparison) for the first complete matched comparison and independently reconciled provider costs.
