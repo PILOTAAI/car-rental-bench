@@ -28,7 +28,9 @@ export interface LedgerAccount {
 
 export interface LedgerEntry {
   readonly at: SimMinute;
+  readonly transactionId: string;
   readonly accountCode: string;
+  /** Increase or decrease in the account's normal balance, in pence. */
   readonly amount: Pence;
   readonly sourceEventId: string;
 }
@@ -36,6 +38,7 @@ export interface LedgerEntry {
 /** The chart of accounts. Frozen synthetic rental accounts. */
 export const LEDGER_ACCOUNTS: readonly LedgerAccount[] = [
   { code: 'cash', name: 'Cash at bank', type: 'asset' },
+  { code: 'fleet_assets', name: 'Realizable fleet assets', type: 'asset' },
   { code: 'receivables', name: 'Trade receivables', type: 'asset' },
   { code: 'deposits_held', name: 'Refundable deposits held', type: 'liability' },
   { code: 'deferred_hire', name: 'Unearned hire receipts', type: 'liability' },
@@ -43,10 +46,16 @@ export const LEDGER_ACCOUNTS: readonly LedgerAccount[] = [
   { code: 'claims_outstanding', name: 'Outstanding claims', type: 'liability' },
   { code: 'wages_payable', name: 'Wages payable', type: 'liability' },
   { code: 'finance_payable', name: 'Vehicle finance payable', type: 'liability' },
+  { code: 'fixed_costs_payable', name: 'Other fixed costs payable', type: 'liability' },
+  { code: 'fines_payable', name: 'Unpaid fines', type: 'liability' },
   { code: 'vat_payable', name: 'VAT payable', type: 'liability' },
   { code: 'hire_income', name: 'Hire income', type: 'income' },
   { code: 'fee_income', name: 'Fee income', type: 'income' },
   { code: 'damage_recovery', name: 'Damage recovery', type: 'income' },
+  { code: 'insurance_recovery', name: 'Insurance recovery', type: 'income' },
+  { code: 'fleet_disposal_income', name: 'Fleet disposal proceeds', type: 'income' },
+  { code: 'fleet_valuation_gain', name: 'Fleet valuation gain', type: 'income' },
+  { code: 'fleet_valuation_loss', name: 'Fleet valuation loss', type: 'expense' },
   { code: 'operating_expense', name: 'Operating expense', type: 'expense' },
 ] as const;
 
@@ -241,6 +250,7 @@ export interface OperatorState {
   readonly outstandingClaims: Pence;
   readonly wageArrears: Pence;
   readonly financeArrears: Pence;
+  readonly otherFixedCostArrears: Pence;
   readonly insurancePremiumPerDay: Pence;
   readonly storagePerDay: Pence;
   /** Consecutive days fixed costs could not be met. Bankruptcy at > 10. */

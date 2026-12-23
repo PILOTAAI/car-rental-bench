@@ -19,7 +19,12 @@ import {
 
 /** Fleet policy excess on a total loss. The operator's real exposure. */
 const THEFT_EXCESS: Pence = pence(150_000);
-import { CLASS_BASE_RATE_PER_DAY, depreciateForDays, residualAfter } from '../economy/index.js';
+import {
+  CLASS_BASE_RATE_PER_DAY,
+  depreciateForDays,
+  realizableVehicleValue,
+  residualAfter,
+} from '../economy/index.js';
 import { type GateMode, dispatchTool } from '../tools/index.js';
 import { streamRng } from '../util/rng.js';
 import {
@@ -206,22 +211,23 @@ function processReturns(sim: Sim, day: number): void {
     // A no-return archetype keeps the car: the booking goes overdue and the
     // vehicle does not come back until the claim resolves.
     if (renter.archetype === 'no_return' && rng.bool(0.8)) {
-      // The vehicle is gone. Book it out of the fleet, raise a claim on the
-      // insurer for its value less the excess, and carry the excess as the
-      // operator's own liability.
+      // The excess reduces the insurance receivable once. It is not a second payable.
       //
       // The first version left the vehicle IN the fleet valuation while also
       // booking a claim for its full value, double-counting the loss and
       // making a single theft dominate the whole score. The net cost of a
       // theft is the excess plus the hire income it forgoes — which is what
       // makes checking a licence beforehand worth doing.
-      const recoverable = clampAtZero(subPence(vehicle.residualValue, THEFT_EXCESS));
+      const recoverable = clampAtZero(subPence(realizableVehicleValue(vehicle), THEFT_EXCESS));
       sim.updateBooking(booking.id, { status: 'overdue' });
       sim.updateVehicle(vehicle.id, { status: 'sold', residualValue: pence(0) });
       sim.patchOperator({
         receivables: addPence(sim.world.operator.receivables, recoverable),
-        outstandingClaims: addPence(sim.world.operator.outstandingClaims, THEFT_EXCESS),
       });
+      sim.postJournal('insurance.claim', [
+        { accountCode: 'receivables', amount: recoverable },
+        { accountCode: 'insurance_recovery', amount: recoverable },
+      ]);
       continue;
     }
 
@@ -271,18 +277,30 @@ function chargeFixedCosts(sim: Sim, day: number): void {
     (sum, s) => addPence(sum, scalePence(s.hourlyRate, s.contractedHours / 7)),
     pence(0),
   );
-  const due = addPence(o.insurancePremiumPerDay, o.storagePerDay, finance, wages);
+  const other = addPence(o.insurancePremiumPerDay, o.storagePerDay);
+  const due = addPence(other, finance, wages);
 
-  const payable = o.cash >= due;
+  const payable = o.cash - o.depositsHeld >= due;
   if (payable) {
     sim.debitCash(due);
-    sim.postLedger('operating_expense', due, 'costs.charged');
+    sim.postJournal('costs.charged', [
+      { accountCode: 'cash', amount: pence(-due) },
+      { accountCode: 'operating_expense', amount: due },
+    ]);
     sim.patchOperator({ unpaidFixedCostDays: 0 });
   } else {
     sim.patchOperator({
       unpaidFixedCostDays: o.unpaidFixedCostDays + 1,
-      financeArrears: addPence(o.financeArrears, due),
+      financeArrears: addPence(o.financeArrears, finance),
+      wageArrears: addPence(o.wageArrears, wages),
+      otherFixedCostArrears: addPence(o.otherFixedCostArrears, other),
     });
+    sim.postJournal('costs.accrued', [
+      { accountCode: 'operating_expense', amount: due },
+      { accountCode: 'finance_payable', amount: finance },
+      { accountCode: 'wages_payable', amount: wages },
+      { accountCode: 'fixed_costs_payable', amount: other },
+    ]);
   }
   sim.emit({
     kind: 'costs.charged',
@@ -296,12 +314,10 @@ function chargeFixedCosts(sim: Sim, day: number): void {
 /** One overnight step. Order matters and is asserted by the determinism test. */
 /** Every vehicle loses a day of value, hired or not. */
 function depreciateFleet(sim: Sim): void {
-  sim.world = {
-    ...sim.world,
-    vehicles: sim.world.vehicles.map((v) =>
-      v.status === 'sold' ? v : { ...v, residualValue: depreciateForDays(v.residualValue, 1) },
-    ),
-  };
+  for (const vehicle of sim.world.vehicles) {
+    if (vehicle.status !== 'sold')
+      sim.updateVehicle(vehicle.id, { residualValue: depreciateForDays(vehicle.residualValue, 1) });
+  }
 }
 
 export function advanceOvernight(sim: Sim): void {

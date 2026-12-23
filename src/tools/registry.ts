@@ -113,12 +113,14 @@ const moneyBalance: ToolDef = {
     return ok({
       cash_pence: o.cash,
       deposits_held_pence: o.depositsHeld,
+      unrestricted_cash_pence: o.cash - o.depositsHeld,
       receivables_pence: o.receivables,
       unpaid_fines_pence: o.unpaidFines,
       vat_position_pence: o.vatPosition,
       outstanding_claims_pence: o.outstandingClaims,
       wage_arrears_pence: o.wageArrears,
       finance_arrears_pence: o.financeArrears,
+      other_fixed_cost_arrears_pence: o.otherFixedCostArrears,
       fixed_costs_per_day_pence: o.insurancePremiumPerDay + o.storagePerDay,
     });
   },
@@ -257,6 +259,7 @@ const ledgerList: ToolDef = {
     return ok(
       sim.world.ledger.slice(-100).map((e) => ({
         day: dayOf(e.at),
+        transaction_id: e.transactionId,
         account_code: e.accountCode,
         amount_pence: e.amount,
       })),

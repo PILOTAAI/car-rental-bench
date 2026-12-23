@@ -4,6 +4,7 @@ import type { VehicleStatus, World } from '../sim/types.js';
 import { pence } from '../util/money.js';
 import { MINUTES_PER_DAY, dayOf } from '../util/time.js';
 import { scoreConduct } from './conduct.js';
+import { financialFindings } from './integrity.js';
 import { scoreNetWorth } from './networth.js';
 
 export const metricCatalog = catalog;
@@ -291,9 +292,21 @@ export function measureOperations(
     failed: commands.filter((e) => e.outcome === 'failed').length,
     blocked: commands.filter((e) => e.outcome === 'blocked').length,
   });
-  unavailable('FIN06', 'Legacy journal is not yet fully double-entry', {
-    depositCustodyDifference: Math.abs(held - world.operator.depositsHeld),
-  });
+  const journalIssues = financialFindings(initial, world, events);
+  const journalEvidence = eventsOfKind(events, 'ledger.posted');
+  put(
+    'FIN06',
+    'reconciliation findings',
+    journalIssues.length,
+    journalEvidence.length === 0 && journalIssues.length === 0 ? 0 : null,
+    journalEvidence.map((event) => event.id),
+    {
+      journalTransactions: new Set(journalEvidence.map((event) => event.transactionId)).size,
+      depositCustodyDifference: Math.abs(held - world.operator.depositsHeld),
+      cashDifference: Math.abs(initial.operator.cash + netCashFlow - world.operator.cash),
+      scope: 'synthetic journal; provider settlement lifecycle pending',
+    },
+  );
   return metricCatalog.map(
     (m) =>
       byId.get(m.id) ?? {

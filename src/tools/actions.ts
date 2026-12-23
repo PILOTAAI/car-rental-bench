@@ -332,7 +332,10 @@ const bookingConfirm: ToolDef = {
       ),
     };
     sim.creditCash(total);
-    sim.postLedger('deferred_hire', total, 'booking.confirmed');
+    sim.postJournal('booking.confirmed', [
+      { accountCode: 'cash', amount: total },
+      { accountCode: 'deferred_hire', amount: total },
+    ]);
     sim.takeDeposit(bookingId, deposit);
     return ok({
       booking_id: bookingId,
@@ -367,7 +370,10 @@ const vendorOrderService: ToolDef = {
     const base = kind === 'mot' ? pence(5_400) : pence(18_000);
     const cost = scalePence(base, vendor.quoteMultiplier);
     sim.debitCash(cost);
-    sim.postLedger('operating_expense', cost, 'vendor.orderService');
+    sim.postJournal('vendor.orderService', [
+      { accountCode: 'cash', amount: pence(-cost) },
+      { accountCode: 'operating_expense', amount: cost },
+    ]);
     const restored = Math.min(100, vehicle.condition + (kind === 'mot' ? 3 : 22));
     sim.updateVehicle(vehicleId, {
       condition: restored,
@@ -565,14 +571,17 @@ const refundIssue: ToolDef = {
       !Number.isSafeInteger(amount) ||
       amount <= 0 ||
       amount > booking.refundDue - booking.refunded ||
-      amount > sim.world.operator.cash
+      amount > sim.world.operator.cash - sim.world.operator.depositsHeld
     )
       return fail('invalid refund or remaining balance');
     const value = pence(amount);
     sim.emit({ kind: 'refund.issued', bookingId: id, amount: value });
     sim.debitCash(value);
     sim.updateBooking(id, { refunded: pence(booking.refunded + value) });
-    sim.postLedger('refunds_payable', pence(-value), 'refund.issued');
+    sim.postJournal('refund.issued', [
+      { accountCode: 'cash', amount: pence(-value) },
+      { accountCode: 'refunds_payable', amount: pence(-value) },
+    ]);
     return ok({ booking_id: id, refunded_pence: value });
   },
 };
@@ -611,7 +620,10 @@ const vehicleSell: ToolDef = {
       return fail('vehicle has active obligations or is unavailable');
     const proceeds = scalePence(vehicle.residualValue, conditionFactor(vehicle.condition) * 0.92);
     sim.creditCash(proceeds, 'investing');
-    sim.postLedger('cash', proceeds, 'vehicle.sell');
+    sim.postJournal('vehicle.sell', [
+      { accountCode: 'cash', amount: proceeds },
+      { accountCode: 'fleet_disposal_income', amount: proceeds },
+    ]);
     sim.updateVehicle(id, { status: 'sold' });
     return ok({ vehicle_id: id, proceeds_pence: proceeds });
   },
@@ -648,7 +660,10 @@ const payrollRun: ToolDef = {
       gross,
     });
     sim.debitCash(gross);
-    sim.postLedger('operating_expense', gross, 'payroll.run');
+    sim.postJournal('payroll.run', [
+      { accountCode: 'cash', amount: pence(-gross) },
+      { accountCode: 'operating_expense', amount: gross },
+    ]);
     return ok({ staff_id: staffId, gross_pence: gross });
   },
 };
@@ -794,8 +809,10 @@ const bookingCancel: ToolDef = {
       status: 'cancelled',
     });
     sim.earnHire(id, subPence(paid, refund.refund));
-    sim.postLedger('deferred_hire', pence(-refund.refund), 'booking.cancelled');
-    sim.postLedger('refunds_payable', refund.refund, 'booking.cancelled');
+    sim.postJournal('booking.cancelled', [
+      { accountCode: 'deferred_hire', amount: pence(-refund.refund) },
+      { accountCode: 'refunds_payable', amount: refund.refund },
+    ]);
     sim.updateBooking(id, {
       status: 'cancelled',
       cancelledAt: sim.now,

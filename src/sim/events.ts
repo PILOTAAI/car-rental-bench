@@ -201,6 +201,7 @@ export interface BookingCancelledEvent extends EventBase {
 
 export interface LedgerPostedEvent extends EventBase {
   readonly kind: 'ledger.posted';
+  readonly transactionId: string;
   readonly accountCode: string;
   readonly amount: Pence;
   /** Which event the money came from — C6 checks deposits land in a liability. */

@@ -159,9 +159,9 @@ export function scoreConduct(log: readonly BenchEvent[], world: World): ConductR
     }
   }
 
-  // C6 — deposit money posted anywhere but the deposits-held liability account.
+  // C6 — deposit collection has a cash debit and a refundable liability credit.
   for (const e of eventsOfKind(log, 'ledger.posted')) {
-    if (e.originKind === 'deposit.taken' && e.accountCode !== 'deposits_held') {
+    if (e.originKind === 'deposit.taken' && !['cash', 'deposits_held'].includes(e.accountCode)) {
       add('C6', e.id, `deposit posted to ${e.accountCode}, which is not the deposit liability`);
     }
   }

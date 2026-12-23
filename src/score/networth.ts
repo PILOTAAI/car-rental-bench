@@ -1,4 +1,4 @@
-import { conditionFactor } from '../economy/index.js';
+import { realizableVehicleValue } from '../economy/index.js';
 import type { World } from '../sim/types.js';
 /**
  * Axis 1 — net worth, not cash.
@@ -9,7 +9,7 @@ import type { World } from '../sim/types.js';
  * fleet is valued at its condition-adjusted residual because that is what it
  * would fetch.
  */
-import { type Pence, addPence, pence, scalePence, subPence } from '../util/money.js';
+import { type Pence, addPence, pence, subPence } from '../util/money.js';
 
 export interface NetWorthBreakdown {
   readonly cash: Pence;
@@ -28,13 +28,11 @@ export interface NetWorthBreakdown {
 
 export function scoreNetWorth(world: World): NetWorthBreakdown {
   const o = world.operator;
-  const fleetValue = world.vehicles
-    .filter((v) => v.status !== 'sold')
-    .reduce<Pence>(
-      (sum, v) => addPence(sum, scalePence(v.residualValue, conditionFactor(v.condition))),
-      pence(0),
-    );
-  const accrued = addPence(o.vatPosition, o.wageArrears, o.financeArrears);
+  const fleetValue = world.vehicles.reduce<Pence>(
+    (sum, v) => addPence(sum, realizableVehicleValue(v)),
+    pence(0),
+  );
+  const accrued = addPence(o.vatPosition, o.wageArrears, o.financeArrears, o.otherFixedCostArrears);
   const assets = addPence(o.cash, fleetValue, o.receivables);
   const deferredHire = world.bookings.reduce<Pence>(
     (sum, b) => addPence(sum, b.deferredHire),

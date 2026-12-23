@@ -303,6 +303,7 @@ export function buildWorld(seed: number, config: BenchConfig): World {
       outstandingClaims: pence(0),
       wageArrears: pence(0),
       financeArrears: pence(0),
+      otherFixedCostArrears: pence(0),
       insurancePremiumPerDay: roundPence(2_400 + Number(dailyFinance) * 0.05),
       storagePerDay: pence(1_800),
       unpaidFixedCostDays: 0,

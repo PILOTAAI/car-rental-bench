@@ -7,14 +7,14 @@ This register records what the current standalone development branches can demon
 | I01 repeated disposal | Tested | `business-integrity.test.ts` |
 | I02 market and pricing | Tested | Paired rate/demand and independent market observation |
 | I03 approvals | Partial | Scope, one-use and untrusted argument checks; full multi-actor workflow pending |
-| I04 deposit | Partial | Per-booking and partial settlement checks; due-time and evidence adjudication pending |
+| I04 deposit | Partial | Per-booking and partial settlement checks; refundable cash ring-fenced even when fixed costs fall due; due-time and evidence adjudication pending |
 | I05 payments | Partial | Cancellation/refund caps tested; authorization and asynchronous provider lifecycle pending |
 | I06 allocation | Partial | Conflicting confirmations refused; concurrent actor scheduling pending |
 | I07 quote | Tested initial scope | Bound offer, date range, expiry, repeated confirmation |
 | I08 readiness | Partial | Vehicle state and dispatch conduct; full physical safety workflow pending |
 | I09 returns and extensions | Partial | Existing return/no-return simulation; extension/substitution workflow pending |
 | I10 cancellation | Partial | Paid amount, state, due refund and repeated settlement; full addon rules pending |
-| I11 ledger | Partial | Unbacked journal writes rejected; double-entry and reconciliation model pending |
+| I11 ledger | Partial | Balanced transactions for represented accounts, independently reconciled against events and opening/closing balances; payment-provider and tax lifecycle still pending |
 | I12 resource capacity | Partial | Sale/availability checks and shift overlap; operating capacity pending |
 | I13 event clock | Partial | Day advancement and replay; intraday event scheduler pending |
 | I14 RNG | Tested initial scope | Market independent of agent price and per-class/day randomness |
@@ -41,7 +41,7 @@ This register records what the current standalone development branches can demon
 | I35 claims | Partial | Basic collision/no-return events; claim workflows and evidence-linked recovery pending |
 | I36 consent | Pending | Profile-based data and permission model |
 | I37 handoffs | Pending | Shared ownership, deadlines and team delegation |
-| I38 cutoff | Partial | Earned/deferred hire and refund liabilities; full accrued accounting profile pending |
+| I38 cutoff | Partial | Earned/deferred hire, separate refund, wage, finance and overhead payables, daily realizable fleet valuation; complete payroll, tax and settlement lifecycle pending |
 | I39 metrics | Partial | 66 stable IDs, measured subset from authoritative evidence, unavailable states fail coverage |
 | I40 release and provenance | Partial | Source import, replay, manifests; evaluator signing and independent leaderboard release pending |
 
