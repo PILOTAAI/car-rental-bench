@@ -297,3 +297,60 @@ it('replays a model-only task with the same metering evidence as an Operations r
     false,
   );
 });
+
+it('supports native Messages through the scoped Cloudflare gateway and records cache metering', async () => {
+  const entrant = new ProviderEntrant(
+    {
+      ...manifest,
+      provider: 'cloudflare',
+      cloudflareAccountId: '0123456789abcdef0123456789abcdef',
+      cloudflareGatewayId: 'benchmark',
+      cloudflareApiFormat: 'messages',
+    },
+    'test-key',
+    async (url, init) => {
+      expect(url).toBe(
+        'https://api.cloudflare.com/client/v4/accounts/0123456789abcdef0123456789abcdef/ai/v1/messages',
+      );
+      const headers = new Headers(init?.headers);
+      expect(headers.get('authorization')).toBe('Bearer test-key');
+      expect(headers.get('x-api-key')).toBeNull();
+      expect(headers.get('cf-aig-collect-log')).toBe('true');
+      expect(headers.get('cf-aig-collect-log-payload')).toBe('false');
+      const body = JSON.parse(String(init?.body));
+      expect(body).toMatchObject({
+        max_tokens: 100,
+        system: expect.any(String),
+        messages: [{ role: 'user', content: expect.any(String) }],
+      });
+      return new Response(
+        JSON.stringify({
+          id: 'cloudflare-messages',
+          model: 'test-pinned',
+          stop_reason: 'end_turn',
+          content: [{ type: 'text', text: '{"action":null}' }],
+          usage: {
+            input_tokens: 30,
+            output_tokens: 5,
+            cache_read_input_tokens: 20,
+            cache_creation_input_tokens: 10,
+          },
+        }),
+      );
+    },
+  );
+  const task = developmentTasks[0];
+  if (!task) throw Error('missing public task');
+  const record = await runTask(task, entrant, 1);
+  const usage = entrant.observation(record.digest);
+  expect(usage).toMatchObject({
+    inputTokens: 60,
+    cachedInputTokens: 20,
+    cacheCreationInputTokens: 10,
+    outputTokens: 5,
+  });
+  expect((await verifyProviderObservation(record, usage)).verified).toBe(true);
+  expect(
+    () => new ProviderEntrant({ ...manifest, cloudflareApiFormat: 'messages' }, 'test-key'),
+  ).toThrow();
+});
