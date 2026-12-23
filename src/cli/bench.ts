@@ -1,5 +1,18 @@
 import { readFileSync, writeFileSync } from 'node:fs';
+import authorityPolicy from '../../fixtures/review-authorities.json';
 import { createReferenceOperator, trivialOperator } from '../operators/index.js';
+import {
+  type CorpusManifest,
+  type ReviewPolicy,
+  corpusReviewPayload,
+  validateCorpus,
+} from '../release/corpus.js';
+import {
+  type ReleaseCandidate,
+  auditRelease,
+  localArtifactStore,
+  releaseReviewPayload,
+} from '../release/readiness.js';
 import {
   type EvaluationCell,
   type RunBundle,
@@ -36,6 +49,39 @@ function print(value: unknown) {
 }
 async function main() {
   const command = process.argv[2];
+  if (command === 'review-payload') {
+    const manifest = json(option('manifest')) as CorpusManifest;
+    const id = option('task');
+    const matches = manifest.tasks.filter((task) => task.id === id);
+    if (matches.length !== 1 || !matches[0]) throw Error('task id must resolve uniquely');
+    const { reviews: _, ...descriptor } = matches[0];
+    process.stdout.write(corpusReviewPayload(manifest, descriptor));
+    return;
+  }
+  if (command === 'release-review-payload') {
+    const { attestations: _, ...candidate } = json(option('manifest')) as ReleaseCandidate;
+    process.stdout.write(releaseReviewPayload(candidate));
+    return;
+  }
+  if (command === 'release-check' || command === 'corpus-check') {
+    const manifest = json(option('manifest'));
+    const store = localArtifactStore(option('evidence-dir'));
+    const policy = authorityPolicy as ReviewPolicy;
+    if (command === 'release-check') {
+      const result = auditRelease(manifest as ReleaseCandidate, policy, store);
+      print(result);
+      if (!result.ready) process.exitCode = 1;
+    } else {
+      const result = validateCorpus(
+        manifest as CorpusManifest,
+        policy,
+        (digest) => store(digest) !== null,
+      );
+      print(result);
+      if (!result.valid) process.exitCode = 1;
+    }
+    return;
+  }
   if (command === 'tasks') {
     const manifest = process.argv.includes('--entrant-manifest')
       ? (json(option('entrant-manifest')) as ProcessEntrantManifest)
@@ -151,7 +197,9 @@ async function main() {
     if (!result.verified) process.exitCode = 1;
     return;
   }
-  throw Error('Use run, verify, replay, aggregate, validate, tasks, or task-verify');
+  throw Error(
+    'Use run, verify, replay, aggregate, validate, tasks, task-verify, corpus-check or release-check',
+  );
 }
 main().catch((error: unknown) => {
   process.stderr.write(`${error instanceof Error ? error.message : 'invalid command'}\n`);

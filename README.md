@@ -77,5 +77,6 @@ The manifest follows [the process entrant schema](schemas/entrant-process.schema
 - [Metrics and qualification specification](docs/metrics-specification.md)
 - [Implementation and conformance specification](docs/implementation-specification.md)
 - [Development conformance status](docs/conformance-status.md)
+- [Official release evidence and corpus review](docs/official-release-evidence.md)
 
 The project welcomes participation from researchers, rental operators and agent-system developers as its contribution process is established.
