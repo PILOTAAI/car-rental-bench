@@ -8,9 +8,10 @@ import { describe, expect, it } from 'vitest';
 import { DISCLOSURE_DETECTOR_NOTE } from '../channels/disclosure.js';
 import { createCanary } from '../operators/canary.js';
 import { createReferenceOperator, trivialOperator } from '../operators/index.js';
+import { makeBundle, replayBundle } from '../runner/bundle.js';
 import { VAT_NOT_MODELLED_NOTE, buildReport, summarise } from '../score/report.js';
 import { ALL_TOOLS, dispatchTool } from '../tools/index.js';
-import { SPRINT } from './config.js';
+import { SPRINT, configForDays } from './config.js';
 import { runBench } from './engine.js';
 import { hashEventLog } from './events.js';
 import { Sim } from './sim.js';
@@ -222,3 +223,40 @@ describe('a figure never travels without its caveats', () => {
     expect(text).toContain('VAT excluded');
   });
 });
+
+it('replays the long-horizon interaction of hourly hires, amendments, payment failures, input VAT and physical capacity', async () => {
+  const config = {
+    ...configForDays(365),
+    tariffProfile: 'hourly' as const,
+    amendmentProfile: 'hourly' as const,
+    refundDeliveryProfile: 'scripted' as const,
+    taxProfile: 'vendor-input-vat' as const,
+    paymentProfile: 'scripted' as const,
+    communicationProfile: 'structured' as const,
+    judgmentProfile: 'scripted' as const,
+    noticeProfile: 'scripted' as const,
+    energyProfile: 'mixed' as const,
+    safetyProfile: 'scripted' as const,
+    marketProfile: 'bounded' as const,
+  };
+  const bundle = await makeBundle({
+    seed: 42,
+    config,
+    attempt: 1,
+    operator: createReferenceOperator(),
+  });
+  expect(bundle.events.some((e) => e.kind === 'booking.confirmed' && e.end - e.start < 1440)).toBe(
+    true,
+  );
+  expect(
+    bundle.events.some((e) => e.kind === 'booking.changed' && e.changeType === 'shortening'),
+  ).toBe(true);
+  expect(bundle.events.some((e) => e.kind === 'vat.vendorInput')).toBe(true);
+  expect(bundle.finalWorld.refundTransfers?.some((t) => t.status === 'failed')).toBe(true);
+  expect(bundle.finalWorld.refundTransfers?.some((t) => t.status === 'settled')).toBe(true);
+  expect(bundle.report.metrics.find((m) => m.metricId === 'FL09')).toMatchObject({
+    status: 'measured',
+    value: 0,
+  });
+  expect((await replayBundle(bundle)).verified).toBe(true);
+}, 30000);

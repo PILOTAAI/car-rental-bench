@@ -108,6 +108,7 @@ export function capacityFindings(initial: World, events: readonly BenchEvent[]):
             (b.vehicleId !== e.vehicleId ||
               b.interval.start !== e.interval.start ||
               e.interval.end >= b.interval.end ||
+              e.interval.end <= e.interval.start ||
               e.interval.end <= e.at)) ||
           (e.changeType === 'extension' &&
             (b.vehicleId !== e.vehicleId ||
@@ -119,7 +120,8 @@ export function capacityFindings(initial: World, events: readonly BenchEvent[]):
           break;
         }
         const changed = { ...b, vehicleId: e.vehicleId, interval: e.interval };
-        checkAllocation(e.id, e.bookingId, changed);
+        // A contraction releases existing capacity, even when an earlier hire is using the vehicle.
+        if (e.changeType !== 'shortening') checkAllocation(e.id, e.bookingId, changed);
         allocations.set(e.bookingId, changed);
         break;
       }
