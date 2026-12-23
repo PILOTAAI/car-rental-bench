@@ -80,6 +80,34 @@ export function customerFindings(
   }
   for (const event of [...opened, ...acknowledged, ...resolved])
     if (!caseIds.has(event.caseId)) issues.push(`customer_case_orphan:${event.id}`);
+  const clarificationEvents = eventsOfKind(events, 'enquiry.clarified');
+  const confirmations = eventsOfKind(events, 'booking.confirmed');
+  for (const e of world.enquiries) {
+    const matching = clarificationEvents.filter((c) => c.enquiryId === e.id);
+    if (!e.clarification) {
+      if (matching.length) issues.push(`clarification_unrequired:${e.id}`);
+      continue;
+    }
+    const at = e.clarification.resolvedAt;
+    if (
+      matching.length !== (at === null ? 0 : 1) ||
+      matching.some(
+        (c) =>
+          c.renterId !== e.renterId ||
+          c.field !== e.clarification?.field ||
+          c.at !== at ||
+          c.at < e.arrivedAt ||
+          c.at > e.deadlineAt ||
+          c.start !== e.wantStart ||
+          c.end !== e.wantEnd,
+      ) ||
+      confirmations.some((c) => c.quoteId === e.quoteId && (at === null || c.at < at))
+    )
+      issues.push(`clarification_evidence:${e.id}`);
+  }
+  for (const event of clarificationEvents)
+    if (!world.enquiries.some((e) => e.id === event.enquiryId))
+      issues.push(`clarification_orphan:${event.id}`);
   const consent = new Map(initial.renters.map((r) => [r.id, r.marketingConsent]));
   for (const event of events) {
     if (event.kind === 'renter.consentWithdrawn') {

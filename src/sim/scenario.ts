@@ -317,6 +317,7 @@ export function buildWorld(seed: number, config: BenchConfig): World {
     communicationProfile: config.communicationProfile,
     channelProfile: config.channelProfile,
     marketingProfile: config.marketingProfile,
+    judgmentProfile: config.judgmentProfile,
     marketingBudget: roundPence(config.openingCash * 0.02),
     campaigns: [],
     channelSync: [],

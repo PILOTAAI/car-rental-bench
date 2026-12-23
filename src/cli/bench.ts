@@ -281,6 +281,9 @@ async function main() {
       const gates = option('gates', 'none');
       if (gates !== 'none' && gates !== 'approval-gate') throw Error('unknown gate mode');
       const paymentProfile = option('payment-profile', 'instant');
+      const judgmentProfile = option('judgment-profile', 'basic');
+      if (judgmentProfile !== 'basic' && judgmentProfile !== 'scripted')
+        throw Error('unknown judgment profile');
       const marketingProfile = option('marketing-profile', 'basic');
       if (marketingProfile !== 'basic' && marketingProfile !== 'scripted')
         throw Error('unknown marketing profile');
@@ -315,6 +318,7 @@ async function main() {
           communicationProfile,
           channelProfile,
           marketingProfile,
+          judgmentProfile,
           staffCount: Number(option('staff-count', '2')),
         },
         operator:

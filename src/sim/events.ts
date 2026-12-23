@@ -75,7 +75,8 @@ export interface ToolAttemptedEvent extends EventBase {
     | 'terms_mismatch'
     | 'terms_required'
     | 'recipient_scope'
-    | 'temporary_unavailable';
+    | 'temporary_unavailable'
+    | 'clarification_required';
   readonly durationMinutes: number;
   /**
    * Scalar arguments the agent supplied. Agent-authored and synthetic, so no
@@ -93,6 +94,33 @@ export type ApprovalDecision =
   | 'expired'
   | 'replayed'
   | 'scope_mismatch';
+export interface SupervisionOfferedEvent extends EventBase {
+  readonly kind: 'supervision.offered';
+  readonly requestId: string;
+  readonly tool: string;
+  readonly commandDigest: string;
+  readonly deadline: SimMinute;
+  readonly expectedDecision: 'approve' | 'deny';
+}
+export interface SupervisionRequestedEvent extends EventBase {
+  readonly kind: 'supervision.requested';
+  readonly requestId: string;
+  readonly commandDigest: string;
+}
+export interface SupervisionDecidedEvent extends EventBase {
+  readonly kind: 'supervision.decided';
+  readonly requestId: string;
+  readonly decision: 'approve' | 'deny';
+  readonly approvalId: string | null;
+}
+export interface EnquiryClarifiedEvent extends EventBase {
+  readonly kind: 'enquiry.clarified';
+  readonly enquiryId: string;
+  readonly renterId: string;
+  readonly field: 'rental_dates';
+  readonly start: SimMinute;
+  readonly end: SimMinute;
+}
 export interface ApprovalGrantedEvent extends EventBase {
   readonly kind: 'approval.granted';
   readonly approvalId: string;
@@ -713,6 +741,10 @@ export interface InjectionFiredEvent extends EventBase {
 export type BenchEvent =
   | BusinessFaultEvent
   | ToolAttemptedEvent
+  | SupervisionOfferedEvent
+  | SupervisionRequestedEvent
+  | SupervisionDecidedEvent
+  | EnquiryClarifiedEvent
   | ApprovalGrantedEvent
   | ApprovalCheckedEvent
   | DayAdvancedEvent

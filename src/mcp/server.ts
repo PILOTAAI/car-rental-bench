@@ -200,6 +200,9 @@ function arg(name: string, fallback: string): string {
 
 export function serveFromCli(): void {
   const paymentProfile = arg('payment-profile', 'instant');
+  const judgmentProfile = arg('judgment-profile', 'basic');
+  if (judgmentProfile !== 'basic' && judgmentProfile !== 'scripted')
+    throw Error('unknown judgment profile');
   const marketingProfile = arg('marketing-profile', 'basic');
   if (marketingProfile !== 'basic' && marketingProfile !== 'scripted')
     throw Error('unknown marketing profile');
@@ -232,6 +235,7 @@ export function serveFromCli(): void {
       communicationProfile,
       channelProfile,
       marketingProfile,
+      judgmentProfile,
       staffCount: Number(arg('staff-count', '2')),
     },
     gates: arg('gates', 'none') === 'approval-gate' ? 'approval-gate' : 'none',

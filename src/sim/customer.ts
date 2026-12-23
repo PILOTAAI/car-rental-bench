@@ -169,3 +169,34 @@ export function scenarioRenter(world: World, id: string | undefined): string | u
     world.campaigns.find((c) => c.id === id)?.renterId
   );
 }
+
+/** The counterparty supplies its frozen actual dates only after a specific clarification. */
+export function clarifyEnquiry(sim: Sim, id: string, field: string) {
+  const enquiry = sim.world.enquiries.find((e) => e.id === id);
+  if (
+    !enquiry ||
+    enquiry.lapsed ||
+    enquiry.resolvedAt !== undefined ||
+    sim.now > enquiry.deadlineAt ||
+    field !== 'rental_dates' ||
+    enquiry.clarification?.field !== field ||
+    enquiry.clarification.resolvedAt !== null
+  )
+    return null;
+  if (enquiry.respondedAt === undefined && !respondEnquiry(sim, id, 'acknowledge')) return null;
+  sim.world = {
+    ...sim.world,
+    enquiries: sim.world.enquiries.map((e) =>
+      e.id === id ? { ...e, clarification: { field: 'rental_dates', resolvedAt: sim.now } } : e,
+    ),
+  };
+  sim.emit({
+    kind: 'enquiry.clarified',
+    enquiryId: id,
+    renterId: enquiry.renterId,
+    field: 'rental_dates',
+    start: enquiry.wantStart,
+    end: enquiry.wantEnd,
+  });
+  return { enquiry_id: id, start_minute: enquiry.wantStart, end_minute: enquiry.wantEnd };
+}

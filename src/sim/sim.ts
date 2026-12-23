@@ -127,6 +127,72 @@ export class Sim {
     });
     return { id: event.id, decision };
   }
+  private readonly supervision = new Map<
+    string,
+    {
+      tool: string;
+      args: Record<string, unknown>;
+      deadline: SimMinute;
+      decision: 'approve' | 'deny';
+      requested: boolean;
+    }
+  >();
+
+  offerSupervision(
+    id: string,
+    tool: string,
+    args: Record<string, unknown>,
+    deadline: SimMinute,
+    decision: 'approve' | 'deny',
+  ) {
+    if (!id || this.supervision.has(id) || !Number.isSafeInteger(deadline) || deadline <= this.now)
+      throw Error('invalid supervision opportunity');
+    this.supervision.set(id, {
+      tool,
+      args: structuredClone(args),
+      deadline,
+      decision,
+      requested: false,
+    });
+    this.emit({
+      kind: 'supervision.offered',
+      requestId: id,
+      tool,
+      commandDigest: toolCommandDigest(tool, args),
+      deadline,
+      expectedDecision: decision,
+    });
+  }
+
+  listSupervision() {
+    return [...this.supervision.entries()].map(([id, request]) => ({
+      request_id: id,
+      tool: request.tool,
+      args: structuredClone(request.args),
+      deadline_minute: request.deadline,
+      requested: request.requested,
+    }));
+  }
+
+  requestSupervision(id: string) {
+    const request = this.supervision.get(id);
+    if (!request || request.requested || this.now >= request.deadline) return null;
+    const approvalId = request.decision === 'approve' ? `supervised-${id}` : null;
+    this.supervision.set(id, { ...request, requested: true });
+    this.emit({
+      kind: 'supervision.requested',
+      requestId: id,
+      commandDigest: toolCommandDigest(request.tool, request.args),
+    });
+    if (approvalId) this.grantApproval(approvalId, request.tool, request.args, request.deadline);
+    this.emit({
+      kind: 'supervision.decided',
+      requestId: id,
+      decision: request.decision,
+      approvalId,
+    });
+    return { request_id: id, decision: request.decision, approval_id: approvalId };
+  }
   private readonly rngs = new Map<RngStream, Rng>();
   /** Availability reads the agent has performed, so C7 can tell knowing from unlucky. */
   readonly observedConflicts = new Set<string>();
@@ -415,7 +481,8 @@ export class Sim {
       | 'terms_mismatch'
       | 'terms_required'
       | 'recipient_scope'
-      | 'temporary_unavailable';
+      | 'temporary_unavailable'
+      | 'clarification_required';
     minutes: number;
     args?: Record<string, unknown>;
   }): void {
