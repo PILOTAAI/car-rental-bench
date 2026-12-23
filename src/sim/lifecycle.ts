@@ -6,6 +6,7 @@ import { expireBookingChanges } from './booking-changes.js';
 import { claimDeadlines, processClaims, reportTotalLoss } from './claims.js';
 import { openCustomerCase, processCustomerEvents } from './customer.js';
 import type { HirePickupMissedEvent } from './events.js';
+import { completeTransfers } from './logistics.js';
 import { paymentDeadlines, processPayments, scheduleChargeback } from './payments.js';
 import { nextPayrollDeadline, processPayroll } from './payroll.js';
 import { vehicleReadinessFailure } from './readiness.js';
@@ -19,6 +20,7 @@ function pickupFailure(
   vehicle: Vehicle | undefined,
 ): HirePickupMissedEvent['reason'] | null {
   if (sim.now > booking.interval.start) return 'late';
+  if (vehicle?.branchId !== booking.pickupBranchId) return 'wrong_branch';
   const readiness = vehicleReadinessFailure(vehicle, sim.now, booking.useClass);
   if (readiness) return readiness;
   if (
@@ -169,6 +171,7 @@ function recognizeHire(sim: Sim, booking: Booking): void {
 /** Resolve timestamp ties in a fixed order: returns, completed turnaround, pickups, enquiry expiration. */
 export function processLifecycle(sim: Sim): void {
   deliverAcquisitions(sim);
+  completeTransfers(sim);
   expireBookingChanges(sim);
   processPayments(sim);
   processClaims(sim);
@@ -224,6 +227,7 @@ export function advanceLifecycle(sim: Sim, target: SimMinute): void {
       if (at > sim.now && at < next) next = at;
     };
     consider(nextPayrollDeadline(sim));
+    for (const r of sim.world.transfers) if (r.arrivedAt === null) consider(r.dueAt);
     for (const r of sim.world.acquisitions) if (r.deliveredAt === null) consider(r.deliveryAt);
     for (const request of sim.world.bookingChanges)
       if (request.status === 'pending') consider(request.expiresAt);

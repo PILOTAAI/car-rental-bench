@@ -78,6 +78,7 @@ export function applyBookingChange(sim: Sim, changeId: string, vehicleId?: strin
   if (
     !vehicle ||
     vehicle.vehicleClass !== request.acceptedVehicleClass ||
+    vehicle.branchId !== booking.pickupBranchId ||
     vehicleReadinessFailure(vehicle, sim.now, booking.useClass) ||
     vehicle.motExpiry <= want.end ||
     vehicle.serviceDueAt <= want.start ||

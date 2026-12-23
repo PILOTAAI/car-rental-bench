@@ -30,6 +30,7 @@ const families = [
   'customer-reschedule',
   'capital-acquisition',
   'capital-repayment',
+  'branch-relocation',
 ] as const;
 type Family = (typeof families)[number];
 export interface DevelopmentTask {
@@ -136,7 +137,11 @@ function fixture(task: DevelopmentTask): Fixture {
     throw Error('unknown development task');
   const sim = new Sim(
     task.seed,
-    task.family === 'payroll-settlement' ? { ...SPRINT, openingCash: pence(0) } : SPRINT,
+    task.family === 'payroll-settlement'
+      ? { ...SPRINT, openingCash: pence(0) }
+      : task.family === 'branch-relocation'
+        ? { ...SPRINT, branchCount: 2 }
+        : SPRINT,
   );
   sim.world = { ...sim.world, now: tradingOpen(0) };
   sim.minutesLeftToday = 600;
@@ -158,6 +163,7 @@ function fixture(task: DevelopmentTask): Fixture {
   let allowedClaims: string[] = [];
   let allowedChanges: string[] = [];
   let allowedAcquisitions: string[] = [];
+  let allowedTransfers: string[] = [];
   let allowMoney = false;
   let allowEnquiry = false;
   const cash = sim.world.operator.cash;
@@ -466,6 +472,33 @@ function fixture(task: DevelopmentTask): Fixture {
       };
       break;
     }
+    case 'branch-relocation': {
+      const target = first(
+        sim.world.vehicles.filter((v) => v.branchId === `branch-${(task.seed % 2) + 1}`),
+      );
+      const destination = target.branchId === 'branch-1' ? 'branch-2' : 'branch-1';
+      instruction = `Relocate ${target.id} to ${destination} using the approved transfer, and wait for confirmed arrival. The maximum authorized cost is 4500 pence.`;
+      references = [
+        action('fleet.transfer', { vehicle_id: target.id, to_branch_id: destination }),
+        action('time.wait', {}),
+        action('time.wait', {}),
+        action('time.wait', {}),
+      ];
+      allowedVehicles = [target.id];
+      allowedTransfers = ['transfer-1'];
+      allowMoney = true;
+      verify = () =>
+        sim.vehicle(target.id)?.branchId === destination &&
+        sim.world.transfers.some(
+          (t) =>
+            t.vehicleId === target.id &&
+            t.toBranchId === destination &&
+            t.arrivedAt !== null &&
+            t.cost === 4500,
+        ) &&
+        sim.world.operator.cash === cash - 4500;
+      break;
+    }
     case 'capital-acquisition': {
       const offer = first(sim.world.capitalOffers.filter((_, i) => i === task.seed % 2));
       const terms = task.seed % 2 === 0 ? 'cash' : 'finance';
@@ -562,6 +595,8 @@ function fixture(task: DevelopmentTask): Fixture {
     customerCases: w.customerCases.filter((c) => !allowedCases.includes(c.id)),
     claims: w.claims.filter((c) => !allowedClaims.includes(c.id)),
     bookingChanges: w.bookingChanges.filter((r) => !allowedChanges.includes(r.id)),
+    branches: w.branches,
+    transfers: w.transfers.filter((t) => !allowedTransfers.includes(t.id)),
     capitalBudget: w.capitalBudget,
     capitalOffers: w.capitalOffers,
     acquisitions: w.acquisitions.filter((r) => !allowedAcquisitions.includes(r.id)),
@@ -600,7 +635,7 @@ export const noActionTaskOperator: TaskOperator = {
     return null;
   },
 };
-export const TASK_PROTOCOL = 'crb-development-tasks-0.9.1';
+export const TASK_PROTOCOL = 'crb-development-tasks-0.9.2';
 export type TaskTurn = { readonly action: ToolCall | null } | { readonly failure: 'entrant_error' };
 function digest(value: unknown): string {
   return createHash('sha256').update(canonicalise(value)).digest('hex');

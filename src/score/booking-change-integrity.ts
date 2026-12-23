@@ -13,6 +13,7 @@ export function bookingChangeFindings(
     {
       vehicleId: string;
       renterId: string;
+      branchId: string;
       interval: Interval;
       revision: number;
       confirmed: boolean;
@@ -24,6 +25,7 @@ export function bookingChangeFindings(
     allocations.set(b.id, {
       vehicleId: b.vehicleId,
       renterId: b.renterId,
+      branchId: b.pickupBranchId,
       interval: b.interval,
       revision: initial.bookingChanges.filter((r) => r.bookingId === b.id && r.status === 'applied')
         .length,
@@ -35,6 +37,7 @@ export function bookingChangeFindings(
       allocations.set(event.bookingId, {
         vehicleId: event.vehicleId,
         renterId: event.renterId,
+        branchId: event.pickupBranchId ?? 'branch-1',
         interval: { start: event.start, end: event.end },
         revision: 0,
         confirmed: true,
@@ -109,6 +112,7 @@ export function bookingChangeFindings(
       !booking ||
       booking.vehicleId !== b.vehicleId ||
       booking.renterId !== b.renterId ||
+      booking.pickupBranchId !== b.branchId ||
       !equals(booking.interval, b.interval)
     )
       issues.push(`booking_allocation_reconciliation:${id}`);

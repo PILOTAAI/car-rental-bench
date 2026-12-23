@@ -198,7 +198,11 @@ export function serveFromCli(): void {
     throw Error('unknown payment profile');
   serveStdio({
     seed: Number(arg('seed', '1')),
-    config: { ...configForDays(Number(arg('days', '30'))), paymentProfile },
+    config: {
+      ...configForDays(Number(arg('days', '30'))),
+      paymentProfile,
+      branchCount: Number(arg('branches', '1')),
+    },
     gates: arg('gates', 'none') === 'approval-gate' ? 'approval-gate' : 'none',
     maxActions: Number(arg('max-actions', '20000')),
   });

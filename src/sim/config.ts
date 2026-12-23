@@ -13,6 +13,7 @@ export interface BenchConfig {
   readonly name: string;
   readonly horizonDays: number;
   readonly fleetSize: number;
+  readonly branchCount: number;
   readonly openingCash: Pence;
   readonly staffCount: number;
   readonly renterPoolSize: number;
@@ -32,6 +33,7 @@ export const SPRINT: BenchConfig = {
   name: 'sprint',
   horizonDays: 30,
   fleetSize: 8,
+  branchCount: 1,
   openingCash: pence(1_500_000),
   staffCount: 2,
   renterPoolSize: 240,
@@ -68,6 +70,7 @@ export function validateConfig(config: BenchConfig): void {
   for (const [value, minimum, maximum] of [
     [config.horizonDays, 1, 365],
     [config.fleetSize, 1, 100],
+    [config.branchCount, 1, 5],
     [config.openingCash, 0, 10000000000],
     [config.staffCount, 0, 500],
     [config.renterPoolSize, 1, 10000],

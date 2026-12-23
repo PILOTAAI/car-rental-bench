@@ -153,7 +153,11 @@ async function main() {
       const bundle = await makeBundle({
         seed: Number(option('seed', '1')),
         attempt: Number(option('attempt', '1')),
-        config: { ...configForDays(Number(option('days', '30'))), paymentProfile },
+        config: {
+          ...configForDays(Number(option('days', '30'))),
+          paymentProfile,
+          branchCount: Number(option('branches', '1')),
+        },
         operator:
           external ?? (entrant === 'reference' ? createReferenceOperator() : trivialOperator),
         ...(external

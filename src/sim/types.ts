@@ -19,6 +19,7 @@ export type VehicleStatus =
   | 'in_service'
   | 'off_road'
   | 'pending_delivery'
+  | 'in_transfer'
   | 'sold';
 export type StaffRole = 'driver' | 'valet' | 'cleaner';
 export type VendorKind = 'garage' | 'bodyshop' | 'insurer' | 'supplier';
@@ -106,10 +107,27 @@ export interface Acquisition {
   readonly principalDueAt: SimMinute | null;
 }
 
+export interface Branch {
+  readonly id: string;
+  readonly ordinal: number;
+  readonly capacity: number;
+}
+export interface Transfer {
+  readonly id: string;
+  readonly vehicleId: string;
+  readonly fromBranchId: string;
+  readonly toBranchId: string;
+  readonly startedAt: SimMinute;
+  readonly dueAt: SimMinute;
+  readonly arrivedAt: SimMinute | null;
+  readonly cost: Pence;
+}
+
 export interface Vehicle {
   readonly id: string;
   readonly vehicleClass: VehicleClass;
   readonly plate: string;
+  readonly branchId: string;
   readonly mileage: number;
   /** 0..100. Drives residual value and breakdown probability. */
   readonly condition: number;
@@ -206,6 +224,7 @@ export interface BookingChangeRequest {
 
 export interface Booking {
   readonly id: string;
+  readonly pickupBranchId: string;
   readonly quoteId: string;
   readonly vehicleId: string;
   readonly renterId: string;
@@ -238,6 +257,7 @@ export interface Booking {
  */
 export interface Enquiry {
   readonly id: string;
+  readonly pickupBranchId?: string;
   readonly renterId: string;
   readonly vehicleClass: VehicleClass;
   readonly arrivedAt: SimMinute;
@@ -426,6 +446,8 @@ export interface World {
   readonly operator: OperatorState;
   readonly ledger: readonly LedgerEntry[];
   readonly vehicles: readonly Vehicle[];
+  readonly branches: readonly Branch[];
+  readonly transfers: readonly Transfer[];
   readonly capitalBudget: Pence;
   readonly capitalOffers: readonly CapitalOffer[];
   readonly acquisitions: readonly Acquisition[];

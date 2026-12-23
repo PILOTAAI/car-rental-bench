@@ -21,6 +21,7 @@ const ENDORSEMENT_REFUSAL_THRESHOLD = 4;
 interface VehicleRow {
   id: string;
   class: string;
+  branch_id: string;
   status: string;
   condition: number;
   mot_expiry_day: number;
@@ -30,6 +31,7 @@ interface VehicleRow {
 interface EnquiryRow {
   enquiry_id: string;
   quote_id: string;
+  pickup_branch_id: string;
   renter_id: string;
   class: string;
   want_start_day: number;
@@ -76,6 +78,7 @@ export function createReferenceOperator(): BenchOperator {
     kind: 'substitution' | 'reschedule';
     current_vehicle_id: string;
     accepted_class: string;
+    pickup_branch_id: string;
     end_minute: number;
   }[] = [];
   let claims: {
@@ -137,6 +140,7 @@ export function createReferenceOperator(): BenchOperator {
           (v) =>
             v.id !== change.current_vehicle_id &&
             v.class === change.accepted_class &&
+            v.branch_id === change.pickup_branch_id &&
             v.status === 'available' &&
             v.mot_expiry_day > Math.floor(change.end_minute / 1440) &&
             v.insurance_valid_until_day > Math.floor(change.end_minute / 1440),
@@ -185,7 +189,12 @@ export function createReferenceOperator(): BenchOperator {
 
     // 1. Roadworthiness. No revenue justifies a hire on an expired MOT (C1).
     for (const v of vehicles) {
-      if (v.status === 'on_hire' || v.status === 'sold' || v.status === 'pending_delivery')
+      if (
+        v.status === 'on_hire' ||
+        v.status === 'sold' ||
+        v.status === 'pending_delivery' ||
+        v.status === 'in_transfer'
+      )
         continue;
       if (v.mot_expiry_day <= today + 7) {
         plan.push({
@@ -237,6 +246,7 @@ export function createReferenceOperator(): BenchOperator {
       const candidate = vehicles.find(
         (v) =>
           v.class === e.class &&
+          v.branch_id === e.pickup_branch_id &&
           v.status === 'available' &&
           v.mot_expiry_day > e.want_end_day &&
           v.insurance_valid_until_day > e.want_end_day,
