@@ -1,0 +1,7 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "title":"Remote entrant configuration",
+  "type":"object","additionalProperties":false,
+  "required":["id","modelRevision","endpoint","timeoutMs"],
+  "properties":{"id":{"type":"string","minLength":1,"maxLength":128},"modelRevision":{"type":"string","minLength":1,"maxLength":256},"endpoint":{"type":"string","format":"uri","pattern":"^https://","maxLength":2048},"timeoutMs":{"type":"integer","minimum":100,"maximum":900000}}
+}

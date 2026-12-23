@@ -1,0 +1,11 @@
+.git
+node_modules
+dist
+results
+.env
+.env.*
+*.tgz
+*.pem
+*.key
+private-evidence
+private-results

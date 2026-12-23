@@ -1,0 +1,24 @@
+name: Protected evaluator image contract
+on:
+  pull_request:
+    paths:
+      - 'src/protected/**'
+      - 'src/cli/bench.ts'
+      - 'deploy/protected-evaluator.Dockerfile'
+      - '.github/workflows/protected-evaluator-image.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --build-arg SOURCE_COMMIT="$GITHUB_SHA" -f deploy/protected-evaluator.Dockerfile -t crb-protected-evaluator:test .
+      - name: Offline execution in non-root read-only runtime
+        run: >-
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges
+          --tmpfs /tmp:rw,nosuid,noexec,size=64m --entrypoint sh crb-protected-evaluator:test -c
+          'test "$(id -u)" != 0 && node dist/src/cli/bench.js tasks --task price.1 --attempts 1 --output /tmp/control.json &&
+          node dist/src/cli/bench.js task-verify --bundle /tmp/control.json'
