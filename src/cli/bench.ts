@@ -439,6 +439,9 @@ async function main() {
         throw Error('unknown scripted entrant');
       const gates = option('gates', 'none');
       if (gates !== 'none' && gates !== 'approval-gate') throw Error('unknown gate mode');
+      const energyProfile = option('energy-profile', 'none');
+      if (energyProfile !== 'none' && energyProfile !== 'mixed')
+        throw Error('unknown energy profile');
       const taxProfile = option('tax-profile', 'none');
       if (taxProfile !== 'none' && taxProfile !== 'output-vat') throw Error('unknown tax profile');
       const paymentProfile = option('payment-profile', 'instant');
@@ -471,6 +474,7 @@ async function main() {
         gates,
         config: {
           ...configForDays(Number(option('days', '30'))),
+          ...(energyProfile === 'mixed' ? { energyProfile } : {}),
           ...(taxProfile === 'output-vat' ? { taxProfile } : {}),
           paymentProfile,
           branchCount: Number(option('branches', '1')),

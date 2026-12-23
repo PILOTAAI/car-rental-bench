@@ -1,6 +1,7 @@
 import { realizableVehicleValue } from '../economy/index.js';
 import { pence, roundPence } from '../util/money.js';
 import { MINUTES_PER_DAY, simMinute } from '../util/time.js';
+import { openingEnergy } from './energy.js';
 import { branchOccupancy } from './logistics.js';
 import type { Sim } from './sim.js';
 import type { Acquisition, CapitalOffer, Vehicle } from './types.js';
@@ -53,6 +54,9 @@ export function acquireVehicle(
   const id = `acquisition-${sim.world.acquisitions.length + 1}`;
   const deliveryAt = simMinute(sim.now + offer.deliveryMinutes);
   const vehicle: Vehicle = {
+    ...(sim.config.energyProfile === 'mixed'
+      ? { energy: openingEnergy(sim.world.vehicles.length) }
+      : {}),
     id: `veh-${id}`,
     vehicleClass: offer.vehicleClass,
     plate: `ACQ-${offer.id}`,

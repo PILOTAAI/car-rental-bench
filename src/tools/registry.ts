@@ -1,3 +1,4 @@
+import { energyQuote } from '../sim/energy.js';
 import { marketRate } from '../sim/engine.js';
 import type { RiskClass } from '../sim/events.js';
 import { branchOccupancy } from '../sim/logistics.js';
@@ -110,6 +111,14 @@ const fleetList: ToolDef = {
         telemetry_branch_id: v.telemetry?.branchId ?? null,
         status: v.status,
         condition: v.condition,
+        ...(v.energy
+          ? {
+              energy_kind: v.energy.kind,
+              energy_level_percent: v.energy.level,
+              energy_cost_pence: energyQuote(v.energy).cost,
+              energy_due_minute: v.energy.pending?.dueAt ?? null,
+            }
+          : {}),
         mileage: v.mileage,
         vehicle_age_months:
           v.ageMonthsAtAcquisition + Math.floor((sim.now - v.acquiredAt) / (30 * 1440)),

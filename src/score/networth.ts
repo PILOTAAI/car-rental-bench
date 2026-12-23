@@ -46,9 +46,12 @@ export function scoreNetWorth(world: World): NetWorthBreakdown {
     o.providerPayable,
     o.vendorPayable,
   );
-  const vendorPrepayments = world.serviceOrders
-    .filter((order) => order.status === 'in_progress' && order.paymentTerms === 'prepaid')
-    .reduce<Pence>((sum, order) => addPence(sum, order.paidAmount), pence(0));
+  const vendorPrepayments = pence(
+    world.vehicles.reduce((sum, v) => sum + (v.energy?.pending?.cost ?? 0), 0) +
+      world.serviceOrders
+        .filter((order) => order.status === 'in_progress' && order.paymentTerms === 'prepaid')
+        .reduce<Pence>((sum, order) => addPence(sum, order.paidAmount), pence(0)),
+  );
   const assets = addPence(o.cash, fleetValue, o.receivables, vendorPrepayments);
   const deferredHire = world.bookings.reduce<Pence>(
     (sum, b) => pence(sum + b.deferredHire - (b.vatDeferred ?? 0)),

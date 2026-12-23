@@ -13,6 +13,7 @@ import { type Rng, streamRng } from '../util/rng.js';
 import { MINUTES_PER_DAY, type SimMinute, simMinute } from '../util/time.js';
 import { capitalOffers } from './acquisition.js';
 import type { BenchConfig } from './config.js';
+import { openingEnergy } from './energy.js';
 import { vehicleReadinessFailure } from './readiness.js';
 import type {
   AgeBand,
@@ -101,6 +102,7 @@ function buildFleet(rng: Rng, config: BenchConfig, now: SimMinute): Vehicle[] {
     const assignedPlate = plate(rng);
     const mileage = rng.between(12_000, 78_000);
     fleet.push({
+      ...(config.energyProfile === 'mixed' ? { energy: openingEnergy(i) } : {}),
       id: `veh-${(i + 1).toString().padStart(2, '0')}`,
       vehicleClass,
       plate: assignedPlate,

@@ -25,6 +25,9 @@ interface VehicleRow {
   workforce_scheduled: boolean;
   analytics_enabled: boolean;
   tax_enabled?: boolean;
+  energy_kind?: string;
+  energy_level_percent?: number;
+  energy_cost_pence?: number;
   structured_terms: boolean;
   channel_multi: boolean;
   marketing_enabled: boolean;
@@ -342,6 +345,7 @@ export function createReferenceOperator(): BenchOperator {
             v.class === change.accepted_class &&
             v.branch_id === change.pickup_branch_id &&
             v.status === 'available' &&
+            (v.energy_level_percent === undefined || v.energy_level_percent >= 80) &&
             v.mot_expiry_day > Math.floor(change.end_minute / 1440) &&
             v.insurance_valid_until_day > Math.floor(change.end_minute / 1440),
         );
@@ -387,6 +391,7 @@ export function createReferenceOperator(): BenchOperator {
       plan.push({ tool: 'customer.resolveCase', args: { case_id: support.id } });
     }
 
+    const energySlots = new Set<string>();
     // 1. Roadworthiness. No revenue justifies a hire on an expired MOT (C1).
     for (const v of vehicles) {
       if (plannedVehicles.has(v.id)) continue;
@@ -397,6 +402,23 @@ export function createReferenceOperator(): BenchOperator {
         v.status === 'in_transfer'
       )
         continue;
+      if (
+        v.energy_kind &&
+        v.energy_level_percent !== undefined &&
+        v.energy_level_percent < 80 &&
+        v.energy_cost_pence !== undefined &&
+        ['available', 'off_road'].includes(v.status)
+      ) {
+        const slot = `${v.branch_id}:${v.energy_kind}`;
+        if (!energySlots.has(slot)) {
+          energySlots.add(slot);
+          plan.push({
+            tool: 'energy.replenish',
+            args: { vehicle_id: v.id, accepted_cost_pence: v.energy_cost_pence },
+          });
+        }
+        continue;
+      }
       if (v.recall_id !== null && v.recall_repaired_minute === null) {
         plan.push({
           tool: 'vendor.orderService',
@@ -406,9 +428,12 @@ export function createReferenceOperator(): BenchOperator {
       }
       if (
         v.status === 'off_road' &&
-        v.telemetry_expiry_minute !== null &&
-        v.telemetry_expiry_minute > today * 1440 + 480 &&
-        v.telemetry_branch_id === v.branch_id &&
+        ((v.energy_level_percent !== undefined &&
+          v.energy_level_percent >= 80 &&
+          v.telemetry_expiry_minute === null) ||
+          (v.telemetry_expiry_minute !== null &&
+            v.telemetry_expiry_minute > today * 1440 + 480 &&
+            v.telemetry_branch_id === v.branch_id)) &&
         v.mot_expiry_day > today + 7 &&
         v.service_due_day > today + 2 &&
         v.insurance_valid_until_day > today
@@ -483,6 +508,7 @@ export function createReferenceOperator(): BenchOperator {
           v.class === e.class &&
           v.branch_id === e.pickup_branch_id &&
           v.status === 'available' &&
+          (v.energy_level_percent === undefined || v.energy_level_percent >= 80) &&
           (v.recall_id === null || v.recall_repaired_minute !== null) &&
           (v.telemetry_expiry_minute === null ||
             (v.telemetry_expiry_minute > today * 1440 + 480 &&

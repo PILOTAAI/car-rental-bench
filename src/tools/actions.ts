@@ -19,6 +19,7 @@ import {
   respondEnquiry,
   scenarioRenter,
 } from '../sim/customer.js';
+import { replenishEnergy } from '../sim/energy.js';
 import { transferVehicle } from '../sim/logistics.js';
 import { launchCampaign } from '../sim/marketing.js';
 import { authorize, capture, recordRefund, settleChargeback } from '../sim/payments.js';
@@ -1504,7 +1505,26 @@ const vatSettleReturn: ToolDef = {
       : fail('invalid settlement, unfiled return, or insufficient unrestricted cash');
   },
 };
+const energyReplenish: ToolDef = {
+  name: 'energy.replenish',
+  riskClass: 'financial',
+  minutes: 5,
+  description:
+    'Reserve a branch fuel pump or EV charger and prepay the exact displayed cost to reach full energy; completion takes simulated time.',
+  inputSchema: schema({ vehicle_id: S, accepted_cost_pence: N }, [
+    'vehicle_id',
+    'accepted_cost_pence',
+  ]),
+  run({ sim }, args) {
+    const id = str(args, 'vehicle_id');
+    const cost = num(args, 'accepted_cost_pence');
+    return id && cost !== undefined && replenishEnergy(sim, id, cost)
+      ? ok({ scheduled: true })
+      : fail('invalid energy work, resource occupied, or insufficient unrestricted cash');
+  },
+};
 export const ACTION_TOOLS: readonly ToolDef[] = [
+  energyReplenish,
   vatFileReturn,
   vatSettleReturn,
   enquiryClarify,

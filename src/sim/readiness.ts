@@ -25,5 +25,7 @@ export function vehicleReadinessFailure(
     vehicle.insuranceCover.useClass !== useClass
   )
     return 'insurance';
+  if (vehicle.energy && (vehicle.energy.pending !== null || vehicle.energy.level < 80))
+    return 'energy_low';
   return null;
 }

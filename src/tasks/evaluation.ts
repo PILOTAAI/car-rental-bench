@@ -1,3 +1,4 @@
+import { setImmediate } from 'node:timers/promises';
 import { canonicalise } from '../sim/events.js';
 import { streamRng } from '../util/rng.js';
 import {
@@ -132,6 +133,7 @@ export async function aggregateTaskAttempts(
   const identities = new Set<string>();
   const eligible: TaskAttempt[] = [];
   for (const record of records) {
+    await setImmediate();
     const key = `${record.taskId}:${record.attempt}`;
     const task = planned.get(record.taskId);
     if (

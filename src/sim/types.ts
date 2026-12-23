@@ -140,7 +140,18 @@ export interface Telemetry {
   readonly mileage: number;
 }
 
+export interface EnergyJob {
+  readonly cost: Pence;
+  readonly dueAt: SimMinute;
+  readonly priorStatus: 'available' | 'off_road';
+}
+export interface EnergyState {
+  readonly kind: 'fuel' | 'electric';
+  readonly level: number;
+  readonly pending: EnergyJob | null;
+}
 export interface Vehicle {
+  readonly energy?: EnergyState;
   readonly id: string;
   readonly vehicleClass: VehicleClass;
   readonly plate: string;
