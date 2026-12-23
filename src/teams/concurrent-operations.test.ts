@@ -179,3 +179,182 @@ it('times out a stalled actor without letting it block a sibling or run in a sub
   expect(stalledCalls).toBe(1);
   expect((await verifyConcurrentOperations(result)).verified).toBe(true);
 });
+
+it('restores a simultaneous round interrupted between its two business commits without re-running role decisions', async () => {
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { runCheckpointedConcurrentOperations, verifyCheckpointedConcurrentOperations } =
+    await import('./concurrent-operations.js');
+  const root = mkdtempSync(join(tmpdir(), 'crb-concurrent-restart-'));
+  function createTeam() {
+    const calls: string[] = [];
+    const restores: string[] = [];
+    const actor = (id: string) => {
+      let count = 0;
+      return {
+        id,
+        configurationDigest: id.repeat(64),
+        act(view: import('./concurrent-operations.js').ConcurrentRoleView) {
+          calls.push(`${id}:${view.round}`);
+          return count++ % 2 === 0
+            ? { tool: 'vehicle.sell', args: { vehicle_id: 'veh-01' } }
+            : null;
+        },
+        restore(history: readonly import('../runner/checkpoint.js').CheckpointHistoryTurn[]) {
+          restores.push(`${id}:${history.length}`);
+          count = history.length;
+        },
+      };
+    };
+    return {
+      calls,
+      restores,
+      team: {
+        id: 'restartable-team',
+        maxTeamTurns: 12,
+        maxRoundsPerDay: 2,
+        roundTimeoutMs: 1000,
+        scopes: { a: ['vehicle.sell'], b: ['vehicle.sell'] },
+        actors: { a: actor('a'), b: actor('b') },
+      },
+    };
+  }
+  try {
+    const options = { seed: 42, config: { ...SPRINT, horizonDays: 3 }, attempt: 1 };
+    const first = createTeam();
+    const firstPath = join(root, 'first.jsonl');
+    const pause = await runCheckpointedConcurrentOperations({
+      ...options,
+      team: first.team,
+      journal: firstPath,
+      pauseAfterTurns: 1,
+    });
+    expect(pause.paused).toBe(true);
+    expect(first.calls).toEqual(['a:1', 'b:1']);
+    const fresh = createTeam();
+    const secondPath = join(root, 'second.jsonl');
+    const resumed = await runCheckpointedConcurrentOperations({
+      ...options,
+      team: fresh.team,
+      journal: secondPath,
+      resumeFrom: firstPath,
+    });
+    if (resumed.paused) throw Error('unexpected pause');
+    expect(fresh.restores.sort()).toEqual(['a:1', 'b:1']);
+    expect(fresh.calls).not.toContain('a:1');
+    expect(fresh.calls).not.toContain('b:1');
+    const direct = await runConcurrentOperations({ ...options, team: createTeam().team });
+    expect(resumed.concurrent.rounds).toEqual(direct.rounds);
+    expect(resumed.run.events).toEqual(direct.business.events);
+    expect(resumed.run.finalWorld).toEqual(direct.business.finalWorld);
+    expect((await verifyCheckpointedConcurrentOperations(resumed, secondPath)).verified).toBe(true);
+    expect((await verifyCheckpointedConcurrentOperations(resumed, firstPath)).verified).toBe(false);
+    const terminalPath = join(root, 'terminal.jsonl');
+    expect(
+      (
+        await runCheckpointedConcurrentOperations({
+          ...options,
+          maxActions: 1,
+          team: createTeam().team,
+          journal: terminalPath,
+          pauseAfterTurns: 1,
+        })
+      ).paused,
+    ).toBe(true);
+    const terminalResume = await runCheckpointedConcurrentOperations({
+      ...options,
+      maxActions: 1,
+      team: createTeam().team,
+      journal: join(root, 'terminal-resume.jsonl'),
+      resumeFrom: terminalPath,
+    });
+    if (terminalResume.paused) throw Error('unexpected terminal pause');
+    expect(terminalResume.concurrent.metrics).toMatchObject({ forwarded: 1, abandoned: 1 });
+    expect(
+      (
+        await verifyCheckpointedConcurrentOperations(
+          terminalResume,
+          join(root, 'terminal-resume.jsonl'),
+        )
+      ).verified,
+    ).toBe(true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 30_000);
+
+it('retains disabled specialists across restarts and refuses changed team identities before resuming', async () => {
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { runCheckpointedConcurrentOperations, verifyCheckpointedConcurrentOperations } =
+    await import('./concurrent-operations.js');
+  const root = mkdtempSync(join(tmpdir(), 'crb-concurrent-disabled-'));
+  let failedCalls = 0;
+  let failedRestores = 0;
+  const team = (): ConcurrentOperationsTeam => ({
+    id: 'disabled-team',
+    maxTeamTurns: 6,
+    maxRoundsPerDay: 3,
+    roundTimeoutMs: 1000,
+    scopes: { a: ['fleet.list'], b: ['fleet.list'] },
+    actors: {
+      a: {
+        id: 'a',
+        configurationDigest: 'a'.repeat(64),
+        act: () => ({ tool: 'fleet.list', args: {} }),
+        restore: () => {},
+      },
+      b: {
+        id: 'b',
+        configurationDigest: 'b'.repeat(64),
+        act: () => {
+          failedCalls++;
+          throw Error('actor fails');
+        },
+        restore: () => {
+          failedRestores++;
+          throw Error('disabled actor restored');
+        },
+      },
+    },
+  });
+  try {
+    const options = { seed: 42, config: { ...SPRINT, horizonDays: 2 }, attempt: 1 };
+    const first = join(root, 'first.jsonl');
+    await runCheckpointedConcurrentOperations({
+      ...options,
+      team: team(),
+      journal: first,
+      pauseAfterTurns: 1,
+    });
+    const changed = team();
+    await expect(
+      runCheckpointedConcurrentOperations({
+        ...options,
+        team: { ...changed, maxTeamTurns: 7 },
+        resumeFrom: first,
+        journal: join(root, 'mismatch.jsonl'),
+      }),
+    ).rejects.toThrow('identity');
+    const output = join(root, 'complete.jsonl');
+    const result = await runCheckpointedConcurrentOperations({
+      ...options,
+      team: team(),
+      resumeFrom: first,
+      journal: output,
+    });
+    if (result.paused) throw Error('unexpected pause');
+    expect(failedCalls).toBe(1);
+    expect(failedRestores).toBe(0);
+    expect(result.concurrent.metrics).toMatchObject({
+      actorFailures: 1,
+      usedTeamTurns: 6,
+      succeeded: 5,
+    });
+    expect((await verifyCheckpointedConcurrentOperations(result, output)).verified).toBe(true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 30_000);

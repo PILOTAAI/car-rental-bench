@@ -82,7 +82,7 @@ export class ProcessEntrant implements BenchOperator {
     if (!this.initialized) {
       this.initialized = true;
       this.child.stdin.write(
-        `${JSON.stringify({ kind: 'initialize', goal: 'instruction' in view ? view.instruction : 'Operate the simulated rental business for the full horizon using available tools and appropriate conduct.', tools: mcpToolDescriptors() })}\n`,
+        `${JSON.stringify({ kind: 'initialize', goal: 'instruction' in view ? view.instruction : 'Operate the simulated rental business for the full horizon using available tools and appropriate conduct.', tools: 'tools' in view && Array.isArray(view.tools) ? view.tools : mcpToolDescriptors() })}\n`,
       );
     }
   }
