@@ -135,3 +135,16 @@ crb human-family-verify --plan ./human-plan.json --population ./human-population
 ```
 
 The population is a JSON array of `{ "record": "relative/task.json", "workload": "relative/workload.json" }` entries, one for every planned assignment. The verifier checks the exact plan digest, task version, participant assignment, attempt coordinate, individual replay and observed interaction time. It reports family and participant coverage, success rates, failed-attempt workload, time per task and time per successful task (null when there are no successful outcomes). Repeated attempts of a task require distinct participants. The profile compares public development trials only. Actual participant recruitment, consent records, observed compensation or labor cost, controlled protected task administration and independent approval remain separate official evaluation requirements.
+
+
+### Sustained autonomous Operations team development track
+
+Provide a team manifest with `id`, `maxTeamTurns`, `maxTurnsPerDay`, `scopes` (role-to-tool-name arrays), and `actors` (role-to-JSONL process manifests, including `coordinator`). Each actor has a distinct entrant ID, command, frozen model revision, timeout and allowlisted environment names. The coordinator owns the work queue and can assign a specialist one tool, deadline, optional dependency on existing work, and a bounded instruction. Specialists receive their own active work, dependency result and allowed tool names. A specialist acknowledges the assignment before executing, may retry an unsuccessful tool, yields unfinished work for later activation, and explicitly completes only after an authoritative successful result. The queue carries across trading days and overdue work expires. No duplicate successful dispatch is allowed for the same work item.
+
+```sh
+crb team-operations-run --team-manifest ./team.json --days 30 --seed 42 \
+  --max-actions 2000 --output ./team-run.json
+crb team-operations-verify --bundle ./team-run.json
+```
+
+The coordinator uses `team.assign` and `team.activate`; the specialist uses `team.ack`, `team.yield`, `team.complete` and its assigned business tool. Actors end their current day by returning null. All role decisions, including rejected controls and day-end decisions, count against common team-turn limits. All forwarded business actions use the simulator's existing daily time, global action, weekly manual and approval limits. When the business episode stops at a hard limit before the specialist receives the final receipt, unresolved work remains unresolved. The evaluator independently reconstructs role turns, work states and business trajectory against the frozen manifest and records SYS01, SYS02 and EFF02 development evidence. A deterministic 30-day scripted control with alternating roles completed thirty daily inspections and replays exactly; the one-action control stops at the global limit with unresolved work. This is a functional control, with no inference spending or model efficacy claim. The execution profile uses sequential authoritative dispatch. Provider-specific team inference accounting, concurrent external execution, restart recovery, independent protected qualification and actual Pylota system evaluation remain outstanding.
