@@ -116,3 +116,9 @@ crb provider-family-verify --population ./family-population.json --entrants ./ex
 ```
 
 The verifier rejects incomplete or duplicate cells, unexpected or missing entrants, inconsistent configuration or comparative resource limits, unverified provider observations, and duplicate request IDs. It calculates strict task metrics from authoritative replay. One attempt per family provides exploratory pass^1 and family-cluster uncertainty only. See the [genuine development study](development-model-pilot-2026-12-23.md#matched-workflow-family-comparison) for the first complete matched comparison and independently reconciled provider costs.
+
+### Cost by model and evaluated outcome
+
+Every model-only task or Operations CLI result reports the provider, declared model identifier, observed requests, input, output, cache read/write tokens and estimated inference cost in USD and integer microdollars. `provider-family-verify` aggregates these independently replayed observations by declared entrant and reports spend on failed tasks and cost per attempted and successful task. A model with no successful task has a null success-cost denominator.
+
+`cloudflare-cost-verify` also emits exact reconciled gateway costs grouped both by requested model label and by frozen entrant configuration, with observed serving providers and returned identifiers. It includes total attempted cost, spending on failed or revision-rejected attempts, cost per attempt, cost per successful task and cost per completed Operations episode. Outcome cost includes the cost of unsuccessful attempts in the numerator, and unavailable denominators are null. Actual gateway USD aggregates preserve the recorded precision, and per-outcome averages are rounded to 12 decimal places. Direct providers and other gateways use the declared-rate native-token estimate until a separately verified billing export is supplied. These development results cover the model-inference component of EFF01.

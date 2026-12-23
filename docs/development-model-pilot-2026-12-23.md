@@ -34,3 +34,15 @@ The family-cluster bootstrap intervals were 48.72–79.49% for the OpenAI cohort
 The new `crb provider-family-plan` command exposes this exact public selection. After running the corresponding `provider-task` cells with fresh instances, `crb provider-family-verify --population ./pairs.json --entrants ./expected-entrants.json` checks the declared set of entrant IDs, identical resource limits, all 39 unique tasks, native response evidence, duplicate request IDs, and authoritative task replay, then computes the task metrics. The population digest for the completed study was `bbceff19939fddc4296fed8956a44b01e05bee9f7baf2d0a781cbca8993c2c21`. No pass^5 estimate is made from a single attempt.
 
 The final private Cloudflare export reconciled every request from the initial, follow-up, family and two diagnostic cohorts: **262 distinct requests, 131 trials, 128 model-identity-validated trials, three model-identity-rejected trials, and $0.7963544 recorded gateway inference cost** ($0.796424 conservative observed estimate). The canonical export digest was `eb5c9e86f8fb314583d4ccf277ec99c581160e39a25fc9a7d05e098ec56b2870` and the corresponding cost population digest was `d352d4bc099b575f3c7d564e82a0472ef33edea0c5b2bd77bcdd19c38260ee6f`. The usage and cost observations are genuine development evidence. An official benchmark baseline requires independently adjudicated protected cases, multiple attempts, independently appointed evaluator receipts, and full evaluator and entrant resource accounting.
+
+### Reconciled cost efficiency by model
+
+The family cohort's cost report includes every attempt in its numerator, including failed tasks. This shows the actual model-inference cost of an attempted task and the total spend required to obtain one successful task.
+
+| Model | Recorded cost (USD) | Mean cost per attempt (USD) | Cost per successful task (USD) | Cost on failed attempts (USD) |
+| --- | ---: | ---: | ---: | ---: |
+| GPT-4.1 mini | 0.1046140 | 0.00268241 | 0.00418456 | 0.0350588 |
+| Claude Haiku 4.5 | 0.3539520 | 0.00907569 | — | 0.3539520 |
+| GLM-5.3 Flash | 0.2649726 | 0.00679417 | 0.02208105 | 0.1874532 |
+
+The success-cost denominator is unavailable for an entrant with zero successful tasks. These are provider-side recorded costs for the frozen model-only interface. The portable cost verifier produces this breakdown from the same gateway evidence, with both per-model and per-configuration totals, while the family verifier reports token-based cost estimates for any supported inference route.

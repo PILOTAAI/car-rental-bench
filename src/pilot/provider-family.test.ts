@@ -48,7 +48,20 @@ describe('matched family model population', () => {
       officialQualified: false,
       families: 39,
       attemptsPerFamily: 1,
-      entrants: [{ entrantId: 'family-control', attempts: 39, taskPasses: 0, pass1: 0 }],
+      entrants: [
+        {
+          entrantId: 'family-control',
+          attempts: 39,
+          taskPasses: 0,
+          pass1: 0,
+          inputTokens: 390,
+          outputTokens: 39,
+          estimatedMicroUsd: 429,
+          estimatedCostPerAttemptMicroUsd: 11,
+          estimatedCostPerSuccessfulTaskMicroUsd: null,
+          estimatedFailedAttemptMicroUsd: 429,
+        },
+      ],
     });
     expect(
       (await verifyProviderFamilyPopulation(pairs.slice(1), ['family-control'])).verified,

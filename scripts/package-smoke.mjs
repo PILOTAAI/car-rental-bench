@@ -115,6 +115,8 @@ try {
   ], consumer));
   assert.equal(providerResult.officialQualified, false);
   assert.equal(providerResult.pass, false);
+  assert.equal(providerResult.observedProviderUsage.estimatedMicroUsd, 11);
+  assert.equal(providerResult.observedProviderUsage.inputTokens, 10);
   assert.equal(JSON.parse(run(bin, ['provider-usage-verify', '--bundle', 'model-task.json', '--usage', 'model-usage.json'], consumer)).verified, true);
   const familyPlan = JSON.parse(run(bin, ['provider-family-plan'], consumer));
   assert.equal(familyPlan.tasks.length, 39);
