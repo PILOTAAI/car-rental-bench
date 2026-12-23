@@ -260,3 +260,15 @@ crb concurrent-team-verify --bundle ./parallel-team.json
 ```
 
 Independent replay checks every role's observed-view digest, proposal, dispatch sequence and actual business attempt event, along with the final world. The duplicate-disposal synthetic control proves that overlapping simultaneous proposals result in one legitimate sale and one refused attempt; the shared hard budget and automation controls exercise abandoned and separate automated actions. This profile models concurrent role decisions with deterministic atomic commits, including conflicted writes. It operates independently of the sustained coordinator-delegation profile and has not been officially qualified or model-billing calibrated.
+
+### Restartable concurrent Operations (development)
+
+Use `concurrent-team-run --journal` with actors declaring `recoveryProtocol: checkpoint-v1`. The evaluator durably commits the entire simultaneous proposal round alongside its first authoritative business decision. On restart it replays the recorded business prefix and reconstructs queued decisions, disabled roles, isolated receipts, turn budgets and prior round status without calling the actors again. Each surviving actor receives its own historical role observations and actions and must acknowledge restoration before any new role decision. A failed or unfinished checkpoint is subject to the same single-continuation and unresolved-turn rejection as the ordinary Operations checkpoint.
+
+```sh
+crb concurrent-team-run --team-manifest ./concurrent-team.json --days 30 --seed 42 --journal ./round-first.jsonl --pause-after-turns 1 --output ./unused.json
+crb concurrent-team-run --team-manifest ./concurrent-team.json --days 30 --seed 42 --resume-from ./round-first.jsonl --journal ./round-resumed.jsonl --output ./round-complete.json
+crb concurrent-team-verify --journal ./round-resumed.jsonl --bundle ./round-complete.json
+```
+
+Verification binds round snapshots to the checkpoint journal and independently replays each proposal and business effect. A run whose replay prefix already exhausts its business budget still reconstructs and verifies its final round, including abandoned proposals. Journals contain evaluator-private development evidence and follow the same protection rules as individual checkpoints.

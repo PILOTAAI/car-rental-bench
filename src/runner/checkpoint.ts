@@ -30,9 +30,12 @@ const isHash = (value: unknown): value is string =>
 export interface CheckpointHistoryTurn {
   readonly view: OperatorView;
   readonly action: ToolCall | null;
+  readonly context?: unknown;
 }
 export interface RestorableOperationsEntrant extends BenchOperator {
   readonly configurationDigest: string;
+  /** Optional deterministic orchestration evidence captured in the same durable decision record. */
+  checkpointContext?(): unknown;
   /** Restore internal context from authoritative observations/actions without executing them again. */
   restore(history: readonly CheckpointHistoryTurn[]): Promise<void> | void;
 }
@@ -67,7 +70,10 @@ type Decision = {
   readonly kind: 'decision';
   readonly index: number;
   readonly elapsedMs: number;
-} & ({ readonly action: ToolCall | null } | { readonly failure: 'entrant_error' });
+} & (
+  | { readonly action: ToolCall | null; readonly context?: unknown }
+  | { readonly failure: 'entrant_error' }
+);
 interface Completed {
   readonly kind: 'complete';
   readonly bundleDigest: string;
@@ -110,7 +116,7 @@ export interface CompletedCheckpoint {
   readonly observedEntrantMs: number;
   readonly officialQualified: false;
 }
-interface PausedCheckpoint {
+export interface PausedCheckpoint {
   readonly paused: true;
   readonly committedTurns: number;
   readonly journalDigest: string;
@@ -317,6 +323,9 @@ export async function runCheckpointedOperations(
           history.push({
             view: structuredClone(view),
             action: structuredClone(replayed.decision.action),
+            ...('context' in replayed.decision
+              ? { context: structuredClone(replayed.decision.context) }
+              : {}),
           });
           return structuredClone(replayed.decision.action);
         }
@@ -356,13 +365,21 @@ export async function runCheckpointedOperations(
           }
           throw error;
         }
-        const decision: Decision = {
-          kind: 'decision',
-          index: started.index,
-          elapsedMs: Math.ceil(performance.now() - began),
-          action: structuredClone(action),
-        };
         try {
+          const context = input.operator.checkpointContext?.();
+          if (
+            input.operator.checkpointContext &&
+            (context === undefined ||
+              canonicalise(JSON.parse(JSON.stringify(context))) !== canonicalise(context))
+          )
+            throw Error('invalid checkpoint context');
+          const decision: Decision = {
+            kind: 'decision',
+            index: started.index,
+            elapsedMs: Math.ceil(performance.now() - began),
+            action: structuredClone(action),
+            ...(context === undefined ? {} : { context: structuredClone(context) }),
+          };
           append(decision);
           recorded.push({ started, decision });
         } catch (error) {
@@ -391,6 +408,10 @@ export async function runCheckpointedOperations(
     });
     if (fatal) throw fatal;
     if (cursor !== priorTurns.length) throw Error('checkpoint prefix not consumed');
+    if (!restored && !('failure' in (priorTurns.at(-1)?.decision ?? {}))) {
+      await input.operator.restore(history);
+      restored = true;
+    }
     if (previous === null) throw Error('empty checkpoint');
     if (paused)
       return {
@@ -414,12 +435,27 @@ export async function runCheckpointedOperations(
     unlinkSync(lock);
   }
 }
-export async function verifyCheckpointedOperations(evidence: CompletedCheckpoint, path: string) {
+export async function verifyCheckpointedOperations(
+  evidence: CompletedCheckpoint,
+  path: string,
+  expectedContexts?: readonly unknown[],
+) {
   try {
     assertInactive(resolve(path));
     const journal = readJournal(resolve(path));
     const run = evidence.run;
     const d = journal.header.run;
+    if (
+      expectedContexts &&
+      (journal.turns.some((t) => !('context' in t.decision)) ||
+        !same(
+          journal.turns.flatMap((t) =>
+            'context' in t.decision && t.decision.context !== null ? [t.decision.context] : [],
+          ),
+          expectedContexts,
+        ))
+    )
+      throw Error('checkpoint orchestration evidence mismatch');
     if (
       evidence.paused !== false ||
       evidence.officialQualified !== false ||

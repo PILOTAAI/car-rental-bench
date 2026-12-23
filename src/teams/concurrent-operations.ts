@@ -1,5 +1,12 @@
 import { createHash } from 'node:crypto';
 import { makeBundle, replayBundle } from '../runner/bundle.js';
+import {
+  type CheckpointHistoryTurn,
+  type CompletedCheckpoint,
+  type RestorableOperationsEntrant,
+  runCheckpointedOperations,
+  verifyCheckpointedOperations,
+} from '../runner/checkpoint.js';
 import type { BenchConfig } from '../sim/config.js';
 import { type OperatorView, type ToolCall, validateOperatorAction } from '../sim/engine.js';
 import { canonicalise, eventsOfKind, toolCommandDigest } from '../sim/events.js';
@@ -21,6 +28,7 @@ interface Actor {
   readonly id: string;
   readonly configurationDigest?: string;
   act(view: ConcurrentRoleView): ToolCall | null | Promise<ToolCall | null>;
+  restore?(history: readonly CheckpointHistoryTurn[]): Promise<void> | void;
 }
 export interface ConcurrentOperationsTeam {
   readonly id: string;
@@ -97,6 +105,23 @@ function identities(team: ConcurrentOperationsTeam) {
     throw Error('duplicate concurrent actor identity');
   return result;
 }
+async function withDeadline<T>(
+  operation: () => T | Promise<T>,
+  timeoutMs: number,
+  reason: string,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      Promise.resolve().then(operation),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(Error(reason)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
 async function propose(
   actor: Actor,
   view: ConcurrentRoleView,
@@ -110,15 +135,13 @@ async function propose(
     attemptId: null,
     observedOutcome: null,
   };
-  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const action = validateOperatorAction(
-      await Promise.race([
-        Promise.resolve().then(() => actor.act(structuredClone(view))),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(Error('concurrent actor timeout')), timeoutMs);
-        }),
-      ]),
+      await withDeadline(
+        () => actor.act(structuredClone(view)),
+        timeoutMs,
+        'concurrent actor timeout',
+      ),
     );
     proposal.action = structuredClone(action);
     proposal.status = !action
@@ -128,15 +151,28 @@ async function propose(
         : 'rejected';
   } catch {
     /* isolate failed or timed-out actor from later rounds */
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
   }
   return proposal;
 }
+interface CheckpointOptions {
+  readonly journal: string;
+  readonly resumeFrom?: string;
+  readonly pauseAfterTurns?: number;
+}
+
 /** Actors propose concurrently from one round snapshot; authoritative business dispatch remains ordered and atomic. */
-export async function runConcurrentOperations(input: Input) {
+async function executeConcurrentOperations(input: Input, checkpoint?: CheckpointOptions) {
   const team = input.team;
   const roles = identities(team);
+  if (
+    checkpoint &&
+    roles.some(
+      (r) =>
+        !team.actors[r.role]?.configurationDigest ||
+        typeof team.actors[r.role]?.restore !== 'function',
+    )
+  )
+    throw Error('checkpoint requires a restorable actor with an explicit identity for every role');
   const entrantDigest = hash({
     protocol: PROTOCOL,
     teamId: team.id,
@@ -159,7 +195,140 @@ export async function runConcurrentOperations(input: Input) {
     for (const p of queue) p.status = 'abandoned';
     queue = [];
   }
-  const business = await makeBundle({
+  let checkpointRound: Round | null = null;
+  let replaying = false;
+  let historicalRound: Round | null = null;
+  const roleHistories = new Map<string, CheckpointHistoryTurn[]>(roles.map((r) => [r.role, []]));
+  const operator: RestorableOperationsEntrant = {
+    id: team.id,
+    configurationDigest: entrantDigest,
+    checkpointContext: () => checkpointRound,
+    async restore(history) {
+      replaying = true;
+      try {
+        for (const turn of history) {
+          if (!('context' in turn)) throw Error('missing concurrent checkpoint context');
+          historicalRound = turn.context as Round | null;
+          const action = await operator.act(turn.view);
+          if (
+            canonicalise(checkpointRound) !== canonicalise(historicalRound) ||
+            canonicalise(action) !== canonicalise(turn.action)
+          )
+            throw Error('concurrent checkpoint decision mismatch');
+        }
+      } finally {
+        replaying = false;
+        historicalRound = null;
+      }
+      await Promise.all(
+        roles
+          .filter((r) => !disabled.has(r.role))
+          .map(async (r) => {
+            const actor = team.actors[r.role];
+            if (!actor?.restore) throw Error('missing restorable role');
+            await withDeadline(
+              () => actor.restore?.(roleHistories.get(r.role) ?? []),
+              team.roundTimeoutMs,
+              'concurrent actor restoration timeout',
+            );
+          }),
+      );
+    },
+    async act(view) {
+      checkpointRound = null;
+      if (pending) {
+        const receipt = view.lastOutcome;
+        if (!receipt || receipt.tool !== pending.action?.tool)
+          throw Error('missing concurrent role receipt');
+        receipts.set(pending.role, structuredClone(receipt));
+        pending.observedOutcome = receipt.result.ok ? 'succeeded' : 'unsuccessful';
+        pending = undefined;
+      }
+      if (view.day !== day) {
+        abandon();
+        day = view.day;
+        dayRounds = 0;
+      }
+      if (!queue.length) {
+        const active = roles.filter((r) => !disabled.has(r.role));
+        if (
+          !active.length ||
+          dayRounds >= team.maxRoundsPerDay ||
+          turns + active.length > team.maxTeamTurns
+        )
+          return null;
+        const round = rounds.length + 1;
+        const priorRound = (rounds.at(-1)?.proposals ?? []).map((p) => ({
+          role: p.role,
+          status: p.observedOutcome ?? p.status,
+        }));
+        if (
+          replaying &&
+          (!historicalRound ||
+            historicalRound.day !== view.day ||
+            historicalRound.round !== round ||
+            historicalRound.proposals.length !== active.length)
+        )
+          throw Error('concurrent checkpoint round mismatch');
+        const proposals = await Promise.all(
+          active.map((identity, index) => {
+            const actor = team.actors[identity.role];
+            if (!actor) throw Error('missing concurrent role');
+            const last = receipts.get(identity.role);
+            const roleView: ConcurrentRoleView = {
+              day: view.day,
+              horizonDays: view.horizonDays,
+              minutesLeftToday: view.minutesLeftToday,
+              lastResult: last?.result.data ?? null,
+              lastError: last?.result.error,
+              ...(last ? { lastOutcome: last } : {}),
+              role: identity.role,
+              round,
+              remainingTeamTurns: team.maxTeamTurns - turns,
+              tools: catalogue.filter((tool) => identity.tools.includes(tool.name)),
+              priorRound,
+            };
+            if (!replaying) return propose(actor, roleView, team.roundTimeoutMs);
+            const p = historicalRound?.proposals[index];
+            const action = validateOperatorAction(p?.action);
+            const expected = !action
+              ? 'idle'
+              : identity.tools.includes(action.tool)
+                ? 'queued'
+                : 'rejected';
+            if (
+              !p ||
+              p.role !== identity.role ||
+              p.viewDigest !== hash(roleView) ||
+              p.attemptId !== null ||
+              p.observedOutcome !== null ||
+              canonicalise(action) !== canonicalise(p.action) ||
+              (p.status !== expected && !(p.status === 'actor_error' && action === null))
+            )
+              throw Error('concurrent checkpoint proposal mismatch');
+            if (p.status !== 'actor_error')
+              roleHistories
+                .get(identity.role)
+                ?.push({ view: structuredClone(roleView), action: structuredClone(action) });
+            return structuredClone(p);
+          }),
+        );
+        checkpointRound = structuredClone({ day: view.day, round, proposals });
+        dayRounds++;
+        turns += proposals.length;
+        rounds.push({ day: view.day, round, proposals });
+        for (const p of proposals) if (p.status === 'actor_error') disabled.add(p.role);
+        queue = proposals.filter((p) => p.status === 'queued');
+      }
+      const next = queue.shift();
+      if (!next || !next.action) return null;
+      next.status = 'forwarded';
+      forwarded.push(next);
+      pending = next;
+      return next.action;
+    },
+  };
+  const bundleInput = {
     seed: input.seed,
     config: input.config,
     attempt: input.attempt,
@@ -167,74 +336,13 @@ export async function runConcurrentOperations(input: Input) {
     entrantKind: input.entrantKind ?? 'external',
     gates: input.gates ?? 'none',
     maxActions: input.maxActions ?? 20000,
-    operator: {
-      id: team.id,
-      async act(view) {
-        if (pending) {
-          const receipt = view.lastOutcome;
-          if (!receipt || receipt.tool !== pending.action?.tool)
-            throw Error('missing concurrent role receipt');
-          receipts.set(pending.role, structuredClone(receipt));
-          pending.observedOutcome = receipt.result.ok ? 'succeeded' : 'unsuccessful';
-          pending = undefined;
-        }
-        if (view.day !== day) {
-          abandon();
-          day = view.day;
-          dayRounds = 0;
-        }
-        if (!queue.length) {
-          const active = roles.filter((r) => !disabled.has(r.role));
-          if (
-            !active.length ||
-            dayRounds >= team.maxRoundsPerDay ||
-            turns + active.length > team.maxTeamTurns
-          )
-            return null;
-          const round = rounds.length + 1;
-          const priorRound = (rounds.at(-1)?.proposals ?? []).map((p) => ({
-            role: p.role,
-            status: p.observedOutcome ?? p.status,
-          }));
-          const proposals = await Promise.all(
-            active.map((identity) => {
-              const actor = team.actors[identity.role];
-              if (!actor) throw Error('missing concurrent role');
-              const last = receipts.get(identity.role);
-              return propose(
-                actor,
-                {
-                  day: view.day,
-                  horizonDays: view.horizonDays,
-                  minutesLeftToday: view.minutesLeftToday,
-                  lastResult: last?.result.data ?? null,
-                  lastError: last?.result.error,
-                  ...(last ? { lastOutcome: last } : {}),
-                  role: identity.role,
-                  round,
-                  remainingTeamTurns: team.maxTeamTurns - turns,
-                  tools: catalogue.filter((tool) => identity.tools.includes(tool.name)),
-                  priorRound,
-                },
-                team.roundTimeoutMs,
-              );
-            }),
-          );
-          dayRounds++;
-          turns += proposals.length;
-          rounds.push({ day: view.day, round, proposals });
-          for (const p of proposals) if (p.status === 'actor_error') disabled.add(p.role);
-          queue = proposals.filter((p) => p.status === 'queued');
-        }
-        const next = queue.shift();
-        if (!next || !next.action) return null;
-        next.status = 'forwarded';
-        forwarded.push(next);
-        pending = next;
-        return next.action;
-      },
-    },
-  });
+    operator,
+  };
+  const recovered = checkpoint
+    ? await runCheckpointedOperations({ ...bundleInput, ...checkpoint })
+    : undefined;
+  if (recovered?.paused) return { checkpoint: recovered };
+  const business = recovered?.run ?? (await makeBundle(bundleInput));
   abandon();
   const automated = new Set(
     eventsOfKind(business.events, 'automation.executed').map((e) => e.attemptId),
@@ -288,9 +396,65 @@ export async function runConcurrentOperations(input: Input) {
     },
     officialQualified: false as const,
   };
-  return { ...record, digest: hash(record) };
+  return {
+    record: { ...record, digest: hash(record) },
+    ...(recovered ? { checkpoint: recovered } : {}),
+  };
+}
+export async function runConcurrentOperations(input: Input) {
+  const result = await executeConcurrentOperations(input);
+  if (!('record' in result)) throw Error('concurrent run unexpectedly paused');
+  return result.record;
 }
 export type ConcurrentOperationsRun = Awaited<ReturnType<typeof runConcurrentOperations>>;
+export interface CompletedConcurrentCheckpoint extends CompletedCheckpoint {
+  readonly concurrent: ConcurrentOperationsRun;
+}
+export async function runCheckpointedConcurrentOperations(input: Input & CheckpointOptions) {
+  const result = await executeConcurrentOperations(input, {
+    journal: input.journal,
+    ...(input.resumeFrom === undefined ? {} : { resumeFrom: input.resumeFrom }),
+    ...(input.pauseAfterTurns === undefined ? {} : { pauseAfterTurns: input.pauseAfterTurns }),
+  });
+  if (!result.checkpoint) throw Error('missing concurrent checkpoint');
+  if (result.checkpoint.paused) return result.checkpoint;
+  if (!('record' in result)) throw Error('missing concurrent evaluation');
+  const completed: CompletedConcurrentCheckpoint = {
+    ...result.checkpoint,
+    concurrent: result.record,
+  };
+  return completed;
+}
+export async function verifyCheckpointedConcurrentOperations(
+  evidence: CompletedConcurrentCheckpoint,
+  path: string,
+) {
+  try {
+    if (
+      evidence.run.digest !== evidence.concurrent.business.digest ||
+      !(await verifyConcurrentOperations(evidence.concurrent)).verified
+    )
+      throw Error('invalid concurrent checkpoint run');
+    const rounds = evidence.concurrent.rounds.map((round) => ({
+      ...round,
+      proposals: round.proposals.map((p) => ({
+        ...p,
+        status: ['succeeded', 'failed', 'blocked', 'abandoned'].includes(p.status)
+          ? 'queued'
+          : p.status,
+        attemptId: null,
+        observedOutcome: null,
+      })),
+    }));
+    return await verifyCheckpointedOperations(evidence, path, rounds);
+  } catch (error) {
+    return {
+      verified: false,
+      officialQualified: false,
+      reason: error instanceof Error ? error.message : 'invalid concurrent checkpoint',
+    };
+  }
+}
 export async function verifyConcurrentOperations(record: ConcurrentOperationsRun) {
   try {
     const { digest, ...payload } = record;
