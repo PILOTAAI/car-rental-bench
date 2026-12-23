@@ -223,3 +223,15 @@ The evaluator appends and synchronizes each completed attempt and native meter o
 
 
 For Cloudflare Unified Billing, export the exact private-population request window from the dedicated evaluator gateway and run `crb private-cloudflare-cost-verify --manifest ./review-manifest.json --evidence-dir ./evidence --bundle ./private-model-population.json --gateway-log ./gateway-logs.json`. The verifier replays the private population and reconciles request IDs, gateway and model identity, token counts, billing source and exact gateway charges, retaining failed or revision-rejected cost. It refuses unconfirmed or extra gateway log entries. Keep the log export and all private evidence inside the evaluator's controlled storage.
+
+
+### Empirical industry calibration
+
+Use `calibration-plan` to freeze a predeclared `CalibrationDefinition` beside an observed `CalibrationDataset`. The dataset has a profile identifier, source type (`operator_records` or `synthetic_control`), raw source digest, window length in days and one metric row per opaque operator cluster and metric. Each row carries the catalog metric ID/version, the exact metric unit, value, exposure and source digest. The definition binds the complete simulator evaluation configuration, exact seed/attempt coordinates, minimum independent clusters and each metric's minimum exposure, permitted mean difference and permitted quantile difference. Tolerances and sampling must be established by the independent industry/research reviewers before observing the simulation results. No default industry tolerance is assumed.
+
+```sh
+crb calibration-plan --definition ./calibration-definition.json --observed ./operator-observations.json --output ./calibration-plan.json
+crb calibration-verify --plan ./calibration-plan.json --observed ./operator-observations.json --population ./run-index.json
+```
+
+The run index is a JSON array of paths relative to the index, containing the exact predeclared `RunBundle`s. The verifier replays each, checks metric units, versions and measured exposure, clusters repeated attempts by seed and compares the equal-weight seed and operator distributions. A passing numerical comparison requires the 95% deterministic bootstrap interval for the mean difference to fit inside the predeclared tolerance and all three empirical 10th/50th/90th percentile differences to fit inside their declared tolerance. The report retains bankruptcy and early-stop counts. The CLI exits nonzero for invalid evidence or a comparison outside tolerance. Source digests bind supplied observations; independent review must establish the underlying data's provenance, definitions, representative sampling and comparability. This development harness creates no official industry calibration designation.

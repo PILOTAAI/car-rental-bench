@@ -83,6 +83,13 @@ import {
   qualifyPopulation,
   replayBundle,
 } from '../runner/bundle.js';
+import {
+  type CalibrationDataset,
+  type CalibrationDefinition,
+  type CalibrationPlan,
+  createCalibrationPlan,
+  verifyCalibration,
+} from '../runner/calibration.js';
 import { compareCampaignControl } from '../runner/campaign-comparison.js';
 import { compareOperations } from '../runner/paired-evaluation.js';
 import { ProcessEntrant, type ProcessEntrantManifest } from '../runner/process-entrant.js';
@@ -210,6 +217,40 @@ async function main() {
     process.argv.includes('--provider-manifest')
   )
     throw Error('provider manifests are supported by run, provider-task and private-provider-run');
+  if (command === 'calibration-plan' || command === 'calibration-verify') {
+    const observed = json(option('observed')) as CalibrationDataset;
+    if (command === 'calibration-plan') {
+      const plan = createCalibrationPlan(
+        json(option('definition')) as CalibrationDefinition,
+        observed,
+      );
+      writeFileSync(option('output'), `${JSON.stringify(plan)}\n`, { flag: 'wx', mode: 0o600 });
+      print({
+        digest: plan.digest,
+        metrics: plan.definition.metrics.length,
+        operatorClusters: plan.operatorRefs.length,
+        officialQualified: false,
+      });
+      return;
+    }
+    const plan = json(option('plan')) as CalibrationPlan;
+    const path = resolve(option('population'));
+    const files = json(path) as string[];
+    if (
+      !Array.isArray(files) ||
+      files.length !== plan.definition.cells.length ||
+      !files.every((file) => typeof file === 'string')
+    )
+      throw Error('invalid calibration population index');
+    const result = await verifyCalibration(
+      plan,
+      observed,
+      files.map((file) => json(resolve(dirname(path), file)) as RunBundle),
+    );
+    print(result);
+    if (!result.verified || !result.withinTolerance) process.exitCode = 1;
+    return;
+  }
   if (command === 'private-case-stage') {
     const input = json(option('input')) as Omit<StageInput, 'sourceGroup'> & {
       sourceGroupFile: string;
@@ -1184,7 +1225,7 @@ async function main() {
     return;
   }
   throw Error(
-    'Use run, provider-task, provider-usage-verify, provider-family-plan, provider-family-verify, cloudflare-cost-verify, human-task, human-workload-verify, human-family-plan, human-family-verify, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, team-reference-run, team-operations-run, team-operations-verify, team-provider-run, team-provider-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, private-provider-run, private-provider-verify, private-cloudflare-cost-verify, private-human-plan, private-human-run, private-human-verify, private-development-freeze, private-review-packet, private-review-packet-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
+    'Use run, calibration-plan, calibration-verify, provider-task, provider-usage-verify, provider-family-plan, provider-family-verify, cloudflare-cost-verify, human-task, human-workload-verify, human-family-plan, human-family-verify, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, team-reference-run, team-operations-run, team-operations-verify, team-provider-run, team-provider-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, private-provider-run, private-provider-verify, private-cloudflare-cost-verify, private-human-plan, private-human-run, private-human-verify, private-development-freeze, private-review-packet, private-review-packet-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
   );
 }
 main().catch((error: unknown) => {
