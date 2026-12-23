@@ -190,10 +190,14 @@ describe('synthetic provider settlement', () => {
     if (!booking) throw Error('no booking');
     sim.advanceTo(simMinute(booking.interval.end + MINUTES_PER_DAY));
     const cash = sim.world.operator.cash;
+    const eventCount = sim.log.length;
     expect(sim.world.payments[0]?.chargeback).toBe(booking.hirePaid);
     expect(sim.log.filter((e) => e.kind === 'payment.chargeback')).toHaveLength(1);
     sim.advanceTo(simMinute(sim.now + MINUTES_PER_DAY));
-    expect(sim.world.operator.cash).toBe(cash);
+    const wages = sim.log
+      .slice(eventCount)
+      .reduce((sum, event) => sum + (event.kind === 'payroll.run' ? event.gross : 0), 0);
+    expect(sim.world.operator.cash).toBe(cash - wages);
     expect(sim.log.filter((e) => e.kind === 'payment.chargeback')).toHaveLength(1);
   });
 });

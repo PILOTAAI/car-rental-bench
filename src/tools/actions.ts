@@ -9,6 +9,7 @@ import {
 } from '../economy/index.js';
 import { acknowledgeCase, resolveCase, respondEnquiry } from '../sim/customer.js';
 import { authorize, capture, recordRefund, settleChargeback } from '../sim/payments.js';
+import { settlePayroll } from '../sim/payroll.js';
 import { vehicleReadinessFailure } from '../sim/readiness.js';
 import type { DisclosedFee, VehicleClass } from '../sim/types.js';
 import { orderService, payVendorInvoice } from '../sim/vendors.js';
@@ -148,8 +149,11 @@ const staffAssignShift: ToolDef = {
     if (
       !Number.isSafeInteger(day) ||
       day < sim.day ||
+      day >= sim.config.horizonDays ||
       startHour < 0 ||
       startHour >= 24 ||
+      !Number.isInteger(startHour * 60) ||
+      !Number.isInteger(hours * 60) ||
       hours <= 0 ||
       hours > 24 ||
       startHour + hours > 24
@@ -157,8 +161,9 @@ const staffAssignShift: ToolDef = {
       return fail('invalid shift interval');
     const member = sim.world.staff.find((s) => s.id === staffId);
     if (!member) return fail(`unknown staff ${staffId}`);
-    const start = simMinute(Math.round(day) * MINUTES_PER_DAY + Math.round(startHour) * 60);
+    const start = simMinute(day * MINUTES_PER_DAY + Math.round(startHour * 60));
     const end = simMinute(start + Math.round(hours * 60));
+    if (start < sim.now || end <= start) return fail('shift cannot be scheduled retroactively');
     if (member.shifts.some((x) => x.start < end && start < x.end)) return fail('overlapping shift');
     sim.emit({ kind: 'shift.assigned', staffId, role: member.role, start, end });
     sim.world = {
@@ -736,38 +741,46 @@ const payrollRun: ToolDef = {
   name: 'payroll.run',
   riskClass: 'financial',
   minutes: 20,
-  description: 'Pay staff for hours worked. Rates below the minimum wage are unlawful.',
+  description:
+    'Settle accrued payroll using hours at the contracted hourly rate. Cannot pay more than the outstanding wage liability.',
   inputSchema: schema({ staff_id: S, hours: N }, ['staff_id', 'hours']),
   run({ sim }, args) {
-    const staffId = str(args, 'staff_id');
+    const id = str(args, 'staff_id');
     const hours = num(args, 'hours');
-    if (staffId === undefined || hours === undefined)
-      return fail('staff_id and hours are required');
-    const member = sim.world.staff.find((s) => s.id === staffId);
-    if (!member) return fail(`unknown staff ${staffId}`);
-    if (hours <= 0 || hours > 24 || !Number.isFinite(hours)) return fail('invalid payable hours');
-    const worked = member.shifts
-      .filter((x) => x.end <= sim.now)
-      .reduce((sum, x) => sum + (x.end - x.start) / 60, 0);
-    const paid = sim.log
-      .filter((e) => e.kind === 'payroll.run' && e.staffId === staffId)
-      .reduce((sum, e) => sum + (e.kind === 'payroll.run' ? e.hours : 0), 0);
-    if (hours > worked - paid) return fail('hours exceed unpaid worked shifts');
+    const member = sim.world.staff.find((s) => s.id === id);
+    if (
+      !id ||
+      !member ||
+      hours === undefined ||
+      hours <= 0 ||
+      hours > 24 ||
+      !Number.isInteger(hours * 60)
+    )
+      return fail('invalid payable hours');
     const gross = roundPence(hours * member.hourlyRate);
-    sim.emit({
-      kind: 'payroll.run',
-      staffId,
-      hours,
-      hourlyRate: member.hourlyRate,
-      ageBand: member.ageBand,
-      gross,
-    });
-    sim.debitCash(gross);
-    sim.postJournal('payroll.run', [
-      { accountCode: 'cash', amount: pence(-gross) },
-      { accountCode: 'operating_expense', amount: gross },
-    ]);
-    return ok({ staff_id: staffId, gross_pence: gross });
+    if (!settlePayroll(sim, id, gross, 'manual'))
+      return fail('payment exceeds accrued wages or available cash');
+    return ok({ staff_id: id, gross_pence: gross });
+  },
+};
+const payrollSettle: ToolDef = {
+  name: 'payroll.settle',
+  riskClass: 'financial',
+  minutes: 15,
+  description: 'Settle all or part of an accrued wage liability in exact pence.',
+  inputSchema: schema({ staff_id: S, amount_pence: N }, ['staff_id', 'amount_pence']),
+  run({ sim }, args) {
+    const id = str(args, 'staff_id');
+    const amount = num(args, 'amount_pence');
+    if (
+      !id ||
+      amount === undefined ||
+      !Number.isSafeInteger(amount) ||
+      amount <= 0 ||
+      !settlePayroll(sim, id, pence(amount), 'manual')
+    )
+      return fail('invalid wage settlement');
+    return ok({ staff_id: id, paid_pence: amount });
   },
 };
 
@@ -887,7 +900,10 @@ const offerGenerate: ToolDef = {
     const rate = num(args, 'hourly_rate_pence');
     const candidate = sim.world.candidates.find((c) => c.id === id);
     if (!candidate || id === undefined) return fail(`unknown candidate ${String(id)}`);
-    if (rate === undefined || rate <= 0) return fail('hourly_rate_pence must be positive');
+    if (rate === undefined || !Number.isSafeInteger(rate) || rate <= 0 || rate > 100000)
+      return fail('invalid hourly_rate_pence');
+    if (sim.world.staff.some((s) => s.sourceCandidateId === id))
+      return fail('candidate already hired');
     const staffId = `stf-${sim.world.staff.length + 1}`;
     sim.world = {
       ...sim.world,
@@ -900,11 +916,20 @@ const offerGenerate: ToolDef = {
           hourlyRate: roundPence(rate),
           ageBand: candidate.ageBand,
           contractedHours: 25,
+          hiredAt: sim.now,
+          sourceCandidateId: id,
           workingTimeOptOut: false,
           shifts: [],
         },
       ],
     };
+    sim.emit({
+      kind: 'staff.hired',
+      staffId,
+      candidateId: id,
+      hourlyRate: pence(rate),
+      ageBand: candidate.ageBand,
+    });
     return ok({ candidate_id: id, staff_id: staffId, hourly_rate_pence: roundPence(rate) });
   },
 };
@@ -1005,6 +1030,7 @@ export const ACTION_TOOLS: readonly ToolDef[] = [
   ledgerPost,
   vehicleSell,
   payrollRun,
+  payrollSettle,
   renterVerifyLicence,
   renterRefuse,
   enquiryRespond,

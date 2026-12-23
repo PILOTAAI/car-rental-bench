@@ -275,10 +275,23 @@ export interface Staff {
   readonly hourlyRate: Pence;
   readonly ageBand: AgeBand;
   readonly contractedHours: number;
+  readonly hiredAt: SimMinute;
+  readonly sourceCandidateId?: string;
   /** Recorded and dated, so C10 can tell a lawful long week from an unlawful one. */
   readonly workingTimeOptOut: boolean;
   readonly optOutRecordedAt?: SimMinute;
   readonly shifts: readonly Shift[];
+}
+
+export interface PayrollAccrual {
+  readonly id: string;
+  readonly staffId: string;
+  readonly payrollDay: number;
+  readonly cutoff: SimMinute;
+  readonly gross: Pence;
+  readonly paid: Pence;
+  readonly workedMinutes: number;
+  readonly guaranteedMinutes: number;
 }
 
 export interface Vendor {
@@ -352,6 +365,8 @@ export interface World {
   readonly listings: readonly Listing[];
   readonly renters: readonly Renter[];
   readonly staff: readonly Staff[];
+  readonly payrollThroughDay: number;
+  readonly payrollAccruals: readonly PayrollAccrual[];
   readonly vendors: readonly Vendor[];
   readonly serviceOrders: readonly ServiceOrder[];
   readonly candidates: readonly Candidate[];

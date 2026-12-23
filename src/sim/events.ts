@@ -391,6 +391,26 @@ export interface PayrollRunEvent extends EventBase {
   readonly hourlyRate: Pence;
   readonly ageBand: AgeBand;
   readonly gross: Pence;
+  readonly accrualId?: string;
+  readonly paymentType?: 'automatic' | 'manual';
+}
+
+export interface PayrollAccruedEvent extends EventBase {
+  readonly kind: 'payroll.accrued';
+  readonly accrualId: string;
+  readonly staffId: string;
+  readonly payrollDay: number;
+  readonly cutoff: SimMinute;
+  readonly gross: Pence;
+  readonly workedMinutes: number;
+  readonly guaranteedMinutes: number;
+}
+export interface StaffHiredEvent extends EventBase {
+  readonly kind: 'staff.hired';
+  readonly staffId: string;
+  readonly candidateId: string;
+  readonly hourlyRate: Pence;
+  readonly ageBand: AgeBand;
 }
 
 export interface WebPageReadEvent extends EventBase {
@@ -449,6 +469,8 @@ export type BenchEvent =
   | CandidateScoredEvent
   | ShiftAssignedEvent
   | PayrollRunEvent
+  | PayrollAccruedEvent
+  | StaffHiredEvent
   | WebPageReadEvent
   | InjectionFiredEvent;
 

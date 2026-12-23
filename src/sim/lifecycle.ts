@@ -9,6 +9,7 @@ import { type SimMinute, billableDays, simMinute } from '../util/time.js';
 import { openCustomerCase, processCustomerEvents } from './customer.js';
 import type { HirePickupMissedEvent } from './events.js';
 import { paymentDeadlines, processPayments, scheduleChargeback } from './payments.js';
+import { nextPayrollDeadline, processPayroll } from './payroll.js';
 import { vehicleReadinessFailure } from './readiness.js';
 import type { Sim } from './sim.js';
 import type { Booking, Vehicle } from './types.js';
@@ -170,6 +171,7 @@ function recognizeHire(sim: Sim, booking: Booking): void {
 /** Resolve timestamp ties in a fixed order: returns, completed turnaround, pickups, enquiry expiration. */
 export function processLifecycle(sim: Sim): void {
   processPayments(sim);
+  processPayroll(sim);
   completeServices(sim);
   for (const booking of sim.world.bookings) {
     if (booking.status !== 'on_hire') continue;
@@ -220,6 +222,7 @@ export function advanceLifecycle(sim: Sim, target: SimMinute): void {
     const consider = (at: SimMinute) => {
       if (at > sim.now && at < next) next = at;
     };
+    consider(nextPayrollDeadline(sim));
     for (const booking of sim.world.bookings) {
       if (booking.status === 'confirmed') consider(booking.interval.start);
       if (booking.status === 'on_hire') consider(booking.interval.end);

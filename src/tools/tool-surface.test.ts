@@ -20,13 +20,13 @@ describe('tool surface', () => {
     expect({ total: ALL_TOOLS.length, byClass }).toMatchInlineSnapshot(`
       {
         "byClass": {
-          "financial": 8,
+          "financial": 9,
           "identity_legal": 3,
           "read": 14,
           "write_external": 11,
           "write_internal": 5,
         },
-        "total": 41,
+        "total": 42,
       }
     `);
   });

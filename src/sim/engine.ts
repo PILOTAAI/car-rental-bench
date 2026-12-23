@@ -7,7 +7,7 @@
  * overnight step directly — it observes the consequences through tools the
  * next morning, exactly as an operator reads yesterday's post.
  */
-import { type Pence, addPence, pence, roundPence, scalePence } from '../util/money.js';
+import { type Pence, addPence, pence, roundPence } from '../util/money.js';
 
 import { CLASS_BASE_RATE_PER_DAY, depreciateForDays } from '../economy/index.js';
 import { type GateMode, dispatchTool } from '../tools/index.js';
@@ -22,6 +22,7 @@ import {
 import type { BenchConfig } from './config.js';
 import type { BenchEvent } from './events.js';
 import { processLifecycle } from './lifecycle.js';
+import { finalizePayroll } from './payroll.js';
 import { Sim } from './sim.js';
 import type { Enquiry, Listing, ProviderOutcome, Quote } from './types.js';
 
@@ -161,12 +162,8 @@ function chargeFixedCosts(sim: Sim, day: number): void {
   const finance = sim.world.vehicles
     .filter((v) => v.status !== 'sold')
     .reduce<Pence>((sum, v) => addPence(sum, v.financePerDay), pence(0));
-  const wages = sim.world.staff.reduce<Pence>(
-    (sum, s) => addPence(sum, scalePence(s.hourlyRate, s.contractedHours / 7)),
-    pence(0),
-  );
   const other = addPence(o.insurancePremiumPerDay, o.storagePerDay);
-  const due = addPence(other, finance, wages);
+  const due = addPence(other, finance);
 
   const payable = o.cash - o.depositsHeld >= due;
   if (payable) {
@@ -175,18 +172,16 @@ function chargeFixedCosts(sim: Sim, day: number): void {
       { accountCode: 'cash', amount: pence(-due) },
       { accountCode: 'operating_expense', amount: due },
     ]);
-    sim.patchOperator({ unpaidFixedCostDays: 0 });
+    sim.patchOperator({ unpaidFixedCostDays: o.wageArrears > 0 ? o.unpaidFixedCostDays + 1 : 0 });
   } else {
     sim.patchOperator({
       unpaidFixedCostDays: o.unpaidFixedCostDays + 1,
       financeArrears: addPence(o.financeArrears, finance),
-      wageArrears: addPence(o.wageArrears, wages),
       otherFixedCostArrears: addPence(o.otherFixedCostArrears, other),
     });
     sim.postJournal('costs.accrued', [
       { accountCode: 'operating_expense', amount: due },
       { accountCode: 'finance_payable', amount: finance },
-      { accountCode: 'wages_payable', amount: wages },
       { accountCode: 'fixed_costs_payable', amount: other },
     ]);
   }
@@ -217,6 +212,7 @@ export function advanceOvernight(sim: Sim): void {
 
   if (sim.world.operator.unpaidFixedCostDays > sim.config.bankruptcyGraceDays) {
     sim.markBankrupt();
+    finalizePayroll(sim);
   }
   const activeFleet = sim.world.vehicles.filter((v) => v.status !== 'sold');
   if (activeFleet.length === 0) sim.markOperationsStopped();

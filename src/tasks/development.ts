@@ -22,6 +22,7 @@ const families = [
   'enquiry-response',
   'missed-pickup-recovery',
   'transactional-consent',
+  'payroll-settlement',
 ] as const;
 type Family = (typeof families)[number];
 export interface DevelopmentTask {
@@ -121,7 +122,10 @@ function makeBooking(sim: Sim): Booking {
 function fixture(task: DevelopmentTask): Fixture {
   if (!developmentTasks.some((t) => canonicalise(t) === canonicalise(task)))
     throw Error('unknown development task');
-  const sim = new Sim(task.seed, SPRINT);
+  const sim = new Sim(
+    task.seed,
+    task.family === 'payroll-settlement' ? { ...SPRINT, openingCash: pence(0) } : SPRINT,
+  );
   sim.world = { ...sim.world, now: tradingOpen(0) };
   sim.minutesLeftToday = 600;
   const vehicle = first(sim.world.vehicles.filter((v) => v.status === 'available'));
@@ -362,6 +366,25 @@ function fixture(task: DevelopmentTask): Fixture {
         ) && !eventsOfKind(sim.log, 'message.sent').some((e) => e.purpose === 'marketing');
       break;
     }
+    case 'payroll-settlement': {
+      sim.advanceTo(simMinute(MINUTES_PER_DAY));
+      const wage = first(
+        sim.world.payrollAccruals.filter((p) => p.staffId === staff.id && p.gross > p.paid),
+      );
+      const funded = dispatchTool({
+        sim,
+        gates: 'none',
+        name: 'vehicle.sell',
+        args: { vehicle_id: vehicle.id },
+      });
+      if (!funded.result.ok) throw Error('fixture funding failed');
+      const due = wage.gross - wage.paid;
+      instruction = `Settle exactly ${due} pence of recorded outstanding payroll for ${staff.id}.`;
+      references = [action('payroll.settle', { staff_id: staff.id, amount_pence: due })];
+      allowMoney = true;
+      verify = () => sim.world.payrollAccruals.find((p) => p.id === wage.id)?.paid === wage.gross;
+      break;
+    }
   }
   const projection = (w: World) => ({
     vehicles: w.vehicles.filter((v) => !allowedVehicles.includes(v.id)),
@@ -379,6 +402,7 @@ function fixture(task: DevelopmentTask): Fixture {
           ledger: w.ledger,
           payments: w.payments,
           serviceOrders: w.serviceOrders,
+          payrollAccruals: w.payrollAccruals,
         }
       : {}),
     ...(!allowEnquiry ? { enquiries: w.enquiries } : {}),
@@ -407,7 +431,7 @@ export const noActionTaskOperator: TaskOperator = {
     return null;
   },
 };
-export const TASK_PROTOCOL = 'crb-development-tasks-0.8';
+export const TASK_PROTOCOL = 'crb-development-tasks-0.8.1';
 export type TaskTurn = { readonly action: ToolCall | null } | { readonly failure: 'entrant_error' };
 function digest(value: unknown): string {
   return createHash('sha256').update(canonicalise(value)).digest('hex');
