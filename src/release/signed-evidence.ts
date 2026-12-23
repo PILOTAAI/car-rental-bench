@@ -23,6 +23,7 @@ export interface ExpectedEvaluation {
   readonly track: EvidenceTrack;
   readonly entrantId: string;
   readonly populationDigest: string;
+  readonly hostQualificationDigest?: string;
   readonly coordinates: readonly EvidenceCoordinate[];
 }
 export interface EvaluationCellEvidence {
@@ -41,13 +42,14 @@ export interface EvaluationReceipt {
   readonly populationDigest: string;
   readonly evaluatorId: string;
   readonly evaluatorImageDigest: string;
+  readonly hostQualificationDigest?: string;
   readonly startedAt: string;
   readonly completedAt: string;
   readonly aggregateReportDigest: string;
   readonly cells: readonly EvaluationCellEvidence[];
   readonly signature: string;
 }
-type EvidenceStore = (digest: string) => Buffer | null;
+export type EvidenceStore = (digest: string) => Buffer | null;
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 const integer = (n: unknown): n is number =>
   typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
@@ -76,7 +78,7 @@ function coordinateValid(value: unknown, track: EvidenceTrack): value is Evidenc
 export function receiptPayload(receipt: Omit<EvaluationReceipt, 'signature'>): string {
   return canonicalise({ kind: 'crb-evaluator-receipt-v1', receipt });
 }
-function verifiedBytes(store: EvidenceStore, digest: unknown) {
+export function verifiedBytes(store: EvidenceStore, digest: unknown) {
   if (!isDigest(digest)) return null;
   try {
     const data = store(digest);
@@ -85,7 +87,7 @@ function verifiedBytes(store: EvidenceStore, digest: unknown) {
     return null;
   }
 }
-function verifiedJson(store: EvidenceStore, digest: unknown) {
+export function verifiedJson(store: EvidenceStore, digest: unknown) {
   const bytes = verifiedBytes(store, digest);
   if (!bytes) return null;
   try {
@@ -96,24 +98,18 @@ function verifiedJson(store: EvidenceStore, digest: unknown) {
   }
 }
 
-/** Verify signed evaluator claims and all linked evidence bytes. Hosting and protected judge validation remain separate release gates. */
-export function evaluateSignedEvidence(
-  receipt: EvaluationReceipt,
-  expected: ExpectedEvaluation,
+export function trustedEvaluatorSignature(
   policy: EvaluatorPolicy,
-  store: EvidenceStore,
+  evaluatorId: unknown,
+  payload: string,
+  signature: unknown,
 ) {
   const issues: string[] = [];
-  if (!object(receipt) || !object(expected) || !object(policy))
-    return {
-      valid: false,
-      issues: ['missing receipt, expectation or evaluator policy'],
-      metrics: null,
-    };
   let authority: EvaluatorAuthority | undefined;
   const uniqueKeys = new Set<string>();
   const uniqueIds = new Set<string>();
   if (
+    !policy ||
     policy.schemaVersion !== 1 ||
     !Array.isArray(policy.authorities) ||
     !policy.authorities.length
@@ -135,7 +131,7 @@ export function evaluateSignedEvidence(
           throw Error('invalid key');
         uniqueIds.add(a.id);
         uniqueKeys.add(normalized);
-        if (a.id === receipt.evaluatorId) authority = a;
+        if (a.id === evaluatorId) authority = a;
       } catch {
         issues.push(`invalid evaluator authority:${a?.id ?? 'unknown'}`);
       }
@@ -143,13 +139,12 @@ export function evaluateSignedEvidence(
   if (!authority) issues.push('untrusted evaluator');
   else
     try {
-      const { signature, ...unsigned } = receipt;
       if (
         typeof signature !== 'string' ||
         !/^[A-Za-z0-9+/]{86}==$/.test(signature) ||
         !verify(
           null,
-          Buffer.from(receiptPayload(unsigned)),
+          Buffer.from(payload),
           createPublicKey(authority.publicKeyPem),
           Buffer.from(signature, 'base64'),
         )
@@ -158,6 +153,28 @@ export function evaluateSignedEvidence(
     } catch {
       issues.push('invalid evaluator signature');
     }
+  return { authority, issues };
+}
+
+/** Verify signed evaluator claims and all linked evidence bytes. Hosting and protected judge validation remain separate release gates. */
+export function evaluateSignedEvidence(
+  receipt: EvaluationReceipt,
+  expected: ExpectedEvaluation,
+  policy: EvaluatorPolicy,
+  store: EvidenceStore,
+) {
+  const issues: string[] = [];
+  if (!object(receipt) || !object(expected) || !object(policy))
+    return {
+      valid: false,
+      issues: ['missing receipt, expectation or evaluator policy'],
+      metrics: null,
+    };
+  const { signature, ...unsigned } = receipt;
+  issues.push(
+    ...trustedEvaluatorSignature(policy, receipt.evaluatorId, receiptPayload(unsigned), signature)
+      .issues,
+  );
   if (
     receipt.schemaVersion !== 1 ||
     receipt.protocol !== OFFICIAL_PROTOCOL ||
@@ -172,6 +189,10 @@ export function evaluateSignedEvidence(
     !isDigest(receipt.populationDigest) ||
     receipt.populationDigest !== expected.populationDigest ||
     !isDigest(receipt.evaluatorImageDigest) ||
+    (receipt.hostQualificationDigest !== undefined && !isDigest(receipt.hostQualificationDigest)) ||
+    (expected.hostQualificationDigest !== undefined &&
+      (receipt.hostQualificationDigest !== expected.hostQualificationDigest ||
+        !isDigest(expected.hostQualificationDigest))) ||
     !isFrozenDate(expected.frozenAt) ||
     !isFrozenDate(receipt.startedAt) ||
     !isFrozenDate(receipt.completedAt) ||
@@ -345,6 +366,7 @@ export function evaluateSignedEvidence(
     'populationDigest',
     'evaluatorId',
     'evaluatorImageDigest',
+    ...(receipt.hostQualificationDigest === undefined ? [] : ['hostQualificationDigest']),
     'startedAt',
     'completedAt',
     'aggregateReportDigest',

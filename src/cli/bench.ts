@@ -58,9 +58,17 @@ import {
   validateCorpus,
 } from '../release/corpus.js';
 import {
+  type ExpectedHostingQualification,
+  type HostedQualification,
+  hostedQualificationPayload,
+  hostedQualificationReviewPayload,
+  verifyHostedQualification,
+} from '../release/hosting.js';
+import {
   type ReleaseCandidate,
   auditRelease,
   localArtifactStore,
+  releaseHostingExpectation,
   releaseReviewPayload,
 } from '../release/readiness.js';
 import {
@@ -707,6 +715,38 @@ async function main() {
     const result = await verifyDevelopmentPilot(option('directory'));
     print(result);
     if (!result.verified) process.exitCode = 1;
+    return;
+  }
+  if (command === 'hosting-qualification-expected') {
+    print(releaseHostingExpectation(json(option('manifest')) as ReleaseCandidate));
+    return;
+  }
+  if (
+    command === 'hosting-qualification-payload' ||
+    command === 'hosting-qualification-review-payload'
+  ) {
+    const {
+      reviews: _,
+      evaluatorSignature,
+      ...body
+    } = json(option('qualification')) as HostedQualification;
+    process.stdout.write(
+      command === 'hosting-qualification-payload'
+        ? hostedQualificationPayload(body)
+        : hostedQualificationReviewPayload({ ...body, evaluatorSignature }),
+    );
+    return;
+  }
+  if (command === 'hosting-qualification-verify') {
+    const result = verifyHostedQualification(
+      json(option('qualification')) as HostedQualification,
+      json(option('expected')) as ExpectedHostingQualification,
+      evaluatorPolicy as EvaluatorPolicy,
+      authorityPolicy as ReviewPolicy,
+      localArtifactStore(option('evidence-dir')),
+    );
+    print({ ...result, officialQualified: false });
+    if (!result.valid) process.exitCode = 1;
     return;
   }
   if (command === 'evaluation-receipt-payload') {
@@ -1466,7 +1506,7 @@ async function main() {
     return;
   }
   throw Error(
-    'Use run, concurrent-team-run, concurrent-team-verify, checkpoint-run, checkpoint-verify, calibration-plan, calibration-verify, provider-task, provider-usage-verify, provider-family-plan, provider-family-verify, cloudflare-cost-verify, human-task, human-workload-verify, human-family-plan, human-family-verify, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, team-reference-run, team-operations-run, team-operations-verify, team-provider-run, team-provider-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, private-provider-run, private-provider-verify, private-cloudflare-cost-verify, private-human-plan, private-human-run, private-human-verify, private-development-freeze, private-review-packet, private-review-packet-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
+    'Use run, concurrent-team-run, concurrent-team-verify, checkpoint-run, checkpoint-verify, calibration-plan, calibration-verify, provider-task, provider-usage-verify, provider-family-plan, provider-family-verify, cloudflare-cost-verify, human-task, human-workload-verify, human-family-plan, human-family-verify, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, team-reference-run, team-operations-run, team-operations-verify, team-provider-run, team-provider-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, hosting-qualification-expected, hosting-qualification-payload, hosting-qualification-review-payload, hosting-qualification-verify, development-pilot, development-pilot-verify, private-provider-run, private-provider-verify, private-cloudflare-cost-verify, private-human-plan, private-human-run, private-human-verify, private-development-freeze, private-review-packet, private-review-packet-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
   );
 }
 main().catch((error: unknown) => {

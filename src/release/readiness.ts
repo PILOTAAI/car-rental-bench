@@ -18,9 +18,15 @@ import {
   validateCorpus,
 } from './corpus.js';
 import {
+  type ExpectedHostingQualification,
+  type HostedQualification,
+  verifyHostedQualification,
+} from './hosting.js';
+import {
   type EvaluationReceipt,
   type EvaluatorPolicy,
   evaluateSignedEvidence,
+  verifiedJson,
 } from './signed-evidence.js';
 
 export const RELEASE_GATES = {
@@ -140,6 +146,7 @@ export interface ReleaseCandidate {
   readonly sourceCommit: string;
   readonly frozenAt: string;
   readonly evaluatorPolicyDigest: string;
+  readonly hostingQualificationDigest: string;
   readonly corpus: CorpusManifest;
   readonly population: FrozenPopulation;
   readonly gates: readonly GateEvidence[];
@@ -242,6 +249,32 @@ function verifiedUsage(
   );
 }
 
+export function releaseHostingExpectation(
+  candidate: ReleaseCandidate,
+): ExpectedHostingQualification {
+  const tasks = Array.isArray(candidate.corpus?.tasks) ? candidate.corpus.tasks : [];
+  const operationsCells = Array.isArray(candidate.population?.operationsCells)
+    ? candidate.population.operationsCells
+    : [];
+  return {
+    protocol: candidate.protocol,
+    sourceCommit: candidate.sourceCommit,
+    frozenAt: candidate.frozenAt,
+    corpusDigest: digest(candidate.corpus),
+    taskPopulationDigest: digest({
+      tasks: tasks
+        .filter((task) => task?.split === 'protected')
+        .map((task) => ({ id: task.id, scenarioDigest: task.scenarioDigest })),
+      attempts: 5,
+    }),
+    operationsPopulationDigest: digest({
+      cells: operationsCells,
+      horizonDays: 30,
+      scenarioManifestDigest: candidate.population?.scenarioManifestDigest,
+    }),
+  };
+}
+
 /** Release evidence audit. The official scoring/hosting implementation is independently required. */
 export function auditRelease(
   candidate: ReleaseCandidate,
@@ -308,17 +341,20 @@ export function auditRelease(
   )
     issues.push('official population, resource budgets and statistical rules not frozen');
   const manifestTasks = Array.isArray(candidate.corpus?.tasks) ? candidate.corpus.tasks : [];
-  const taskPopulationDigest = digest({
-    tasks: manifestTasks
-      .filter((task) => task?.split === 'protected')
-      .map((task) => ({ id: task.id, scenarioDigest: task.scenarioDigest })),
-    attempts: 5,
-  });
-  const operationsPopulationDigest = digest({
-    cells: operationsCells,
-    horizonDays: 30,
-    scenarioManifestDigest: population?.scenarioManifestDigest,
-  });
+  const hostingExpected = releaseHostingExpectation(candidate);
+  const { taskPopulationDigest, operationsPopulationDigest } = hostingExpected;
+  const hosted = verifiedJson(
+    store,
+    candidate.hostingQualificationDigest,
+  ) as unknown as HostedQualification | null;
+  const hosting = verifyHostedQualification(
+    hosted,
+    hostingExpected,
+    evaluatorPolicy,
+    policy,
+    store,
+  );
+  issues.push(...hosting.issues.map((issue) => `hosting:${issue}`));
   const gates = Array.isArray(candidate.gates) ? candidate.gates : [];
   for (const id of Object.keys(RELEASE_GATES)) {
     const rows = gates.filter((g) => g?.id === id);
@@ -328,7 +364,8 @@ export function auditRelease(
       row?.status !== 'complete' ||
       !Array.isArray(row.artifacts) ||
       row.artifacts.length === 0 ||
-      row.artifacts.some((digest: unknown) => !isDigest(digest) || !hasArtifact(digest))
+      row.artifacts.some((digest: unknown) => !isDigest(digest) || !hasArtifact(digest)) ||
+      (id === 'evaluation' && !row.artifacts.includes(candidate.hostingQualificationDigest))
     )
       issues.push(`release gate incomplete:${id}`);
   }
@@ -372,6 +409,14 @@ export function auditRelease(
     if (
       !taskReceipt ||
       !operationsReceipt ||
+      !hosting.valid ||
+      !hosted ||
+      taskReceipt.evaluatorId !== hosted.evaluatorId ||
+      operationsReceipt.evaluatorId !== hosted.evaluatorId ||
+      taskReceipt.evaluatorImageDigest !== hosted.evaluatorImageDigest ||
+      operationsReceipt.evaluatorImageDigest !== hosted.evaluatorImageDigest ||
+      taskReceipt.hostQualificationDigest !== candidate.hostingQualificationDigest ||
+      operationsReceipt.hostQualificationDigest !== candidate.hostingQualificationDigest ||
       taskReceipt.aggregateReportDigest !== row.tasksDigest ||
       operationsReceipt.aggregateReportDigest !== row.operationsDigest ||
       taskReceipt.entrantDigest !== operationsReceipt.entrantDigest
@@ -382,6 +427,7 @@ export function auditRelease(
       sourceCommit: candidate.sourceCommit,
       frozenAt: candidate.frozenAt,
       entrantId: id,
+      hostQualificationDigest: candidate.hostingQualificationDigest,
     };
     const tasks = evaluateSignedEvidence(
       taskReceipt,
@@ -470,10 +516,6 @@ export function auditRelease(
     ...independentReviewIssues(releaseReviewPayload(unsigned), attestations, policy).map(
       (i) => `release:${i}`,
     ),
-  );
-  // Signed artifact validation exists; hosted execution and protected-verifier isolation remain independent gates.
-  issues.push(
-    'official evaluator-hosted execution and protected task isolation not yet independently demonstrated',
   );
   return {
     ready: issues.length === 0,

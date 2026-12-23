@@ -96,7 +96,7 @@ function fixture() {
     aggregateReportDigest,
     cells: [{ coordinate, runArtifactDigest, replayProofDigest, usageDigest }],
   };
-  const seal = (value: typeof unsigned): EvaluationReceipt => ({
+  const seal = (value: Omit<EvaluationReceipt, 'signature'>): EvaluationReceipt => ({
     ...value,
     signature: sign(null, Buffer.from(receiptPayload(value)), pair.privateKey).toString('base64'),
   });
@@ -158,4 +158,21 @@ describe('independent signed evaluator evidence', () => {
     f.bytes.set(cell.usageDigest, Buffer.from('{}'));
     expect(check(f.receipt).valid).toBe(false);
   });
+});
+
+it('binds a signed receipt to the qualified host when required by the frozen evaluation', () => {
+  const f = fixture();
+  const hostQualificationDigest = 'e'.repeat(64);
+  const expected = { ...f.expected, hostQualificationDigest };
+  expect(evaluateSignedEvidence(f.receipt, expected, f.policy, f.store).valid).toBe(false);
+  const sealed = f.seal({ ...f.unsigned, hostQualificationDigest });
+  expect(evaluateSignedEvidence(sealed, expected, f.policy, f.store).valid).toBe(true);
+  expect(
+    evaluateSignedEvidence(
+      sealed,
+      { ...expected, hostQualificationDigest: 'f'.repeat(64) },
+      f.policy,
+      f.store,
+    ).valid,
+  ).toBe(false);
 });

@@ -26,6 +26,19 @@ pnpm crb release-review-payload --manifest /path/to/release-candidate.json > rel
 pnpm crb release-check --manifest /path/to/release-candidate.json --evidence-dir /path/to/evidence
 ```
 
-Release attestations bind the entire candidate to the same independent review requirements as individual tasks. The audit also requires an independently verified official evaluator-hosted execution and signed result pipeline. The current developer runner and local process adapter cannot provide that evidence. Until it is implemented and independently exercised, the audit reports a blocking finding even if other artifacts are available.
+Release attestations bind the entire candidate to the same independent review requirements as individual tasks. The audit requires a signed, independently reviewed hosted qualification tied to the exact frozen corpus and task and Operations populations. The evaluation gate must reference the content-addressed qualification. All official baseline receipts must bind its digest, evaluator authority and evaluator image. The development runner's local replay evidence cannot satisfy this contract without externally observed and independently approved hosted evidence.
 
 The audit intentionally exits with an error for the draft candidate. This is expected during development. No protected evaluation tasks, reviewer endorsements or official model scores are distributed with the draft.
+
+## Hosted qualification evidence
+
+The [qualification schema](../schemas/hosted-qualification.schema.json) binds the frozen release to one approved evaluator, host and image. Its six required control records cover hosted protected Tasks, hosted Operations, independent replay, protected evaluator separation, evaluator resource metering and restart provenance. Each control records the observation time, nonzero exposure, zero control failures and the digest of the actual observed result artifact. Store the observed artifacts and control records by SHA-256 in restricted evaluator storage. A trusted evaluator signs the full qualification; a rental practitioner and independent researcher from distinct organizations, also independent of the evaluator host, review the actual evidence and sign the evaluator's signed qualification. Synthetic controls are used only in code tests.
+
+```sh
+crb hosting-qualification-expected --manifest release-candidate.json > hosting-expected.json
+crb hosting-qualification-payload --qualification hosting-qualification.json > hosting-evaluator-payload.json
+crb hosting-qualification-review-payload --qualification hosting-qualification.json > hosting-review-payload.json
+crb hosting-qualification-verify --qualification hosting-qualification.json --expected hosting-expected.json --evidence-dir evidence
+```
+
+The pinned policies must already contain the independent public keys. The evaluator completes and signs the evidence before reviewer signatures are collected. Set the candidate's `hostingQualificationDigest` to the SHA-256 digest of the completed qualification JSON, include that digest in the evaluation gate's artifacts, and include it in every official evaluation receipt as `hostQualificationDigest`. Missing, inconsistent, mutated or unreviewed host evidence prevents qualification. This code validates the evidence contract; it does not provision hosting or substitute local tests for independent observed controls.

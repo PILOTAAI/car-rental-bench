@@ -68,6 +68,13 @@ try {
   );
   const installed = resolve(consumer, 'node_modules', 'car-rental-bench');
   const bin = join(consumer, 'node_modules', '.bin', 'crb');
+  const hostExpected = JSON.parse(run(bin, ['hosting-qualification-expected', '--manifest', join(installed,'fixtures','release-candidate.draft.json')], consumer));
+  assert.ok(/^[a-f0-9]{64}$/.test(hostExpected.taskPopulationDigest));
+  assert.ok(/^[a-f0-9]{64}$/.test(hostExpected.corpusDigest));
+  writeFileSync(join(consumer,'empty-host.json'), 'null');
+  writeFileSync(join(consumer,'host-expected.json'), JSON.stringify(hostExpected));
+  const invalidHost = spawnSync(bin,['hosting-qualification-verify','--qualification','empty-host.json','--expected','host-expected.json','--evidence-dir',consumer],{cwd:consumer,encoding:'utf8'});
+  assert.equal(invalidHost.status,1);assert.equal(JSON.parse(invalidHost.stdout).valid,false);
   run(
     bin,
     ['run', '--seed', '1', '--days', '1', '--entrant', 'trivial', '--output', 'run.json'],

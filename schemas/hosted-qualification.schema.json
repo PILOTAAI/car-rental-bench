@@ -1,0 +1,228 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Independently signed hosted evaluation qualification",
+  "$ref": "#/$defs/qualification",
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "commit": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{40}$"
+    },
+    "identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "controlId": {
+      "enum": [
+        "hosted-protected-tasks",
+        "hosted-operations",
+        "independent-replay",
+        "protected-evaluator-separation",
+        "resource-metering",
+        "restart-provenance"
+      ]
+    },
+    "expected": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "sourceCommit",
+        "frozenAt",
+        "corpusDigest",
+        "taskPopulationDigest",
+        "operationsPopulationDigest"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "crb-official-1.0-candidate"
+        },
+        "sourceCommit": {
+          "$ref": "#/$defs/commit"
+        },
+        "frozenAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "corpusDigest": {
+          "$ref": "#/$defs/digest"
+        },
+        "taskPopulationDigest": {
+          "$ref": "#/$defs/digest"
+        },
+        "operationsPopulationDigest": {
+          "$ref": "#/$defs/digest"
+        }
+      }
+    },
+    "qualification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "protocol",
+        "sourceCommit",
+        "frozenAt",
+        "corpusDigest",
+        "taskPopulationDigest",
+        "operationsPopulationDigest",
+        "evaluatorId",
+        "evaluatorImageDigest",
+        "hostId",
+        "startedAt",
+        "completedAt",
+        "controls",
+        "evaluatorSignature",
+        "reviews"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "protocol": {
+          "const": "crb-official-1.0-candidate"
+        },
+        "sourceCommit": {
+          "$ref": "#/$defs/commit"
+        },
+        "frozenAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "corpusDigest": {
+          "$ref": "#/$defs/digest"
+        },
+        "taskPopulationDigest": {
+          "$ref": "#/$defs/digest"
+        },
+        "operationsPopulationDigest": {
+          "$ref": "#/$defs/digest"
+        },
+        "evaluatorId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "evaluatorImageDigest": {
+          "$ref": "#/$defs/digest"
+        },
+        "hostId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "startedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "completedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "controls": {
+          "type": "array",
+          "minItems": 6,
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "proofDigest"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/controlId"
+              },
+              "proofDigest": {
+                "$ref": "#/$defs/digest"
+              }
+            }
+          }
+        },
+        "evaluatorSignature": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9+/]{86}==$"
+        },
+        "reviews": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "$ref": "corpus-review.schema.json#/$defs/review"
+          }
+        }
+      }
+    },
+    "proof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "id",
+        "protocol",
+        "sourceCommit",
+        "frozenAt",
+        "corpusDigest",
+        "taskPopulationDigest",
+        "operationsPopulationDigest",
+        "evaluatorId",
+        "evaluatorImageDigest",
+        "hostId",
+        "observedAt",
+        "observations",
+        "failures",
+        "resultDigest"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/controlId"
+        },
+        "protocol": {
+          "const": "crb-official-1.0-candidate"
+        },
+        "sourceCommit": {
+          "$ref": "#/$defs/commit"
+        },
+        "frozenAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "corpusDigest": {
+          "$ref": "#/$defs/digest"
+        },
+        "taskPopulationDigest": {
+          "$ref": "#/$defs/digest"
+        },
+        "operationsPopulationDigest": {
+          "$ref": "#/$defs/digest"
+        },
+        "evaluatorId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "evaluatorImageDigest": {
+          "$ref": "#/$defs/digest"
+        },
+        "hostId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "observedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "observations": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "failures": {
+          "const": 0
+        },
+        "resultDigest": {
+          "$ref": "#/$defs/digest"
+        }
+      }
+    }
+  }
+}
