@@ -19,6 +19,7 @@ import {
   simMinute,
   tradingOpen,
 } from '../util/time.js';
+import { recordChangeRequest } from './booking-changes.js';
 import type { BenchConfig } from './config.js';
 import type { BenchEvent } from './events.js';
 import { processLifecycle } from './lifecycle.js';
@@ -220,10 +221,34 @@ function depreciateFleet(sim: Sim): void {
   }
 }
 
+function issueBookingChanges(sim: Sim): void {
+  if (sim.config.paymentProfile !== 'scripted' || sim.day + 1 >= sim.config.horizonDays) return;
+  const expiry = simMinute(sim.now + MINUTES_PER_DAY);
+  for (const booking of sim.world.bookings) {
+    if (
+      booking.status !== 'confirmed' ||
+      booking.interval.start <= expiry ||
+      sim.world.bookingChanges.some((r) => r.bookingId === booking.id)
+    )
+      continue;
+    const quoteIndex = sim.world.quotes.findIndex((q) => q.id === booking.quoteId);
+    if (quoteIndex < 0) continue;
+    // An immutable quote ordinal determines the customer's preference even if other bookings change.
+    const roll = streamRng(sim.world.seed * 100003 + quoteIndex, 'amendments').int(100);
+    if (roll < 6) recordChangeRequest(sim, booking.id, 'substitution', expiry);
+    else if (roll < 12)
+      recordChangeRequest(sim, booking.id, 'reschedule', expiry, {
+        start: simMinute(booking.interval.start + MINUTES_PER_DAY),
+        end: simMinute(booking.interval.end + MINUTES_PER_DAY),
+      });
+  }
+}
+
 export function advanceOvernight(sim: Sim): void {
   const day = sim.day;
   processLifecycle(sim);
   issueEnquiries(sim, day);
+  issueBookingChanges(sim);
   depreciateFleet(sim);
   chargeFixedCosts(sim, day);
 

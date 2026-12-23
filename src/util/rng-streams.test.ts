@@ -22,6 +22,7 @@ const srcRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Streams something draws from today. Update WITH the code, not to go green. */
 const DRAWN: readonly RngStream[] = [
+  'amendments',
   'candidates',
   'counterparty',
   'damage',

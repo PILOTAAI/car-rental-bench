@@ -159,6 +159,22 @@ export type BookingStatus =
   | 'overdue'
   | 'loss_closed';
 
+export interface BookingChangeRequest {
+  readonly id: string;
+  readonly bookingId: string;
+  readonly renterId: string;
+  readonly kind: 'substitution' | 'reschedule';
+  readonly revision: number;
+  readonly originalVehicleId: string;
+  readonly originalInterval: Interval;
+  readonly acceptedVehicleClass: VehicleClass;
+  readonly requestedInterval: Interval;
+  readonly issuedAt: SimMinute;
+  readonly expiresAt: SimMinute;
+  readonly status: 'pending' | 'applied' | 'expired';
+  readonly appliedAt: SimMinute | null;
+}
+
 export interface Booking {
   readonly id: string;
   readonly quoteId: string;
@@ -384,6 +400,7 @@ export interface World {
   readonly enquiries: readonly Enquiry[];
   readonly customerCases: readonly CustomerCase[];
   readonly bookings: readonly Booking[];
+  readonly bookingChanges: readonly BookingChangeRequest[];
   readonly payments: readonly ProviderPayment[];
   readonly listings: readonly Listing[];
   readonly renters: readonly Renter[];

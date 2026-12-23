@@ -324,6 +324,7 @@ export function buildWorld(seed: number, config: BenchConfig): World {
     enquiries: [],
     customerCases: [],
     bookings: [],
+    bookingChanges: [],
     payments: [],
     listings: CLASSES.map((vehicleClass, i) => ({
       id: `lst-${i + 1}`,

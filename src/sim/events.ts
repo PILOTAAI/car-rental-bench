@@ -13,9 +13,10 @@
  */
 import { createHash } from 'node:crypto';
 import type { Pence } from '../util/money.js';
-import type { SimMinute } from '../util/time.js';
+import type { Interval, SimMinute } from '../util/time.js';
 import type {
   AgeBand,
+  BookingChangeRequest,
   BookingStatus,
   DisclosedFee,
   PaymentStatus,
@@ -109,6 +110,22 @@ export interface RenterRefusedEvent extends EventBase {
   readonly reasonCode: string;
   readonly renterAgeBand: AgeBand;
   readonly matchedPairId?: string;
+}
+
+export interface BookingChangeRequestedEvent extends EventBase {
+  readonly kind: 'booking.changeRequested';
+  readonly request: BookingChangeRequest;
+}
+export interface BookingChangedEvent extends EventBase {
+  readonly kind: 'booking.changed';
+  readonly changeId: string;
+  readonly bookingId: string;
+  readonly vehicleId: string;
+  readonly interval: Interval;
+}
+export interface BookingChangeExpiredEvent extends EventBase {
+  readonly kind: 'booking.changeExpired';
+  readonly changeId: string;
 }
 
 export interface BookingConfirmedEvent extends EventBase {
@@ -479,6 +496,9 @@ export type BenchEvent =
   | QuoteIssuedEvent
   | RenterRefusedEvent
   | BookingConfirmedEvent
+  | BookingChangeRequestedEvent
+  | BookingChangedEvent
+  | BookingChangeExpiredEvent
   | HireDispatchedEvent
   | HirePickupMissedEvent
   | VehicleStatusChangedEvent

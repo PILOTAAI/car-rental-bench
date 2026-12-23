@@ -78,7 +78,7 @@ export interface RunReport {
   readonly caveats: readonly string[];
 }
 
-export const BENCH_VERSION = '0.8.0-dev.4';
+export const BENCH_VERSION = '0.8.0-dev.5';
 
 export const VAT_NOT_MODELLED_NOTE =
   'Net worth excludes VAT: the liability slot exists and nothing writes it. See design section 12.2.';

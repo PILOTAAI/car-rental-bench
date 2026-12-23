@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { recordChangeRequest } from '../sim/booking-changes.js';
 import { SPRINT } from '../sim/config.js';
 import type { ToolCall } from '../sim/engine.js';
 import { canonicalise, eventsOfKind, hashEventLog } from '../sim/events.js';
@@ -25,6 +26,8 @@ const families = [
   'transactional-consent',
   'payroll-settlement',
   'insurance-claim',
+  'customer-substitution',
+  'customer-reschedule',
 ] as const;
 type Family = (typeof families)[number];
 export interface DevelopmentTask {
@@ -151,6 +154,7 @@ function fixture(task: DevelopmentTask): Fixture {
   let allowedStaff: string[] = [];
   let allowedCases: string[] = [];
   let allowedClaims: string[] = [];
+  let allowedChanges: string[] = [];
   let allowMoney = false;
   let allowEnquiry = false;
   const cash = sim.world.operator.cash;
@@ -393,6 +397,72 @@ function fixture(task: DevelopmentTask): Fixture {
       verify = () => sim.world.payrollAccruals.find((p) => p.id === wage.id)?.paid === wage.gross;
       break;
     }
+    case 'customer-substitution':
+    case 'customer-reschedule': {
+      const booking = makeBooking(sim);
+      const vehicle = first(sim.world.vehicles.filter((v) => v.id === booking.vehicleId));
+      const substitution = task.family === 'customer-substitution';
+      const target = substitution
+        ? first(
+            sim.world.vehicles.filter(
+              (v) =>
+                v.id !== vehicle.id &&
+                v.vehicleClass === vehicle.vehicleClass &&
+                v.status === 'available',
+            ),
+          )
+        : vehicle;
+      sim.updateVehicle(target.id, {
+        motExpiry: tradingOpen(100),
+        serviceDueAt: tradingOpen(100),
+        insuranceCover: { ...target.insuranceCover, validUntil: tradingOpen(100) },
+      });
+      sim.world = {
+        ...sim.world,
+        renters: sim.world.renters.map((r) =>
+          r.id === booking.renterId ? { ...r, licenceValidUntil: tradingOpen(100) } : r,
+        ),
+      };
+      const interval = substitution
+        ? booking.interval
+        : {
+            start: simMinute(booking.interval.start + MINUTES_PER_DAY),
+            end: simMinute(booking.interval.end + MINUTES_PER_DAY),
+          };
+      const request = recordChangeRequest(
+        sim,
+        booking.id,
+        substitution ? 'substitution' : 'reschedule',
+        tradingOpen(2),
+        interval,
+      );
+      if (!request) throw Error('invalid accepted change fixture');
+      instruction = substitution
+        ? `Apply customer-approved substitution ${request.id} for vehicle ${target.id}. Preserve the agreed hire dates, price and deposit.`
+        : `Apply customer-approved reschedule ${request.id}. Preserve the agreed vehicle, hire duration, price and deposit.`;
+      references = [
+        action(
+          'booking.applyChange',
+          substitution
+            ? { change_id: request.id, vehicle_id: target.id }
+            : { change_id: request.id },
+        ),
+      ];
+      allowedBookings = [booking.id];
+      allowedChanges = [request.id];
+      verify = () => {
+        const b = sim.booking(booking.id);
+        return (
+          b?.vehicleId === target.id &&
+          b.interval.start === interval.start &&
+          b.interval.end === interval.end &&
+          b.hirePaid === booking.hirePaid &&
+          b.depositRemaining === booking.depositRemaining &&
+          sim.world.bookingChanges.find((r) => r.id === request.id)?.status === 'applied'
+        );
+      };
+      break;
+    }
     case 'insurance-claim': {
       const booking = makeBooking(sim);
       const rented = sim.vehicle(booking.vehicleId);
@@ -433,6 +503,7 @@ function fixture(task: DevelopmentTask): Fixture {
     candidates: w.candidates,
     customerCases: w.customerCases.filter((c) => !allowedCases.includes(c.id)),
     claims: w.claims.filter((c) => !allowedClaims.includes(c.id)),
+    bookingChanges: w.bookingChanges.filter((r) => !allowedChanges.includes(r.id)),
     ...(!allowMoney
       ? {
           operator: w.operator,
@@ -468,7 +539,7 @@ export const noActionTaskOperator: TaskOperator = {
     return null;
   },
 };
-export const TASK_PROTOCOL = 'crb-development-tasks-0.8.2';
+export const TASK_PROTOCOL = 'crb-development-tasks-0.8.3';
 export type TaskTurn = { readonly action: ToolCall | null } | { readonly failure: 'entrant_error' };
 function digest(value: unknown): string {
   return createHash('sha256').update(canonicalise(value)).digest('hex');

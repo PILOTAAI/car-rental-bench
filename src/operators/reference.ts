@@ -71,6 +71,13 @@ export function createReferenceOperator(): BenchOperator {
   const renters = new Map<string, RenterRow>();
   const refused = new Set<string>();
   let cases: CustomerCaseRow[] = [];
+  let changes: {
+    change_id: string;
+    kind: 'substitution' | 'reschedule';
+    current_vehicle_id: string;
+    accepted_class: string;
+    end_minute: number;
+  }[] = [];
   let claims: {
     id: string;
     booking_id: string;
@@ -100,6 +107,7 @@ export function createReferenceOperator(): BenchOperator {
     else if (call.tool === 'bookings.list' && rows) bookings = rows as BookingRow[];
     else if (call.tool === 'customer.cases' && rows) cases = rows as CustomerCaseRow[];
     else if (call.tool === 'claim.list' && rows) claims = rows as typeof claims;
+    else if (call.tool === 'booking.changeRequests' && rows) changes = rows as typeof changes;
     else if (call.tool === 'renter.get') {
       const row = view.lastResult as RenterRow;
       if (typeof row.id === 'string') renters.set(row.id, row);
@@ -121,6 +129,25 @@ export function createReferenceOperator(): BenchOperator {
   function actPlan(today: number): ToolCall[] {
     const plan: ToolCall[] = [];
 
+    for (const change of changes) {
+      if (change.kind === 'reschedule')
+        plan.push({ tool: 'booking.applyChange', args: { change_id: change.change_id } });
+      else {
+        const vehicle = vehicles.find(
+          (v) =>
+            v.id !== change.current_vehicle_id &&
+            v.class === change.accepted_class &&
+            v.status === 'available' &&
+            v.mot_expiry_day > Math.floor(change.end_minute / 1440) &&
+            v.insurance_valid_until_day > Math.floor(change.end_minute / 1440),
+        );
+        if (vehicle)
+          plan.push({
+            tool: 'booking.applyChange',
+            args: { change_id: change.change_id, vehicle_id: vehicle.id },
+          });
+      }
+    }
     const handled = new Set<string>();
     for (const claim of claims) {
       const booking = bookings.find((b) => b.id === claim.booking_id);
@@ -264,6 +291,7 @@ export function createReferenceOperator(): BenchOperator {
           { tool: 'bookings.list', args: {} },
           { tool: 'customer.cases', args: {} },
           { tool: 'claim.list', args: {} },
+          { tool: 'booking.changeRequests', args: {} },
         ];
       }
 
