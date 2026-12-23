@@ -77,6 +77,8 @@ function fleetTime(initial: World, events: readonly BenchEvent[], end: number) {
       e.kind === 'vendor.completed' ||
       e.kind === 'vehicle.ready' ||
       e.kind === 'vehicle.returned' ||
+      e.kind === 'energy.consumed' ||
+      e.kind === 'energy.completed' ||
       e.kind === 'recall.issued' ||
       e.kind === 'recall.repaired' ||
       e.kind === 'telemetry.observed' ||
@@ -89,6 +91,7 @@ function fleetTime(initial: World, events: readonly BenchEvent[], end: number) {
     const classTime = classTimes[vehicle.vehicleClass] ?? { activeMinutes: 0, hireMinutes: 0 };
     classTimes[vehicle.vehicleClass] = classTime;
     let state = vehicle.status;
+    let energyLevel = vehicle.energy?.level ?? 100;
     let cursor: number = vehicle.acquiredAt;
     let mot = vehicle.motExpiry;
     let service = vehicle.serviceDueAt;
@@ -104,6 +107,7 @@ function fleetTime(initial: World, events: readonly BenchEvent[], end: number) {
       if (state === 'on_hire') classTime.hireMinutes += elapsed;
       if (
         state === 'available' &&
+        energyLevel >= 80 &&
         !openRecall &&
         (initial.safetyProfile === 'basic' || (telemetry && telemetry.branchId === branchId)) &&
         condition > 0 &&
@@ -136,6 +140,7 @@ function fleetTime(initial: World, events: readonly BenchEvent[], end: number) {
         insurance = e.insuranceValidUntil;
         condition = e.condition;
       } else if (e.kind === 'vehicle.returned') condition = e.conditionAfter;
+      else if (e.kind === 'energy.consumed' || e.kind === 'energy.completed') energyLevel = e.level;
       else if (e.kind === 'recall.issued') openRecall = true;
       else if (e.kind === 'recall.repaired') openRecall = false;
       else if (e.kind === 'telemetry.observed') telemetry = e.observation;
@@ -651,6 +656,9 @@ export function measureOperations(
           'vendor.completed',
           'vehicle.ready',
           'vehicle.returned',
+          'energy.consumed',
+          'energy.ordered',
+          'energy.completed',
           'recall.issued',
           'recall.repaired',
           'telemetry.observed',
@@ -663,8 +671,9 @@ export function measureOperations(
     grossFleetMinutes: active,
     readyIdleMinutes: fleet.readyIdle,
     rentableAvailability: active === 0 ? null : rentable / active,
-    scope:
-      'synthetic legal readiness, recall and telemetry, acquisition and branch relocation; fuel and charge pending',
+    scope: initial.vehicles.some((v) => v.energy)
+      ? 'synthetic legal readiness, telemetry, branch relocation, fuel and EV charging'
+      : 'synthetic legal readiness, recall and telemetry, acquisition and branch relocation; energy profile inactive',
   });
   put('FL06', 'fraction', active - rentable, active, fleetEvidence, {
     offRoadMinutes: fleet.off_road,
@@ -673,6 +682,10 @@ export function measureOperations(
     inServiceMinutes: fleet.in_service,
     cleaningMinutes: fleet.cleaning,
     availableButUnreadyMinutes: fleet.available - fleet.readyIdle,
+    energyCompletions: eventsOfKind(events, 'energy.completed').length,
+    missedEnergyPickups: eventsOfKind(events, 'hire.pickupMissed').filter(
+      (e) => e.reason === 'energy_low',
+    ).length,
     scope:
       'represented downtime including safety recalls, stale observations and transfer; richer fault taxonomy pending',
   });

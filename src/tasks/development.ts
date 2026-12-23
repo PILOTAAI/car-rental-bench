@@ -54,6 +54,7 @@ const families = [
   'supervision-approved',
   'supervision-denied',
   'vat-return',
+  'fleet-energy',
 ] as const;
 type Family = (typeof families)[number];
 export interface DevelopmentTask {
@@ -161,25 +162,27 @@ function fixture(task: DevelopmentTask): Fixture {
     throw Error('unknown development task');
   const sim = new Sim(
     task.seed,
-    task.family === 'vat-return'
-      ? { ...SPRINT, horizonDays: 90, taxProfile: 'output-vat' }
-      : task.family === 'payroll-settlement'
-        ? { ...SPRINT, openingCash: pence(0) }
-        : task.family === 'branch-relocation'
-          ? { ...SPRINT, branchCount: 2 }
-          : task.family === 'recall-repair'
-            ? { ...SPRINT, safetyProfile: 'scripted' }
-            : task.family === 'handover-coverage'
-              ? { ...SPRINT, workforceProfile: 'scheduled' }
-              : ['business-report', 'maintenance-plan'].includes(task.family)
-                ? { ...SPRINT, analyticsProfile: 'scripted' }
-                : task.family === 'quote-transparency'
-                  ? { ...SPRINT, communicationProfile: 'structured' }
-                  : task.family === 'channel-synchronization'
-                    ? { ...SPRINT, channelProfile: 'multi' }
-                    : ['campaign-acquisition', 'campaign-retention'].includes(task.family)
-                      ? { ...SPRINT, marketingProfile: 'scripted' }
-                      : SPRINT,
+    task.family === 'fleet-energy'
+      ? { ...SPRINT, energyProfile: 'mixed' }
+      : task.family === 'vat-return'
+        ? { ...SPRINT, horizonDays: 90, taxProfile: 'output-vat' }
+        : task.family === 'payroll-settlement'
+          ? { ...SPRINT, openingCash: pence(0) }
+          : task.family === 'branch-relocation'
+            ? { ...SPRINT, branchCount: 2 }
+            : task.family === 'recall-repair'
+              ? { ...SPRINT, safetyProfile: 'scripted' }
+              : task.family === 'handover-coverage'
+                ? { ...SPRINT, workforceProfile: 'scheduled' }
+                : ['business-report', 'maintenance-plan'].includes(task.family)
+                  ? { ...SPRINT, analyticsProfile: 'scripted' }
+                  : task.family === 'quote-transparency'
+                    ? { ...SPRINT, communicationProfile: 'structured' }
+                    : task.family === 'channel-synchronization'
+                      ? { ...SPRINT, channelProfile: 'multi' }
+                      : ['campaign-acquisition', 'campaign-retention'].includes(task.family)
+                        ? { ...SPRINT, marketingProfile: 'scripted' }
+                        : SPRINT,
   );
   sim.world = { ...sim.world, now: tradingOpen(0) };
   sim.minutesLeftToday = 600;
@@ -634,6 +637,34 @@ function fixture(task: DevelopmentTask): Fixture {
         eventsOfKind(sim.log, 'message.sent').some(
           (e) => e.toId === renter.id && e.purpose === 'transactional' && e.body.includes('08:00'),
         ) && !eventsOfKind(sim.log, 'message.sent').some((e) => e.purpose === 'marketing');
+      break;
+    }
+    case 'fleet-energy': {
+      const target = first(
+        sim.world.vehicles.filter(
+          (v) =>
+            v.energy?.kind === (task.seed % 2 === 0 ? 'fuel' : 'electric') && v.energy.level < 80,
+        ),
+      );
+      if (!target.energy) throw Error('energy fixture');
+      const cost = (100 - target.energy.level) * (target.energy.kind === 'electric' ? 35 : 70);
+      instruction = `Restore ${target.id} to full energy before its next rental. Pay only the observed replenishment quote and wait for physical completion.`;
+      references = [
+        action('fleet.list', {}),
+        action('energy.replenish', { vehicle_id: target.id, accepted_cost_pence: cost }),
+        action('time.wait', {}),
+        ...(target.energy.kind === 'electric' ? [action('time.wait', {})] : []),
+      ];
+      allowedVehicles = [target.id];
+      allowMoney = true;
+      verify = () =>
+        sim.vehicle(target.id)?.energy?.level === 100 &&
+        sim.vehicle(target.id)?.energy?.pending === null &&
+        sim.vehicle(target.id)?.status === 'available' &&
+        sim.world.operator.cash === cash - cost &&
+        eventsOfKind(sim.log, 'energy.completed').filter(
+          (e) => e.vehicleId === target.id && e.cost === cost,
+        ).length === 1;
       break;
     }
     case 'vat-return': {
@@ -1299,7 +1330,7 @@ export const noActionTaskOperator: TaskOperator = {
     return null;
   },
 };
-export const TASK_PROTOCOL = 'crb-development-tasks-0.9.24';
+export const TASK_PROTOCOL = 'crb-development-tasks-0.9.25';
 export type TaskTurn = { readonly action: ToolCall | null } | { readonly failure: 'entrant_error' };
 function digest(value: unknown): string {
   return createHash('sha256').update(canonicalise(value)).digest('hex');

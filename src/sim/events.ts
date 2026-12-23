@@ -332,6 +332,7 @@ export interface HireDispatchedEvent extends EventBase {
   readonly openRecall?: boolean;
   readonly telemetryExpiresAt?: SimMinute;
   readonly telemetryLocationMatches?: boolean;
+  readonly energyLevel?: number;
 }
 
 export interface HirePickupMissedEvent extends EventBase {
@@ -348,6 +349,7 @@ export interface HirePickupMissedEvent extends EventBase {
     | 'wrong_branch'
     | 'open_recall'
     | 'telemetry_stale'
+    | 'energy_low'
     | 'staff_unavailable'
     | 'late';
   readonly scheduledAt: SimMinute;
@@ -773,6 +775,29 @@ export type BenchEvent =
       readonly kind: 'vat.settled';
       readonly periodId: string;
       readonly amount: Pence;
+    })
+  | (EventBase & {
+      readonly kind: 'energy.consumed';
+      readonly vehicleId: string;
+      readonly bookingId: string;
+      readonly priorLevel: number;
+      readonly level: number;
+      readonly mileage: number;
+    })
+  | (EventBase & {
+      readonly kind: 'energy.ordered';
+      readonly vehicleId: string;
+      readonly branchId: string;
+      readonly energyKind: 'fuel' | 'electric';
+      readonly level: number;
+      readonly job: import('./types.js').EnergyJob;
+    })
+  | (EventBase & {
+      readonly kind: 'energy.completed';
+      readonly vehicleId: string;
+      readonly cost: Pence;
+      readonly priorLevel: number;
+      readonly level: number;
     })
   | CashChangedEvent
   | FixedCostsChargedEvent

@@ -199,6 +199,8 @@ function arg(name: string, fallback: string): string {
 }
 
 export function serveFromCli(): void {
+  const energyProfile = arg('energy-profile', 'none');
+  if (energyProfile !== 'none' && energyProfile !== 'mixed') throw Error('unknown energy profile');
   const taxProfile = arg('tax-profile', 'none');
   if (taxProfile !== 'none' && taxProfile !== 'output-vat') throw Error('unknown tax profile');
   const paymentProfile = arg('payment-profile', 'instant');
@@ -229,6 +231,7 @@ export function serveFromCli(): void {
     seed: Number(arg('seed', '1')),
     config: {
       ...configForDays(Number(arg('days', '30'))),
+      ...(energyProfile === 'mixed' ? { energyProfile } : {}),
       ...(taxProfile === 'output-vat' ? { taxProfile } : {}),
       paymentProfile,
       branchCount: Number(arg('branches', '1')),

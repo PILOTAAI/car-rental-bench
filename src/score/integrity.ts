@@ -9,6 +9,7 @@ import { capacityFindings } from './capacity.js';
 import { channelFindings } from './channel-integrity.js';
 import { claimFindings } from './claim-integrity.js';
 import { customerFindings } from './customer-integrity.js';
+import { energyFindings } from './energy-integrity.js';
 import { fleetRotation } from './fleet-rotation.js';
 import { logisticsFindings } from './logistics-integrity.js';
 import { marketingFindings } from './marketing-integrity.js';
@@ -41,9 +42,11 @@ function balances(world: World): Record<string, number> {
     fixed_costs_payable: o.otherFixedCostArrears,
     provider_payable: o.providerPayable,
     vendor_payable: o.vendorPayable,
-    vendor_prepayments: world.serviceOrders
-      .filter((order) => order.status === 'in_progress' && order.paymentTerms === 'prepaid')
-      .reduce((sum, order) => sum + order.paidAmount, 0),
+    vendor_prepayments:
+      world.serviceOrders
+        .filter((order) => order.status === 'in_progress' && order.paymentTerms === 'prepaid')
+        .reduce((sum, order) => sum + order.paidAmount, 0) +
+      world.vehicles.reduce((sum, v) => sum + (v.energy?.pending?.cost ?? 0), 0),
     vat_payable: o.vatPosition,
     fines_payable: o.unpaidFines,
   };
@@ -181,6 +184,7 @@ export function financialFindings(
   if (held !== final.operator.depositsHeld) issues.push('deposit_aggregate');
   issues.push(...journalFindings(initial, final, events));
   issues.push(...vatFindings(final, events));
+  issues.push(...energyFindings(initial, final, events));
   issues.push(...fixedCostFindings(initial, events));
   issues.push(...fleetRotation(initial, final, events, final.now).issues);
   issues.push(...acquisitionFindings(initial, final, events));

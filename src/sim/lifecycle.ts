@@ -7,6 +7,7 @@ import { expireBookingChanges } from './booking-changes.js';
 import { completeChannelSync } from './channel-sync.js';
 import { claimDeadlines, processClaims, reportTotalLoss } from './claims.js';
 import { openCustomerCase, processCustomerEvents } from './customer.js';
+import { completeEnergy, consumeEnergy } from './energy.js';
 import type { HirePickupMissedEvent } from './events.js';
 import { completeTransfers } from './logistics.js';
 import { resolveCampaigns } from './marketing.js';
@@ -101,6 +102,7 @@ function startHire(sim: Sim, booking: Booking): void {
     needsCleaning: vehicle.needsCleaning,
     licenceValidUntil: renter.licenceValidUntil,
     renterEligible: true,
+    ...(vehicle.energy ? { energyLevel: vehicle.energy.level } : {}),
     openRecall: vehicle.recall !== null && vehicle.recall.repairedAt === null,
     ...(vehicle.telemetry
       ? {
@@ -159,7 +161,9 @@ function returnHire(sim: Sim, booking: Booking): void {
     inspectionId: `insp-${booking.id}`,
     observedDamage: inspectionFor(trueDamage, rng),
   });
+  const energy = consumeEnergy(sim, vehicle, booking.id, mileageAdded);
   sim.updateVehicle(vehicle.id, {
+    ...(energy ? { energy } : {}),
     mileage: vehicle.mileage + mileageAdded,
     condition: conditionAfter,
     status: 'cleaning',
@@ -213,6 +217,7 @@ export function processLifecycle(sim: Sim): void {
   processClaims(sim);
   processPayroll(sim);
   completeServices(sim);
+  completeEnergy(sim);
   for (const booking of sim.world.bookings) {
     if (booking.status !== 'on_hire') continue;
     recognizeHire(sim, booking);
@@ -306,6 +311,8 @@ export function advanceLifecycle(sim: Sim, target: SimMinute): void {
       for (const deadline of paymentDeadlines(payment)) consider(deadline);
     for (const claim of sim.world.claims)
       for (const deadline of claimDeadlines(claim)) consider(deadline);
+    for (const vehicle of sim.world.vehicles)
+      if (vehicle.energy?.pending) consider(vehicle.energy.pending.dueAt);
     for (const order of sim.world.serviceOrders)
       if (order.status === 'in_progress') consider(order.completionAt);
     for (const renter of sim.world.renters)

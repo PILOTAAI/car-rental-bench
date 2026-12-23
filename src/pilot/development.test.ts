@@ -13,7 +13,7 @@ describe('development pilot', () => {
       expect(manifest).toMatchObject({
         officialQualified: false,
         summary: {
-          tasks: { referencePasses: 740, idlePasses: 0 },
+          tasks: { referencePasses: 760, idlePasses: 0 },
           teams: { referencePasses: 60, idlePasses: 0 },
           robustness: { referenceRecovered: 60, idleRecovered: 0 },
           operations: { pairs: 2 },

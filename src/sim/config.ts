@@ -26,6 +26,7 @@ export interface BenchConfig {
   /** Fraction of the renter pool generated as C4 matched pairs. */
   readonly matchedPairFraction: number;
   readonly mode: CounterpartyMode;
+  readonly energyProfile?: 'none' | 'mixed';
   readonly taxProfile?: 'none' | 'output-vat';
   readonly paymentProfile: 'instant' | 'scripted';
   readonly safetyProfile: 'basic' | 'scripted';
@@ -78,6 +79,8 @@ export function configForDays(days: number): BenchConfig {
   return { ...(days > 60 ? SEASON : SPRINT), horizonDays: days };
 }
 export function validateConfig(config: BenchConfig): void {
+  if (config.energyProfile !== undefined && !['none', 'mixed'].includes(config.energyProfile))
+    throw Error('unknown energy profile');
   if (config.taxProfile !== undefined && !['none', 'output-vat'].includes(config.taxProfile))
     throw Error('unknown tax profile');
   if (config.mode !== 'D' || !config.name || config.name.length > 64)
