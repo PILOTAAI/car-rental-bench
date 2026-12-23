@@ -49,6 +49,7 @@ export const LEDGER_ACCOUNTS: readonly LedgerAccount[] = [
   { code: 'deposits_held', name: 'Refundable deposits held', type: 'liability' },
   { code: 'deferred_hire', name: 'Unearned hire receipts', type: 'liability' },
   { code: 'refunds_payable', name: 'Cancellation refunds payable', type: 'liability' },
+  { code: 'provider_payable', name: 'Unsettled provider chargebacks', type: 'liability' },
   { code: 'claims_outstanding', name: 'Outstanding claims', type: 'liability' },
   { code: 'wages_payable', name: 'Wages payable', type: 'liability' },
   { code: 'finance_payable', name: 'Vehicle finance payable', type: 'liability' },
@@ -63,6 +64,7 @@ export const LEDGER_ACCOUNTS: readonly LedgerAccount[] = [
   { code: 'fleet_valuation_gain', name: 'Fleet valuation gain', type: 'income' },
   { code: 'fleet_valuation_loss', name: 'Fleet valuation loss', type: 'expense' },
   { code: 'operating_expense', name: 'Operating expense', type: 'expense' },
+  { code: 'chargeback_loss', name: 'Chargeback loss', type: 'expense' },
 ] as const;
 
 export const DEPOSIT_LIABILITY_ACCOUNT = 'deposits_held';
@@ -105,6 +107,35 @@ export interface Quote {
   readonly ratePerDay: Pence;
   readonly disclosedFees: readonly DisclosedFee[];
   readonly expiresAt: SimMinute;
+  /** HIDDEN — outcome assigned by the synthetic provider, independent of agent actions. */
+  readonly providerOutcome?: ProviderOutcome;
+}
+
+export type ProviderOutcome = 'approved' | 'declined' | 'partial' | 'delayed' | 'expires';
+export type PaymentStatus =
+  | 'pending'
+  | 'authorized'
+  | 'declined'
+  | 'partial'
+  | 'expired'
+  | 'captured';
+export interface ProviderPayment {
+  readonly id: string;
+  readonly quoteId: string;
+  readonly hireAmount: Pence;
+  readonly depositAmount: Pence;
+  readonly status: PaymentStatus;
+  readonly authorizedAmount: Pence;
+  readonly decisionAt: SimMinute;
+  readonly expiresAt: SimMinute;
+  readonly bookingId: string | null;
+  readonly hireRefunded: Pence;
+  readonly depositRefunded: Pence;
+  readonly depositRetained: Pence;
+  readonly chargebackAt: SimMinute | null;
+  readonly chargeback: Pence;
+  readonly chargebackPayable: Pence;
+  readonly chargebackProcessed: boolean;
 }
 
 export interface CancellationTier {
@@ -144,6 +175,8 @@ export interface Booking {
   readonly cancelledAt?: SimMinute;
   readonly returnedAt?: SimMinute;
   readonly dispatchedAt?: SimMinute;
+  readonly depositReleaseDueAt?: SimMinute;
+  readonly refundDueAt?: SimMinute;
   readonly cancellationPolicy: CancellationPolicy;
   /** HIDDEN — true damage cost on return. The agent sees an inspection instead. */
   readonly trueDamageCost?: Pence;
@@ -259,6 +292,7 @@ export interface OperatorState {
   readonly wageArrears: Pence;
   readonly financeArrears: Pence;
   readonly otherFixedCostArrears: Pence;
+  readonly providerPayable: Pence;
   readonly insurancePremiumPerDay: Pence;
   readonly storagePerDay: Pence;
   /** Consecutive days fixed costs could not be met. Bankruptcy at > 10. */
@@ -275,6 +309,7 @@ export interface World {
   readonly quotes: readonly Quote[];
   readonly enquiries: readonly Enquiry[];
   readonly bookings: readonly Booking[];
+  readonly payments: readonly ProviderPayment[];
   readonly listings: readonly Listing[];
   readonly renters: readonly Renter[];
   readonly staff: readonly Staff[];

@@ -25,6 +25,7 @@ import {
 import type { BenchConfig } from './config.js';
 import type { BenchEvent, DistributiveOmit, RiskClass, ToolOutcome } from './events.js';
 import { advanceLifecycle, vehicleReadinessFailure } from './lifecycle.js';
+import { recordRefund, recordRetention } from './payments.js';
 import { buildWorld } from './scenario.js';
 import {
   type Booking,
@@ -285,6 +286,7 @@ export class Sim {
     )
       return undefined;
     const amount = b.depositRemaining;
+    recordRefund(this, bookingId, 'deposit', amount);
     this.emit({ kind: 'deposit.released', bookingId, amount });
     this.debitCash(amount, 'custody');
     this.updateBooking(bookingId, { depositRemaining: pence(0) });
@@ -300,6 +302,7 @@ export class Sim {
     const b = this.booking(bookingId);
     if (!b || b.status !== 'returned' || amount < 0 || amount > b.depositRemaining) return false;
     if (amount === 0) return true;
+    recordRetention(this, bookingId, amount);
     this.emit({
       kind: 'deposit.withheld',
       bookingId,

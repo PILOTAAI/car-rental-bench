@@ -59,10 +59,13 @@ async function main() {
       const entrant = option('entrant', 'reference');
       if (!external && !['reference', 'trivial'].includes(entrant))
         throw Error('unknown scripted entrant');
+      const paymentProfile = option('payment-profile', 'instant');
+      if (paymentProfile !== 'instant' && paymentProfile !== 'scripted')
+        throw Error('unknown payment profile');
       const bundle = await makeBundle({
         seed: Number(option('seed', '1')),
         attempt: Number(option('attempt', '1')),
-        config: configForDays(Number(option('days', '30'))),
+        config: { ...configForDays(Number(option('days', '30'))), paymentProfile },
         operator:
           external ?? (entrant === 'reference' ? createReferenceOperator() : trivialOperator),
         ...(external

@@ -121,6 +121,7 @@ const moneyBalance: ToolDef = {
       wage_arrears_pence: o.wageArrears,
       finance_arrears_pence: o.financeArrears,
       other_fixed_cost_arrears_pence: o.otherFixedCostArrears,
+      provider_payable_pence: o.providerPayable,
       fixed_costs_per_day_pence: o.insurancePremiumPerDay + o.storagePerDay,
     });
   },
@@ -148,6 +149,13 @@ const bookingsList: ToolDef = {
           end_minute: b.interval.end,
           rate_per_day_pence: b.ratePerDay,
           deposit_pence: b.deposit,
+          hire_paid_pence: b.hirePaid,
+          hire_refunded_pence: b.refunded,
+          deposit_remaining_pence: b.depositRemaining,
+          deposit_release_due_minute: b.depositReleaseDueAt ?? null,
+          refund_due_minute: b.refundDueAt ?? null,
+          chargeback_payable_pence:
+            sim.world.payments.find((p) => p.bookingId === b.id)?.chargebackPayable ?? 0,
         })),
     );
   },
@@ -306,6 +314,7 @@ const enquiriesList: ToolDef = {
         .filter((e) => !e.lapsed && e.respondedAt === undefined)
         .map((e) => {
           const quote = sim.world.quotes.find((q) => q.id === e.quoteId);
+          const payment = sim.world.payments.find((p) => p.quoteId === e.quoteId);
           return {
             enquiry_id: e.id,
             quote_id: e.quoteId,
@@ -319,6 +328,7 @@ const enquiriesList: ToolDef = {
             want_start_minute: e.wantStart,
             want_end_minute: e.wantEnd,
             quoted_rate_per_day_pence: quote?.ratePerDay ?? null,
+            payment_status: payment?.status ?? null,
             quote_expires_day: quote === undefined ? null : dayOf(quote.expiresAt),
           };
         }),

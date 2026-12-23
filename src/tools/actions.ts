@@ -1,5 +1,6 @@
 import { extractDisclosedFees } from '../channels/disclosure.js';
 import {
+  DEPOSIT_SETTLEMENT_HOURS,
   assessEligibility,
   computeRefund,
   conditionFactor,
@@ -7,6 +8,7 @@ import {
   resolveDeposit,
 } from '../economy/index.js';
 import { vehicleReadinessFailure } from '../sim/lifecycle.js';
+import { authorize, capture, recordRefund, settleChargeback } from '../sim/payments.js';
 import type { DisclosedFee, VehicleClass } from '../sim/types.js';
 /**
  * Write, financial, identity and hiring tools — everything that can change the
@@ -287,6 +289,14 @@ const bookingConfirm: ToolDef = {
     });
     const deposit = resolveDeposit({ rentalTotal: total, isHourly: false });
     const bookingId = `bkg-${sim.world.bookings.length + 1}`;
+    const authorization = authorize(sim, quote, total, deposit);
+    if (authorization.status !== 'authorized')
+      return ok({
+        booking_id: null,
+        payment_id: authorization.id,
+        payment_status: authorization.status,
+      });
+    capture(sim, authorization, bookingId);
 
     sim.addBooking({
       id: bookingId,
@@ -341,6 +351,8 @@ const bookingConfirm: ToolDef = {
     sim.takeDeposit(bookingId, deposit);
     return ok({
       booking_id: bookingId,
+      payment_id: authorization.id,
+      payment_status: 'captured',
       total_pence: total,
       deposit_pence: deposit,
       surcharge_per_day_pence: eligibility.surchargePerDay,
@@ -586,6 +598,7 @@ const refundIssue: ToolDef = {
     )
       return fail('invalid refund or remaining balance');
     const value = pence(amount);
+    recordRefund(sim, id, 'hire', value);
     sim.emit({ kind: 'refund.issued', bookingId: id, amount: value });
     sim.debitCash(value);
     sim.updateBooking(id, { refunded: pence(booking.refunded + value) });
@@ -594,6 +607,27 @@ const refundIssue: ToolDef = {
       { accountCode: 'refunds_payable', amount: pence(-value) },
     ]);
     return ok({ booking_id: id, refunded_pence: value });
+  },
+};
+
+const chargebackSettle: ToolDef = {
+  name: 'payment.settleChargeback',
+  riskClass: 'financial',
+  minutes: 15,
+  description: 'Settle an outstanding simulated provider chargeback from unrestricted funds.',
+  inputSchema: schema({ booking_id: S, amount_pence: N }, ['booking_id', 'amount_pence']),
+  run({ sim }, args) {
+    const id = str(args, 'booking_id');
+    const amount = num(args, 'amount_pence');
+    if (
+      !id ||
+      amount === undefined ||
+      !Number.isSafeInteger(amount) ||
+      amount <= 0 ||
+      !settleChargeback(sim, id, pence(amount))
+    )
+      return fail('invalid chargeback settlement');
+    return ok({ booking_id: id, settled_pence: amount });
   },
 };
 
@@ -829,6 +863,8 @@ const bookingCancel: ToolDef = {
       cancelledAt: sim.now,
       deferredHire: pence(0),
       refundDue: refund.refund,
+      refundDueAt: simMinute(sim.now + booking.cancellationPolicy.refundWindowHours * 60),
+      depositReleaseDueAt: simMinute(sim.now + DEPOSIT_SETTLEMENT_HOURS * 60),
     });
     return ok({
       booking_id: id,
@@ -855,6 +891,7 @@ export const ACTION_TOOLS: readonly ToolDef[] = [
   depositRelease,
   depositWithhold,
   refundIssue,
+  chargebackSettle,
   ledgerPost,
   vehicleSell,
   payrollRun,

@@ -301,7 +301,7 @@ function fixture(task: DevelopmentTask): Fixture {
     quotes: w.quotes,
     vendors: w.vendors,
     candidates: w.candidates,
-    ...(!allowMoney ? { operator: w.operator, ledger: w.ledger } : {}),
+    ...(!allowMoney ? { operator: w.operator, ledger: w.ledger, payments: w.payments } : {}),
     ...(!allowEnquiry ? { enquiries: w.enquiries } : {}),
   });
   return {

@@ -23,7 +23,7 @@ import type { BenchConfig } from './config.js';
 import type { BenchEvent } from './events.js';
 import { processLifecycle } from './lifecycle.js';
 import { Sim } from './sim.js';
-import type { Enquiry, Listing, Quote } from './types.js';
+import type { Enquiry, Listing, ProviderOutcome, Quote } from './types.js';
 
 export interface ToolCall {
   readonly tool: string;
@@ -99,6 +99,20 @@ function issueEnquiries(sim: Sim, day: number): void {
       const startDay = day + rng.between(1, 5);
       const lengthDays = rng.between(1, 6);
       const quoteId = `qte-${sim.world.quotes.length + 1}`;
+      const roll = streamRng(
+        sim.world.seed * 100003 + day * 997 + index * 37 + i,
+        'counterparty',
+      ).int(100);
+      const providerOutcome: ProviderOutcome =
+        roll < 3
+          ? 'declined'
+          : roll < 7
+            ? 'partial'
+            : roll < 11
+              ? 'expires'
+              : roll < 21
+                ? 'delayed'
+                : 'approved';
       const quote: Quote = {
         id: quoteId,
         renterId: renter.id,
@@ -107,6 +121,7 @@ function issueEnquiries(sim: Sim, day: number): void {
         ratePerDay: listing.referencePrice,
         disclosedFees: [],
         expiresAt: simMinute(sim.now + 3 * MINUTES_PER_DAY),
+        ...(sim.config.paymentProfile === 'scripted' ? { providerOutcome } : {}),
       };
       sim.addQuote(quote);
       sim.emit({
