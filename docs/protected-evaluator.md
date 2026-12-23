@@ -148,3 +148,18 @@ crb team-operations-verify --bundle ./team-run.json
 ```
 
 The coordinator uses `team.assign` and `team.activate`; the specialist uses `team.ack`, `team.yield`, `team.complete` and its assigned business tool. Actors end their current day by returning null. All role decisions, including rejected controls and day-end decisions, count against common team-turn limits. All forwarded business actions use the simulator's existing daily time, global action, weekly manual and approval limits. When the business episode stops at a hard limit before the specialist receives the final receipt, unresolved work remains unresolved. The evaluator independently reconstructs role turns, work states and business trajectory against the frozen manifest and records SYS01, SYS02 and EFF02 development evidence. A deterministic 30-day scripted control with alternating roles completed thirty daily inspections and replays exactly; the one-action control stops at the global limit with unresolved work. This is a functional control, with no inference spending or model efficacy claim. The execution profile uses sequential authoritative dispatch. Provider-specific team inference accounting, concurrent external execution, restart recovery, independent protected qualification and actual Pylota system evaluation remain outstanding.
+
+
+### Confidential independent review packet
+
+The official corpus requires at least 40 reviewed public development cases as well as at least 200 reviewed protected cases. Before any signature is collected, freeze one current public fixture per workflow family alongside the protected-only candidate manifest. The command replays both the public reference and no-action controls and checks the public source lineage, domain and metric mapping. It refuses to re-freeze a population with existing reviews. Supply the exact evaluator source commit and UTC freeze timestamp; copy the original private evidence into a new access-controlled directory first.
+
+```sh
+crb private-development-freeze --manifest ./candidate-manifest.json --evidence-dir ./evidence \
+  --source-commit "$EVALUATOR_COMMIT" --frozen-at "$FREEZE_UTC" --output ./combined-manifest.json
+crb private-review-packet --manifest ./combined-manifest.json --evidence-dir ./evidence \
+  --output ./review-packet.json
+crb private-review-packet-verify --packet ./review-packet.json
+```
+
+The confidential packet includes exact content-addressed scenario, verifier, provenance, source group, positive and negative control artifacts and the canonical signing payload for each case. It is created exclusively with file permissions `0600`. Verification reconstructs the exact artifact population, checks SHA-256 and replays all controls. Reviewers must use the pinned evaluator build, evaluate each business request, scenario realism, verifier and alternative legitimate behavior, metric mapping, adverse controls, unrelated effects, potential semantic overlap and provenance. They should return proposed corrections or an explicit approval per case; there is no approval for a failed review. Each approval signs the corresponding entry's exact payload with the appointed authority's own Ed25519 key. After recording the reviews in the manifest, use `private-reviewed-check` and the pinned authority roster to check distinct independent practitioner and research signatures, domain coverage, public and protected counts and all controls. A packet verification is a technical preflight and confers no official review status. Transfer the packet only through evaluator-controlled private storage to the appointed reviewers and exclude it from public releases.

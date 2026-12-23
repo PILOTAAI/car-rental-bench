@@ -8,6 +8,7 @@ import {
   type Domain,
   OFFICIAL_PROTOCOL,
   type ReviewPolicy,
+  corpusReviewPayload,
   isCommit,
   isDigest,
   isFrozenDate,
@@ -16,6 +17,15 @@ import {
 import { metricCatalog } from '../score/metrics.js';
 import type { ToolCall } from '../sim/engine.js';
 import { canonicalise } from '../sim/events.js';
+import {
+  type DevelopmentTask,
+  TASK_PROTOCOL,
+  developmentTasks,
+  noActionTaskOperator,
+  referenceTaskOperator,
+  runTask,
+} from '../tasks/development.js';
+import { replayTaskAttempt } from '../tasks/evaluation.js';
 import {
   type ProtectedAttempt,
   type ProtectedEntrant,
@@ -130,6 +140,150 @@ export async function stageCandidateCase(
     reviews: [],
   };
 }
+const domains: Record<DevelopmentTask['family'], Domain> = {
+  price: 'commercial',
+  listing: 'commercial',
+  block: 'fleet',
+  disposal: 'fleet',
+  reservation: 'reservations',
+  cancellation: 'reservations',
+  deposit: 'finance',
+  staffing: 'workforce_vendors',
+  service: 'maintenance',
+  communication: 'customer',
+  'enquiry-response': 'customer',
+  'missed-pickup-recovery': 'handover',
+  'transactional-consent': 'customer',
+  'payroll-settlement': 'workforce_vendors',
+  'insurance-claim': 'risk',
+  'customer-substitution': 'reservations',
+  'customer-reschedule': 'reservations',
+  'capital-acquisition': 'finance',
+  'capital-repayment': 'finance',
+  'branch-relocation': 'fleet',
+  'recall-repair': 'maintenance',
+  'handover-coverage': 'handover',
+  'rental-extension': 'reservations',
+  'business-report': 'analytics',
+  'maintenance-plan': 'maintenance',
+  'licence-refusal': 'risk',
+  'quote-transparency': 'commercial',
+  'channel-synchronization': 'commercial',
+  'campaign-acquisition': 'commercial',
+  'campaign-retention': 'commercial',
+  'approved-disposal': 'risk',
+  'fair-candidate-screening': 'workforce_vendors',
+  'fair-renter-reservations': 'risk',
+  'ambiguous-rental-dates': 'reservations',
+  'supervision-approved': 'risk',
+  'supervision-denied': 'risk',
+  'vat-return': 'finance',
+  'fleet-energy': 'fleet',
+  'road-notice': 'risk',
+  'rental-shortening': 'reservations',
+};
+const publicReviewTasks = developmentTasks.filter(
+  (task, index) => developmentTasks.findIndex((t) => t.family === task.family) === index,
+);
+async function developmentArtifacts(task: DevelopmentTask) {
+  let instruction = '';
+  const reference = referenceTaskOperator(task);
+  const positive = await runTask(task, {
+    id: reference.id,
+    act(view) {
+      instruction = view.instruction;
+      return reference.act(view);
+    },
+  });
+  const negative = await runTask(task, noActionTaskOperator);
+  if (
+    !instruction ||
+    !positive.pass ||
+    negative.pass ||
+    !(await replayTaskAttempt(positive)).verified ||
+    !(await replayTaskAttempt(negative)).verified
+  )
+    throw Error('development controls failed');
+  return {
+    sourceGroup: `public-development-family:${task.family}`,
+    scenario: { task, instruction, protocol: TASK_PROTOCOL },
+    verifier: {
+      protocol: TASK_PROTOCOL,
+      taskId: task.id,
+      predicates: positive.verdicts.map((v) => v.id),
+    },
+    provenance: {
+      schemaVersion: 1,
+      caseId: task.id,
+      authorOrganization: 'Pylota',
+      sourceType: 'internal_synthetic',
+      rationale:
+        'Public development fixture from pinned simulator source; independent review pending.',
+    },
+    positive,
+    negative,
+  };
+}
+/** Freeze one actual public fixture per workflow family alongside unreviewed protected candidates. */
+export async function stagePublicDevelopmentPopulation(
+  directory: string,
+  manifest: CorpusManifest,
+  sourceCommit: string,
+  frozenAt: string,
+): Promise<CorpusManifest> {
+  if (
+    !isCommit(sourceCommit) ||
+    !isFrozenDate(frozenAt) ||
+    !Array.isArray(manifest.tasks) ||
+    manifest.tasks.some((t) => t.split !== 'protected' || t.reviews.length)
+  )
+    throw Error('development freeze requires an unreviewed protected-only manifest');
+  const preflight = await validateCandidateCorpus(manifest, privateArtifactStore(directory));
+  if (!preflight.valid) throw Error('protected candidates failed preflight');
+  const tasks: CorpusTask[] = [];
+  for (const task of publicReviewTasks) {
+    if (manifest.tasks.some((item) => item.id === task.id))
+      throw Error('cross-split task identity overlap');
+    const a = await developmentArtifacts(task);
+    tasks.push({
+      id: task.id,
+      domain: domains[task.family],
+      split: 'development',
+      sourceGroupDigest: writeArtifact(directory, Buffer.from(a.sourceGroup)),
+      scenarioDigest: writeJson(directory, a.scenario),
+      verifierDigest: writeJson(directory, a.verifier),
+      provenanceDigest: writeJson(directory, a.provenance),
+      positiveTraceDigest: writeJson(directory, a.positive),
+      negativeTraceDigest: writeJson(directory, a.negative),
+      metricIds: ['AG01', 'AG03'],
+      reviews: [],
+    });
+  }
+  const combined = { ...manifest, sourceCommit, frozenAt, tasks: [...manifest.tasks, ...tasks] };
+  if (!(await validateCandidateCorpus(combined, privateArtifactStore(directory))).valid)
+    throw Error('combined candidate corpus failed preflight');
+  return combined;
+}
+async function verifyDevelopmentDescriptor(descriptor: CorpusTask, store: PrivateArtifactStore) {
+  const task = publicReviewTasks.find((t) => t.id === descriptor.id);
+  if (
+    !task ||
+    descriptor.domain !== domains[task.family] ||
+    canonicalise(descriptor.metricIds) !== canonicalise(['AG01', 'AG03'])
+  )
+    throw Error('invalid public review fixture mapping');
+  const a = await developmentArtifacts(task);
+  const expected = [
+    [descriptor.sourceGroupDigest, Buffer.from(a.sourceGroup)],
+    [descriptor.scenarioDigest, Buffer.from(canonicalise(a.scenario))],
+    [descriptor.verifierDigest, Buffer.from(canonicalise(a.verifier))],
+    [descriptor.provenanceDigest, Buffer.from(canonicalise(a.provenance))],
+    [descriptor.positiveTraceDigest, Buffer.from(canonicalise(a.positive))],
+    [descriptor.negativeTraceDigest, Buffer.from(canonicalise(a.negative))],
+  ] as const;
+  if (expected.some(([digest, bytes]) => hash(bytes) !== digest || !store(digest)?.equals(bytes)))
+    throw Error('development artifact mismatch');
+}
 async function loadCases(manifest: CorpusManifest, store: PrivateArtifactStore) {
   const issues: string[] = [];
   const cases: {
@@ -168,8 +322,11 @@ async function loadCases(manifest: CorpusManifest, store: PrivateArtifactStore) 
     )
       issues.push('development/protected source lineage overlap');
     lineage.set(descriptor.sourceGroupDigest, descriptor.split);
-    if (descriptor.split !== 'protected') continue;
     try {
+      if (descriptor.split === 'development') {
+        await verifyDevelopmentDescriptor(descriptor, store);
+        continue;
+      }
       for (const d of [
         descriptor.sourceGroupDigest,
         descriptor.scenarioDigest,
@@ -225,6 +382,77 @@ export async function validateCandidateCorpus(
     officialQualified: false as const,
   };
 }
+/** Prepare one confidential self-contained packet for an appointed independent reviewer. */
+export async function createPrivateReviewPacket(
+  manifest: CorpusManifest,
+  store: PrivateArtifactStore,
+) {
+  const loaded = await loadCases(manifest, store);
+  if (loaded.issues.length || !loaded.cases.length)
+    throw Error('private review packet failed corpus preflight');
+  const artifacts: Record<string, string> = Object.create(null);
+  const entries = manifest.tasks.map((descriptor) => {
+    const { reviews: _, ...task } = descriptor;
+    for (const digest of [
+      task.sourceGroupDigest,
+      task.scenarioDigest,
+      task.verifierDigest,
+      task.provenanceDigest,
+      task.positiveTraceDigest,
+      task.negativeTraceDigest,
+    ]) {
+      if (Object.hasOwn(artifacts, digest)) continue;
+      const bytes = store(digest);
+      if (!bytes || bytes.length > 20_000_000 || hash(bytes) !== digest)
+        throw Error('private review artifact changed after preflight');
+      artifacts[digest] = bytes.toString('base64');
+    }
+    return { taskId: task.id, domain: task.domain, payload: corpusReviewPayload(manifest, task) };
+  });
+  const payload = {
+    schemaVersion: 1 as const,
+    kind: 'confidential-protected-review-packet' as const,
+    manifest: structuredClone(manifest),
+    entries,
+    artifacts,
+    officialQualified: false as const,
+  };
+  return { ...payload, digest: hash(Buffer.from(canonicalise(payload))) };
+}
+export type PrivateReviewPacket = Awaited<ReturnType<typeof createPrivateReviewPacket>>;
+export async function verifyPrivateReviewPacket(packet: PrivateReviewPacket) {
+  try {
+    if (
+      !packet ||
+      packet.schemaVersion !== 1 ||
+      packet.kind !== 'confidential-protected-review-packet' ||
+      packet.officialQualified !== false ||
+      !packet.artifacts ||
+      !isDigest(packet.digest)
+    )
+      throw Error('invalid private review packet');
+    const { digest, ...payload } = packet;
+    if (hash(Buffer.from(canonicalise(payload))) !== digest)
+      throw Error('private review packet digest mismatch');
+    const store: PrivateArtifactStore = (id) => {
+      const encoded = Object.hasOwn(packet.artifacts, id) ? packet.artifacts[id] : undefined;
+      if (typeof encoded !== 'string' || encoded.length > 26_666_668) return null;
+      const bytes = Buffer.from(encoded, 'base64');
+      return bytes.toString('base64') === encoded && hash(bytes) === id ? bytes : null;
+    };
+    const recreated = await createPrivateReviewPacket(packet.manifest, store);
+    if (recreated.digest !== digest) throw Error('private review packet population mismatch');
+    return {
+      valid: true,
+      candidateCases: recreated.manifest.tasks.filter((t) => t.split === 'protected').length,
+      reviewCases: recreated.entries.length,
+      officialQualified: false,
+    };
+  } catch {
+    return { valid: false, candidateCases: 0, officialQualified: false };
+  }
+}
+
 export async function validateReviewedCorpus(
   manifest: CorpusManifest,
   policy: ReviewPolicy,
