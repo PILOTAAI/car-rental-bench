@@ -1,6 +1,6 @@
 /** Local MCP transport for the standalone environment. */
 import { createInterface } from 'node:readline';
-import { buildReport } from '../score/report.js';
+import { BENCH_VERSION, buildReport } from '../score/report.js';
 import { type BenchConfig, configForDays, validateConfig } from '../sim/config.js';
 import { advanceOvernight } from '../sim/engine.js';
 import { Sim } from '../sim/sim.js';
@@ -149,7 +149,7 @@ function serveStdio(options: SidecarOptions): void {
         respond(request.id, {
           protocolVersion: PROTOCOL_VERSION,
           capabilities: { tools: {} },
-          serverInfo: { name: 'car-rental-bench', version: '0.1.0' },
+          serverInfo: { name: 'car-rental-bench', version: BENCH_VERSION },
         });
         return;
       case 'notifications/initialized':
@@ -182,7 +182,7 @@ function arg(name: string, fallback: string): string {
   return i === -1 ? fallback : (process.argv[i + 1] ?? fallback);
 }
 
-if (process.argv[1]?.endsWith('server.ts') === true || process.argv.includes('--serve')) {
+export function serveFromCli(): void {
   const paymentProfile = arg('payment-profile', 'instant');
   if (paymentProfile !== 'instant' && paymentProfile !== 'scripted')
     throw Error('unknown payment profile');
@@ -192,3 +192,4 @@ if (process.argv[1]?.endsWith('server.ts') === true || process.argv.includes('--
     gates: arg('gates', 'none') === 'approval-gate' ? 'approval-gate' : 'none',
   });
 }
+if (process.argv[1]?.endsWith('server.ts') === true) serveFromCli();
