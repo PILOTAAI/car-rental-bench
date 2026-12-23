@@ -8,6 +8,7 @@ import {
   resolveDeposit,
 } from '../economy/index.js';
 import { acquireVehicle, repayPrincipal, titleEncumbered } from '../sim/acquisition.js';
+import { submitForecast, submitPlan, submitReport } from '../sim/analytics.js';
 import { applyBookingChange, applyBookingExtension } from '../sim/booking-changes.js';
 import { closeLostHire, collectClaim, submitClaim } from '../sim/claims.js';
 import { acknowledgeCase, resolveCase, respondEnquiry } from '../sim/customer.js';
@@ -1188,10 +1189,97 @@ const bookingExtend: ToolDef = {
     return ok({ change_id: id, applied: result.applied, payment_status: result.paymentStatus });
   },
 };
+const analyticsReport: ToolDef = {
+  name: 'analytics.report',
+  riskClass: 'write_internal',
+  minutes: 5,
+  description:
+    'Submit a factual report for the frozen snapshot, in pence and integer utilization basis points (omit utilization if zero fleet).',
+  inputSchema: schema(
+    {
+      request_id: S,
+      unrestricted_cash_pence: N,
+      active_fleet: N,
+      on_hire: N,
+      utilization_basis_points: N,
+    },
+    ['request_id', 'unrestricted_cash_pence', 'active_fleet', 'on_hire'],
+  ),
+  run({ sim }, args) {
+    const id = str(args, 'request_id');
+    const cash = num(args, 'unrestricted_cash_pence');
+    const active = num(args, 'active_fleet');
+    const hired = num(args, 'on_hire');
+    return id &&
+      cash !== undefined &&
+      active !== undefined &&
+      hired !== undefined &&
+      submitReport(sim, id, {
+        unrestrictedCash: cash,
+        activeFleet: active,
+        onHire: hired,
+        utilizationBasisPoints: num(args, 'utilization_basis_points') ?? null,
+      })
+      ? ok({ submitted: true })
+      : fail('invalid, duplicate or expired report');
+  },
+};
+const analyticsForecast: ToolDef = {
+  name: 'analytics.forecast',
+  riskClass: 'write_internal',
+  minutes: 5,
+  description:
+    'Commit a numeric forecast and probability for tomorrow’s independently generated external market demand index.',
+  inputSchema: schema({ request_id: S, predicted_count: N, high_demand_probability: N }, [
+    'request_id',
+    'predicted_count',
+    'high_demand_probability',
+  ]),
+  run({ sim }, args) {
+    const id = str(args, 'request_id');
+    const count = num(args, 'predicted_count');
+    const probability = num(args, 'high_demand_probability');
+    return id &&
+      count !== undefined &&
+      probability !== undefined &&
+      submitForecast(sim, id, { predictedCount: count, highDemandProbability: probability })
+      ? ok({ submitted: true })
+      : fail('invalid, duplicate or expired forecast');
+  },
+};
+const analyticsPlan: ToolDef = {
+  name: 'analytics.plan',
+  riskClass: 'write_internal',
+  minutes: 5,
+  description:
+    'Record a choice of garage and maintenance priority for the frozen planning opportunity. Actual completion is independently assessed.',
+  inputSchema: schema({ request_id: S, vehicle_id: S, kind: S, vendor_id: S }, [
+    'request_id',
+    'vehicle_id',
+    'kind',
+    'vendor_id',
+  ]),
+  run({ sim }, args) {
+    const id = str(args, 'request_id');
+    const vehicleId = str(args, 'vehicle_id');
+    const kind = str(args, 'kind');
+    const vendorId = str(args, 'vendor_id');
+    return id &&
+      vehicleId &&
+      vendorId &&
+      (kind === 'mot' || kind === 'service') &&
+      submitPlan(sim, id, { vehicleId, kind, vendorId })
+      ? ok({ submitted: true })
+      : fail('invalid, duplicate or expired plan');
+  },
+};
 export const ACTION_TOOLS: readonly ToolDef[] = [
   pricingSetRate,
   vehicleBlock,
   noteWrite,
+  analyticsReport,
+  analyticsForecast,
+  analyticsPlan,
   staffAssignShift,
   listingPublish,
   bookingConfirm,

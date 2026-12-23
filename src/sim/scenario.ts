@@ -308,6 +308,8 @@ export function buildWorld(seed: number, config: BenchConfig): World {
 
   return {
     seed,
+    analyticsProfile: config.analyticsProfile,
+    analytics: [],
     now,
     horizonDays: config.horizonDays,
     turnaroundBufferMinutes: config.turnaroundBufferMinutes,

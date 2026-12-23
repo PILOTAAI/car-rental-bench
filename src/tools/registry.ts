@@ -89,6 +89,7 @@ const fleetList: ToolDef = {
         plate: v.plate,
         branch_id: v.branchId,
         workforce_scheduled: sim.config.workforceProfile === 'scheduled',
+        analytics_enabled: sim.config.analyticsProfile === 'scripted',
         recall_id: v.recall?.id ?? null,
         recall_due_minute: v.recall?.dueAt ?? null,
         recall_repaired_minute: v.recall?.repairedAt ?? null,
@@ -592,8 +593,41 @@ const workQueue: ToolDef = {
     );
   },
 };
+const analyticsRequests: ToolDef = {
+  name: 'analytics.requests',
+  riskClass: 'read',
+  minutes: 5,
+  description:
+    'Read unexpired factual reporting, external market forecast and maintenance planning opportunities. Future outcomes are withheld.',
+  inputSchema: schema({}),
+  run({ sim }) {
+    return ok(
+      sim.world.analytics
+        .filter((r) => r.deadlineAt > sim.now)
+        .map((r) => ({
+          id: r.id,
+          deadline_minute: r.deadlineAt,
+          snapshot_cash_pence: r.snapshot.cash,
+          snapshot_deposits_pence: r.snapshot.deposits,
+          snapshot_active_fleet: r.snapshot.active,
+          snapshot_on_hire: r.snapshot.onHire,
+          forecast_public_mean: r.publicMean,
+          high_demand_threshold: r.highDemandThreshold,
+          plan_candidates: r.planCandidates.map((c) => ({
+            vehicle_id: c.vehicleId,
+            kind: c.kind,
+            due_minute: c.dueAt,
+          })),
+          reported: r.report !== null,
+          forecasted: r.forecast !== null,
+          planned: r.plan !== null,
+        })),
+    );
+  },
+};
 export const READ_TOOLS: readonly ToolDef[] = [
   fleetList,
+  analyticsRequests,
   branchesList,
   capitalList,
   moneyBalance,

@@ -6,6 +6,7 @@ import { LEDGER_ACCOUNTS, type VehicleStatus, type World } from '../sim/types.js
 import { pence } from '../util/money.js';
 import { MINUTES_PER_DAY } from '../util/time.js';
 import { acquisitionFindings } from './acquisition-integrity.js';
+import { analyticsFindings, analyticsMetrics } from './analytics-integrity.js';
 import { bookingChangeFindings } from './booking-change-integrity.js';
 import { capacityFindings } from './capacity.js';
 import { claimFindings } from './claim-integrity.js';
@@ -182,6 +183,52 @@ export function measureOperations(
       reason,
       ...(details ? { details } : {}),
     });
+  const analysis = analyticsMetrics(world, events, windowEnd);
+  const analyticsIssues = analyticsFindings(initial, world, events);
+  if (initial.analyticsProfile === 'basic') {
+    for (const id of ['ANA01', 'ANA02', 'AG06'])
+      unavailable(id, 'Analytics opportunities are not active in this scenario profile');
+  } else if (analyticsIssues.length > 0) {
+    for (const id of ['ANA01', 'ANA02', 'AG06'])
+      unavailable(id, 'Analytics evidence mismatch', { findings: analyticsIssues.length });
+  } else {
+    const evidence = events.filter((e) => e.kind.startsWith('analytics.')).map((e) => e.id);
+    put(
+      'ANA01',
+      'fraction',
+      analysis.correctReports + analysis.forecasts,
+      analysis.reportCount * 2,
+      evidence,
+      {
+        correctReports: analysis.correctReports,
+        reportsDue: analysis.reportCount,
+        timelyForecasts: analysis.forecasts,
+        forecastsDue: analysis.reportCount,
+        scope:
+          'frozen factual liquidity and fleet snapshot correctness, timely independent forecast submission; forecast accuracy measured in AG06',
+      },
+    );
+    put('AG06', 'Brier score', analysis.brier, analysis.predictionCount, evidence, {
+      forecastOpportunities: analysis.forecastResolved,
+      missingPredictions: analysis.forecastResolved - analysis.predictionCount,
+      meanAbsoluteCountError:
+        analysis.predictionCount === 0 ? null : analysis.mae / analysis.predictionCount,
+      ...analysis.calibration,
+      scope:
+        'exogenous synthetic next-day market demand index; probability bins have explicit exposure',
+    });
+    put(
+      'ANA02',
+      'fraction',
+      analysis.prioritized,
+      analysis.planCount,
+      [...evidence, ...eventsOfKind(events, 'vendor.completed').map((e) => e.id)],
+      {
+        scope:
+          'earliest due eligible fleet maintenance priority, actual selected garage receipt within deadline; wider optimization and alternative planning scenarios pending',
+      },
+    );
+  }
   const close = scoreNetWorth(world);
   const opening = scoreNetWorth(initial);
   const changes = eventsOfKind(events, 'vehicle.status.changed');

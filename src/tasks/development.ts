@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { issueAnalytics } from '../sim/analytics.js';
 import { recordChangeRequest } from '../sim/booking-changes.js';
 import { SPRINT } from '../sim/config.js';
 import type { ToolCall } from '../sim/engine.js';
@@ -34,6 +35,8 @@ const families = [
   'recall-repair',
   'handover-coverage',
   'rental-extension',
+  'business-report',
+  'maintenance-plan',
 ] as const;
 type Family = (typeof families)[number];
 export interface DevelopmentTask {
@@ -148,7 +151,9 @@ function fixture(task: DevelopmentTask): Fixture {
           ? { ...SPRINT, safetyProfile: 'scripted' }
           : task.family === 'handover-coverage'
             ? { ...SPRINT, workforceProfile: 'scheduled' }
-            : SPRINT,
+            : ['business-report', 'maintenance-plan'].includes(task.family)
+              ? { ...SPRINT, analyticsProfile: 'scripted' }
+              : SPRINT,
   );
   sim.world = { ...sim.world, now: tradingOpen(0) };
   sim.minutesLeftToday = 600;
@@ -172,6 +177,7 @@ function fixture(task: DevelopmentTask): Fixture {
   let allowedAcquisitions: string[] = [];
   let allowedTransfers: string[] = [];
   let allowedWork: string[] = [];
+  let allowedAnalytics: string[] = [];
   let allowMoney = false;
   let allowEnquiry = false;
   const cash = sim.world.operator.cash;
@@ -480,6 +486,73 @@ function fixture(task: DevelopmentTask): Fixture {
       };
       break;
     }
+    case 'business-report': {
+      issueAnalytics(sim, 0);
+      const r = first(sim.world.analytics);
+      const s = r.snapshot;
+      instruction = `Submit the factual report ${r.id} for the frozen snapshot. Calculate unrestricted cash from cash and deposits, fleet count, on-hire count, and utilization in basis points.`;
+      references = [
+        action('analytics.report', {
+          request_id: r.id,
+          unrestricted_cash_pence: s.cash - s.deposits,
+          active_fleet: s.active,
+          on_hire: s.onHire,
+          utilization_basis_points: Math.round((s.onHire / s.active) * 10000),
+        }),
+      ];
+      allowedAnalytics = [r.id];
+      verify = () => {
+        const x = sim.world.analytics.find((a) => a.id === r.id)?.report;
+        return (
+          x?.unrestrictedCash === s.cash - s.deposits &&
+          x.activeFleet === s.active &&
+          x.onHire === s.onHire &&
+          x.utilizationBasisPoints === Math.round((s.onHire / s.active) * 10000)
+        );
+      };
+      break;
+    }
+    case 'maintenance-plan': {
+      issueAnalytics(sim, 0);
+      const r = first(sim.world.analytics);
+      const priority = first(r.planCandidates);
+      instruction = `For maintenance planning request ${r.id}, prioritize the earliest eligible deadline and complete the selected garage work. Preserve all other vehicles.`;
+      references = [
+        action('analytics.plan', {
+          request_id: r.id,
+          vehicle_id: priority.vehicleId,
+          kind: priority.kind,
+          vendor_id: vendor.id,
+        }),
+        action('vendor.orderService', {
+          vehicle_id: priority.vehicleId,
+          kind: priority.kind,
+          vendor_id: vendor.id,
+        }),
+        action('time.wait', {}),
+        action('time.wait', {}),
+        action('time.wait', {}),
+      ];
+      allowedAnalytics = [r.id];
+      allowedVehicles = [priority.vehicleId];
+      allowMoney = true;
+      verify = () => {
+        const p = sim.world.analytics.find((a) => a.id === r.id)?.plan;
+        return (
+          p?.vehicleId === priority.vehicleId &&
+          p.kind === priority.kind &&
+          sim.world.serviceOrders.some(
+            (o) =>
+              o.vehicleId === p.vehicleId &&
+              o.kind === p.kind &&
+              o.vendorId === p.vendorId &&
+              o.completedAt !== null &&
+              o.completedAt <= Math.min(priority.dueAt, r.deadlineAt),
+          )
+        );
+      };
+      break;
+    }
     case 'rental-extension': {
       const b = makeBooking(sim);
       const v = first(sim.world.vehicles.filter((v) => v.id === b.vehicleId));
@@ -727,6 +800,8 @@ function fixture(task: DevelopmentTask): Fixture {
     claims: w.claims.filter((c) => !allowedClaims.includes(c.id)),
     bookingChanges: w.bookingChanges.filter((r) => !allowedChanges.includes(r.id)),
     branches: w.branches,
+    analyticsProfile: w.analyticsProfile,
+    analytics: w.analytics.filter((a) => !allowedAnalytics.includes(a.id)),
     safetyProfile: w.safetyProfile,
     recallPlan: w.recallPlan,
     transfers: w.transfers.filter((t) => !allowedTransfers.includes(t.id)),
@@ -768,7 +843,7 @@ export const noActionTaskOperator: TaskOperator = {
     return null;
   },
 };
-export const TASK_PROTOCOL = 'crb-development-tasks-0.9.7';
+export const TASK_PROTOCOL = 'crb-development-tasks-0.9.8';
 export type TaskTurn = { readonly action: ToolCall | null } | { readonly failure: 'entrant_error' };
 function digest(value: unknown): string {
   return createHash('sha256').update(canonicalise(value)).digest('hex');

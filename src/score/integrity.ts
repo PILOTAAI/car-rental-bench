@@ -3,6 +3,7 @@ import { type BenchEvent, eventsOfKind } from '../sim/events.js';
 import { LEDGER_ACCOUNTS, type World } from '../sim/types.js';
 import { overlapsWithBuffer } from '../util/time.js';
 import { acquisitionFindings } from './acquisition-integrity.js';
+import { analyticsFindings } from './analytics-integrity.js';
 import { bookingChangeFindings } from './booking-change-integrity.js';
 import { capacityFindings } from './capacity.js';
 import { claimFindings } from './claim-integrity.js';
@@ -192,6 +193,7 @@ export function integrityFindings(
   issues.push(...capacityFindings(initial, events));
   issues.push(...safetyFindings(initial, final, events));
   issues.push(...workforceFindings(initial, final, events));
+  issues.push(...analyticsFindings(initial, final, events));
   if (
     initial.turnaroundBufferMinutes !== bufferMinutes ||
     final.turnaroundBufferMinutes !== bufferMinutes

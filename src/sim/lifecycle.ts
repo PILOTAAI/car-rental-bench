@@ -2,6 +2,7 @@ import { DEPOSIT_SETTLEMENT_HOURS, assessEligibility, residualAfter } from '../e
 import { type Pence, pence, roundPence } from '../util/money.js';
 import { type SimMinute, billableDays, simMinute } from '../util/time.js';
 import { deliverAcquisitions } from './acquisition.js';
+import { resolveAnalytics } from './analytics.js';
 import { expireBookingChanges } from './booking-changes.js';
 import { claimDeadlines, processClaims, reportTotalLoss } from './claims.js';
 import { openCustomerCase, processCustomerEvents } from './customer.js';
@@ -196,6 +197,7 @@ function recognizeHire(sim: Sim, booking: Booking): void {
 
 /** Resolve timestamp ties in a fixed order: returns, completed turnaround, pickups, enquiry expiration. */
 export function processLifecycle(sim: Sim): void {
+  resolveAnalytics(sim);
   processVehicleSafety(sim);
   deliverAcquisitions(sim);
   completeTransfers(sim);
@@ -256,6 +258,7 @@ export function advanceLifecycle(sim: Sim, target: SimMinute): void {
       if (at > sim.now && at < next) next = at;
     };
     consider(nextPayrollDeadline(sim));
+    for (const r of sim.world.analytics) if (r.actualDemand === null) consider(r.forecastDueAt);
     if (sim.config.workforceProfile === 'scheduled') {
       for (const member of sim.world.staff)
         for (const shift of member.shifts) consider(shift.start);
