@@ -203,6 +203,9 @@ function issueEnquiries(sim: Sim, day: number): void {
         quoteId,
         pickupBranchId:
           remote?.branchId ?? `branch-${((day + index + i) % sim.config.branchCount) + 1}`,
+        ...(sim.config.judgmentProfile === 'scripted' && (day + index + i) % 7 === 0
+          ? { clarification: { field: 'rental_dates' as const, resolvedAt: null } }
+          : {}),
         wantStart: tradingOpen(startDay),
         wantEnd: tradingOpen(startDay + lengthDays),
         lapsed: false,

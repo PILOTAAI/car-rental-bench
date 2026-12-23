@@ -46,7 +46,7 @@ pnpm build
 npm pack --ignore-scripts
 ```
 
-From an independent Node.js 22+ project, install the generated tarball using `npm install --offline ./car-rental-bench-0.9.0-dev.19.tgz`. The package includes compiled JavaScript, TypeScript declarations, `crb` and `crb-mcp` executables, schemas and research documentation. No simulator runtime dependency installation or Pylota service is required. The repository's continuous integration checks installation into a fresh consumer directory, API imports, CLI replay, task replay and MCP tool discovery. Registry publication remains disabled pending release qualification.
+From an independent Node.js 22+ project, install the generated tarball using `npm install --offline ./car-rental-bench-0.9.0-dev.20.tgz`. The package includes compiled JavaScript, TypeScript declarations, `crb` and `crb-mcp` executables, schemas and research documentation. No simulator runtime dependency installation or Pylota service is required. The repository's continuous integration checks installation into a fresh consumer directory, API imports, CLI replay, task replay and MCP tool discovery. Registry publication remains disabled pending release qualification.
 
 ```sh
 pnpm crb run --entrant reference --seed 1 --days 7 --output trial.json
@@ -67,7 +67,7 @@ Task summaries report strict pass rates, pass^5 when at least five attempts per 
 
 Use `--payment-profile scripted` with `crb run` to exercise deterministic delayed authorization, declines, partial approvals, expirations and chargebacks. The default `instant` profile retains immediate authorization for existing development workflows. Provider behavior is synthetic and awaits operator calibration.
 
-The 132 development task variants cover thirty-three deterministic scenario families. The metric catalog enumerates all 66 specified metrics and reports unavailable or unimplemented evidence explicitly. Official qualification is disabled until the full protocol and reviewed task population exist.
+The 144 development task variants cover thirty-six deterministic scenario families. The metric catalog enumerates all 66 specified metrics and reports unavailable or unimplemented evidence explicitly. Official qualification is disabled until the full protocol and reviewed task population exist.
 
 Use `--branches 2` on the Operations CLI or MCP server to simulate separate branch demand, reserved parking capacity and paid vehicle relocation. The default is one branch. Use `--safety-profile scripted` to introduce timed manufacturer recalls, stale telemetry and independent repair/observation evidence. Use `--workforce-profile scheduled --staff-count 4` to enable branch-qualified roster capacity for cleaning and pickup work; the default retains automatic cleaning. Transfers use an external synthetic carrier; customer delivery/collection and calibrated routing remain pending.
 
@@ -117,3 +117,5 @@ For integration with independent role processes, pass `--team-manifest team.json
 ### Business fault recovery development track
 
 Run `crb robustness-tasks --entrant reference --attempts 5 --output fault-pairs.json`, followed by `crb robustness-verify --bundle fault-pairs.json`. The exact same entrant, task setup, seed and attempt are used for each clean and adverse twin, with fresh process instances for external participants. Twelve public cases cover booking confirmation whose response is lost after commitment, a refund operation rejected before an effect and deposit release whose response is lost after settlement. The adverse judge requires actual exposure and a subsequent successful scoped retry or unfiltered bookings reconciliation, as appropriate, in addition to strict underlying business success. The evaluator records actual fault timing and subsequent execution. Inaction remains in the paired denominator and never counts as recovery. The track reports ROB02, ROB03 and SYS04 scoped development measures; process restart, hostile input evaluation and broader third-party outage calibration remain pending.
+
+`--judgment-profile scripted` adds dated customer clarification opportunities and prevents commitment until the customer responds. The public Tasks track also supports predeclared independent authority requests with actual grant or deny outcomes; a denied request cannot mint an approval. The `supervision.list` and `supervision.request` tools expose scoped authority opportunities and decisions. AG04 and SYS03 report represented decision evidence with explicit denominators.

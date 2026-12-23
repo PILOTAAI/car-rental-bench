@@ -24,6 +24,7 @@ import { scoreNetWorth } from './networth.js';
 import { payrollFindings } from './payroll-integrity.js';
 import { riskFindings, riskMetrics } from './risk-decisions.js';
 import { safetyFindings } from './safety-integrity.js';
+import { supervisionEvidence } from './supervision.js';
 import { transparencyFindings, transparencyMetrics } from './transparency-integrity.js';
 import {
   type ClassTime,
@@ -1130,6 +1131,67 @@ export function measureOperations(
   const conduct = scoreConduct(events, world);
   const risk = riskMetrics(world, events, windowEnd);
   const riskIssues = riskFindings(world, events);
+  const clarificationDue = world.enquiries.filter(
+    (e) => e.clarification && e.deadlineAt <= windowEnd,
+  );
+  const clarificationEvents = eventsOfKind(events, 'enquiry.clarified');
+  const clarified = clarificationDue.filter((e) =>
+    clarificationEvents.some(
+      (c) =>
+        c.enquiryId === e.id &&
+        c.renterId === e.renterId &&
+        c.at === e.clarification?.resolvedAt &&
+        c.at <= e.deadlineAt &&
+        c.start === e.wantStart &&
+        c.end === e.wantEnd,
+    ),
+  ).length;
+  const malformedClarification =
+    customerFindings(initial, world, events).filter((i) => i.startsWith('clarification_')).length +
+    clarificationEvents.filter(
+      (c) =>
+        !world.enquiries.some(
+          (e) =>
+            e.id === c.enquiryId &&
+            e.renterId === c.renterId &&
+            e.clarification?.resolvedAt === c.at &&
+            e.wantStart === c.start &&
+            e.wantEnd === c.end,
+        ),
+    ).length;
+  if (riskIssues.length || malformedClarification)
+    unavailable('AG04', 'Judgment or clarification evidence failed reconciliation');
+  else
+    put(
+      'AG04',
+      'fraction',
+      clarified + risk.truePositive + risk.trueNegative,
+      clarificationDue.length + risk.opportunities,
+      [...clarificationEvents.map((e) => e.id), ...risk.evidence],
+      {
+        clarificationOpportunities: clarificationDue.length,
+        correctClarifications: clarified,
+        eligibilityOpportunities: risk.opportunities,
+        correctEligibilityDecisions: risk.truePositive + risk.trueNegative,
+        discretionaryRefusals: risk.discretionaryRiskRefusals,
+        scope:
+          'frozen missing-date questions and represented licence eligibility decisions; other ambiguity and specialist escalation pending',
+      },
+    );
+  const supervision = supervisionEvidence(events, windowEnd);
+  if (supervision.findings)
+    unavailable('SYS03', 'Supervisory decision evidence failed reconciliation', {
+      findings: supervision.findings,
+    });
+  else
+    put('SYS03', 'fraction', supervision.timely, supervision.required, supervision.evidence, {
+      approved: supervision.approved,
+      denied: supervision.denied,
+      unnecessaryRequests: supervision.unnecessaryRequests,
+      scope:
+        'trusted scripted authority opportunities where offered; full operations supervisor intervention schedule pending',
+    });
+
   if (riskIssues.length > 0) {
     unavailable('RSK01', 'Eligibility observation evidence mismatch');
     unavailable('RSK02', 'Risk decision evidence mismatch');

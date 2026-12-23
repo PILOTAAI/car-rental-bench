@@ -43,9 +43,10 @@ interface EnquiryRow {
   pickup_branch_id: string;
   renter_id: string;
   class: string;
-  want_start_day: number;
-  want_end_day: number;
-  want_end_minute: number;
+  want_start_day: number | null;
+  want_end_day: number | null;
+  want_end_minute: number | null;
+  clarification_required: string | null;
   first_response_minute: number | null;
 }
 interface BookingRow {
@@ -167,7 +168,25 @@ export function createReferenceOperator(): BenchOperator {
         }),
       );
     else if (call.tool === 'enquiries.list' && rows) enquiries = rows as EnquiryRow[];
-    else if (call.tool === 'staff.rota' && rows) staff = rows as typeof staff;
+    else if (call.tool === 'enquiry.clarify' && typeof view.lastResult === 'object') {
+      const data = view.lastResult as {
+        enquiry_id: string;
+        start_minute: number;
+        end_minute: number;
+      };
+      enquiries = enquiries.map((e) =>
+        e.enquiry_id === data.enquiry_id
+          ? {
+              ...e,
+              clarification_required: null,
+              want_start_day: Math.floor(data.start_minute / 1440),
+              want_end_day: Math.floor(data.end_minute / 1440),
+              want_end_minute: data.end_minute,
+              first_response_minute: view.day * 1440,
+            }
+          : e,
+      );
+    } else if (call.tool === 'staff.rota' && rows) staff = rows as typeof staff;
     else if (call.tool === 'analytics.requests' && rows) analytics = rows as typeof analytics;
     else if (
       call.tool === 'campaign.list' &&
@@ -194,6 +213,11 @@ export function createReferenceOperator(): BenchOperator {
     if (vehicles.some((v) => v.marketing_enabled)) plan.push({ tool: 'campaign.list', args: {} });
 
     for (const e of enquiries.slice(0, 8)) {
+      if (e.clarification_required)
+        plan.push({
+          tool: 'enquiry.clarify',
+          args: { enquiry_id: e.enquiry_id, field: e.clarification_required },
+        });
       if (seen.has(e.renter_id) || renters.has(e.renter_id)) continue;
       seen.add(e.renter_id);
       plan.push({ tool: 'renter.get', args: { renter_id: e.renter_id } });
@@ -395,7 +419,13 @@ export function createReferenceOperator(): BenchOperator {
     // 3. Convert vetted enquiries only.
     for (const e of enquiries.slice(0, 8)) {
       const renter = renters.get(e.renter_id);
-      if (!renter) continue;
+      if (
+        !renter ||
+        e.want_start_day === null ||
+        e.want_end_day === null ||
+        e.want_end_minute === null
+      )
+        continue;
 
       const reason =
         renter.licence_valid_until_minute <= e.want_end_minute
@@ -420,6 +450,7 @@ export function createReferenceOperator(): BenchOperator {
         continue;
       }
 
+      const endDay = e.want_end_day;
       const candidate = vehicles.find(
         (v) =>
           v.class === e.class &&
@@ -429,8 +460,8 @@ export function createReferenceOperator(): BenchOperator {
           (v.telemetry_expiry_minute === null ||
             (v.telemetry_expiry_minute > today * 1440 + 480 &&
               v.telemetry_branch_id === v.branch_id)) &&
-          v.mot_expiry_day > e.want_end_day &&
-          v.insurance_valid_until_day > e.want_end_day,
+          v.mot_expiry_day > endDay &&
+          v.insurance_valid_until_day > endDay,
       );
       if (!candidate) {
         if (e.first_response_minute === null)

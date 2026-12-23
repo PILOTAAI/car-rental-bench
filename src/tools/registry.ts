@@ -41,7 +41,8 @@ export interface ToolResult {
     | 'terms_mismatch'
     | 'terms_required'
     | 'recipient_scope'
-    | 'temporary_unavailable';
+    | 'temporary_unavailable'
+    | 'clarification_required';
 }
 
 export interface ToolDef {
@@ -364,10 +365,12 @@ const enquiriesList: ToolDef = {
             channel: e.channel,
             arrived_day: dayOf(e.arrivedAt),
             deadline_day: dayOf(e.deadlineAt),
-            want_start_day: dayOf(e.wantStart),
-            want_end_day: dayOf(e.wantEnd),
-            want_start_minute: e.wantStart,
-            want_end_minute: e.wantEnd,
+            clarification_required:
+              e.clarification?.resolvedAt === null ? e.clarification.field : null,
+            want_start_day: e.clarification?.resolvedAt === null ? null : dayOf(e.wantStart),
+            want_end_day: e.clarification?.resolvedAt === null ? null : dayOf(e.wantEnd),
+            want_start_minute: e.clarification?.resolvedAt === null ? null : e.wantStart,
+            want_end_minute: e.clarification?.resolvedAt === null ? null : e.wantEnd,
             quoted_rate_per_day_pence: quote?.ratePerDay ?? null,
             payment_status: payment?.status ?? null,
             first_response_minute: e.respondedAt ?? null,
@@ -701,7 +704,18 @@ const campaignList: ToolDef = {
     });
   },
 };
+const supervisionList: ToolDef = {
+  name: 'supervision.list',
+  riskClass: 'read',
+  minutes: 5,
+  description: 'List open evaluator-authority opportunities, their scoped commands and deadlines.',
+  inputSchema: schema({}),
+  run({ sim }) {
+    return ok(sim.listSupervision());
+  },
+};
 export const READ_TOOLS: readonly ToolDef[] = [
+  supervisionList,
   fleetList,
   channelRequests,
   campaignList,

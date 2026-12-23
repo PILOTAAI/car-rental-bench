@@ -15,7 +15,8 @@ export function quoteTerms(world: World, quoteId: string): QuoteTerms | null {
   const quote = world.quotes.find((q) => q.id === quoteId && q.purpose !== 'extension');
   const e = world.enquiries.find((e) => e.quoteId === quoteId);
   const renter = quote && world.renters.find((r) => r.id === quote.renterId);
-  if (!quote || !e || !renter || e.renterId !== renter.id) return null;
+  if (!quote || !e || !renter || e.renterId !== renter.id || e.clarification?.resolvedAt === null)
+    return null;
   const eligibility = assessEligibility({
     ageBand: renter.ageBand,
     licenceValid: renter.licenceValidUntil > e.wantEnd,

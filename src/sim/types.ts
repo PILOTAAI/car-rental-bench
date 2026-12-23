@@ -293,6 +293,10 @@ export interface Enquiry {
   readonly deadlineAt: SimMinute;
   readonly channel: 'voice' | 'sms' | 'whatsapp' | 'email' | 'web' | 'broker';
   readonly quoteId: string;
+  readonly clarification?: {
+    readonly field: 'rental_dates';
+    readonly resolvedAt: SimMinute | null;
+  };
   readonly wantStart: SimMinute;
   readonly wantEnd: SimMinute;
   readonly respondedAt?: SimMinute;
@@ -601,6 +605,7 @@ export interface World {
   readonly communicationProfile: 'basic' | 'structured';
   readonly channelProfile: 'basic' | 'multi';
   readonly marketingProfile: 'basic' | 'scripted';
+  readonly judgmentProfile: 'basic' | 'scripted';
   readonly marketingBudget: Pence;
   readonly campaigns: readonly Campaign[];
   readonly channelListings: readonly ChannelListing[];
