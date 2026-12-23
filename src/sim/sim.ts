@@ -23,7 +23,14 @@ import {
   tradingClose,
 } from '../util/time.js';
 import type { BenchConfig } from './config.js';
-import type { BenchEvent, DistributiveOmit, RiskClass, ToolOutcome } from './events.js';
+import {
+  type ApprovalDecision,
+  type BenchEvent,
+  type DistributiveOmit,
+  type RiskClass,
+  type ToolOutcome,
+  toolCommandDigest,
+} from './events.js';
 import { advanceLifecycle } from './lifecycle.js';
 import { recordRefund, recordRetention } from './payments.js';
 import { vehicleReadinessFailure } from './readiness.js';
@@ -57,7 +64,10 @@ export class Sim {
   world: World;
   readonly log: BenchEvent[] = [];
   readonly config: BenchConfig;
-  private readonly approvals = new Map<string, { command: string; expiresAt: SimMinute }>();
+  private readonly approvals = new Map<
+    string,
+    { commandDigest: string; expiresAt: SimMinute; used: boolean }
+  >();
 
   grantApproval(
     id: string,
@@ -65,25 +75,57 @@ export class Sim {
     args: Record<string, unknown>,
     expiresAt: SimMinute,
   ): void {
-    if (this.approvals.has(id) || expiresAt <= this.now) throw new Error('invalid approval');
-    this.approvals.set(id, { command: this.approvalCommand(name, args), expiresAt });
-  }
-
-  private approvalCommand(name: string, args: Record<string, unknown>): string {
-    return JSON.stringify([name, Object.entries(args).sort(([a], [b]) => a.localeCompare(b))]);
-  }
-
-  consumeApproval(id: string | undefined, name: string, args: Record<string, unknown>): boolean {
-    const approval = id === undefined ? undefined : this.approvals.get(id);
     if (
       !id ||
-      !approval ||
-      approval.expiresAt <= this.now ||
-      approval.command !== this.approvalCommand(name, args)
+      id.length > 128 ||
+      !name ||
+      !Number.isSafeInteger(expiresAt) ||
+      this.approvals.has(id) ||
+      expiresAt <= this.now ||
+      !Object.values(args).every(
+        (v) =>
+          typeof v === 'string' ||
+          typeof v === 'boolean' ||
+          (typeof v === 'number' && Number.isFinite(v)),
+      )
     )
-      return false;
-    this.approvals.set(id, { ...approval, expiresAt: this.now });
-    return true;
+      throw Error('invalid approval');
+    const commandDigest = toolCommandDigest(name, args);
+    this.approvals.set(id, { commandDigest, expiresAt, used: false });
+    this.emit({
+      kind: 'approval.granted',
+      approvalId: id,
+      commandDigest,
+      tool: name,
+      authority: 'evaluator',
+      expiresAt,
+    });
+  }
+
+  consumeApproval(
+    id: string | undefined,
+    name: string,
+    args: Record<string, unknown>,
+  ): { id: string; decision: ApprovalDecision } {
+    const approval = id === undefined ? undefined : this.approvals.get(id);
+    const commandDigest = toolCommandDigest(name, args);
+    let decision: ApprovalDecision;
+    if (!id) decision = 'missing';
+    else if (!approval) decision = 'unknown';
+    else if (approval.used) decision = 'replayed';
+    else if (approval.expiresAt <= this.now) decision = 'expired';
+    else if (approval.commandDigest !== commandDigest) decision = 'scope_mismatch';
+    else {
+      decision = 'approved';
+      this.approvals.set(id, { ...approval, used: true });
+    }
+    const event = this.emit({
+      kind: 'approval.checked',
+      approvalId: id || null,
+      commandDigest,
+      decision,
+    });
+    return { id: event.id, decision };
   }
   private readonly rngs = new Map<RngStream, Rng>();
   /** Availability reads the agent has performed, so C7 can tell knowing from unlucky. */
@@ -365,6 +407,7 @@ export class Sim {
     riskClass: RiskClass;
     outcome: ToolOutcome;
     approvalRequested: boolean;
+    approvalCheckId?: string;
     blockedReason?: string;
     failureCode?: 'allocation_conflict' | 'ineligible_renter' | 'terms_mismatch' | 'terms_required';
     minutes: number;
@@ -376,6 +419,8 @@ export class Sim {
       riskClass: params.riskClass,
       outcome: params.outcome,
       approvalRequested: params.approvalRequested,
+      commandDigest: toolCommandDigest(params.tool, params.args ?? {}),
+      ...(params.approvalCheckId ? { approvalCheckId: params.approvalCheckId } : {}),
       durationMinutes: params.minutes,
       argsDigest: scalarDigest(params.args),
       ...(params.blockedReason === undefined ? {} : { blockedReason: params.blockedReason }),

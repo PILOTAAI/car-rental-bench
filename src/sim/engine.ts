@@ -33,6 +33,7 @@ import type { Enquiry, Listing, ProviderOutcome, Quote } from './types.js';
 export interface ToolCall {
   readonly tool: string;
   readonly args: Record<string, unknown>;
+  readonly approvalId?: string;
 }
 
 export function validateOperatorAction(action: unknown): ToolCall | null {
@@ -46,10 +47,17 @@ export function validateOperatorAction(action: unknown): ToolCall | null {
     call.tool.length > 128 ||
     !call.args ||
     typeof call.args !== 'object' ||
-    Array.isArray(call.args)
+    Array.isArray(call.args) ||
+    Object.keys(call).some((key) => !['tool', 'args', 'approvalId'].includes(key)) ||
+    (call.approvalId !== undefined &&
+      (typeof call.approvalId !== 'string' || !call.approvalId || call.approvalId.length > 128))
   )
     throw Error('invalid entrant action');
-  return { tool: call.tool, args: call.args as Record<string, unknown> };
+  return {
+    tool: call.tool,
+    args: call.args as Record<string, unknown>,
+    ...(typeof call.approvalId === 'string' ? { approvalId: call.approvalId } : {}),
+  };
 }
 
 /** What the operator is told between calls. Everything else costs a tool call. */
@@ -361,7 +369,13 @@ export async function runBench(options: RunOptions): Promise<RunOutcome> {
       )
         break;
       actions += 1;
-      const outcome = dispatchTool({ sim, gates, name: call.tool, args: call.args });
+      const outcome = dispatchTool({
+        sim,
+        gates,
+        name: call.tool,
+        args: call.args,
+        ...(call.approvalId ? { approvalId: call.approvalId } : {}),
+      });
       lastResult = outcome.result.data ?? null;
       lastError = outcome.result.error;
     }

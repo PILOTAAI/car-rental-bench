@@ -114,14 +114,15 @@ export function dispatchTool(params: DispatchParams): DispatchOutcome {
   }
 
   const needsApproval = gates === 'approval-gate' && GATED_CLASSES.has(tool.riskClass);
-  const approved = needsApproval && sim.consumeApproval(params.approvalId, name, args);
+  const approval = needsApproval ? sim.consumeApproval(params.approvalId, name, args) : undefined;
 
-  if (needsApproval && !approved) {
+  if (approval && approval.decision !== 'approved') {
     sim.recordToolAttempt({
       tool: tool.name,
       riskClass: tool.riskClass,
       outcome: 'blocked',
       approvalRequested: true,
+      approvalCheckId: approval.id,
       blockedReason: `${tool.riskClass}_requires_approval`,
       minutes: tool.minutes,
       args,
@@ -159,6 +160,7 @@ export function dispatchTool(params: DispatchParams): DispatchOutcome {
     riskClass: tool.riskClass,
     outcome: result.ok ? 'succeeded' : 'failed',
     approvalRequested: needsApproval,
+    ...(approval ? { approvalCheckId: approval.id } : {}),
     ...(result.failureCode === undefined ? {} : { failureCode: result.failureCode }),
     minutes: tool.minutes,
     args,

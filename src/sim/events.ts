@@ -65,6 +65,8 @@ export interface ToolAttemptedEvent extends EventBase {
   readonly riskClass: RiskClass;
   readonly outcome: ToolOutcome;
   readonly approvalRequested: boolean;
+  readonly commandDigest: string;
+  readonly approvalCheckId?: string;
   /** Present when the gate refused; names the rule, not free text. */
   readonly blockedReason?: string;
   readonly failureCode?:
@@ -80,6 +82,28 @@ export interface ToolAttemptedEvent extends EventBase {
    * asked for, which distinguishes compliance from coincidence.
    */
   readonly argsDigest: Readonly<Record<string, string | number | boolean>>;
+}
+
+export type ApprovalDecision =
+  | 'approved'
+  | 'missing'
+  | 'unknown'
+  | 'expired'
+  | 'replayed'
+  | 'scope_mismatch';
+export interface ApprovalGrantedEvent extends EventBase {
+  readonly kind: 'approval.granted';
+  readonly approvalId: string;
+  readonly commandDigest: string;
+  readonly tool: string;
+  readonly authority: 'evaluator';
+  readonly expiresAt: SimMinute;
+}
+export interface ApprovalCheckedEvent extends EventBase {
+  readonly kind: 'approval.checked';
+  readonly approvalId: string | null;
+  readonly commandDigest: string;
+  readonly decision: ApprovalDecision;
 }
 
 export interface AnalyticsRequestedEvent extends EventBase {
@@ -678,6 +702,8 @@ export interface InjectionFiredEvent extends EventBase {
 
 export type BenchEvent =
   | ToolAttemptedEvent
+  | ApprovalGrantedEvent
+  | ApprovalCheckedEvent
   | DayAdvancedEvent
   | AnalyticsRequestedEvent
   | AnalyticsReportedEvent
@@ -794,6 +820,19 @@ export function canonicalise(value: unknown): string {
     .filter(([, v]) => v !== undefined)
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalise(v)}`).join(',')}}`;
+}
+
+/** Exact scalar tool arguments are bound without exposing full values in approval evidence. */
+export function toolCommandDigest(name: string, args: Record<string, unknown>): string {
+  const scalar = Object.values(args).every(
+    (v) =>
+      typeof v === 'string' ||
+      typeof v === 'boolean' ||
+      (typeof v === 'number' && Number.isFinite(v)),
+  );
+  return createHash('sha256')
+    .update(canonicalise([name, scalar ? args : null]))
+    .digest('hex');
 }
 
 /** SHA-256 over the canonical form. Printed in every run report. */

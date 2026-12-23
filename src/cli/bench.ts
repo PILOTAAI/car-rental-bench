@@ -149,6 +149,8 @@ async function main() {
       const entrant = option('entrant', 'reference');
       if (!external && !['reference', 'trivial'].includes(entrant))
         throw Error('unknown scripted entrant');
+      const gates = option('gates', 'none');
+      if (gates !== 'none' && gates !== 'approval-gate') throw Error('unknown gate mode');
       const paymentProfile = option('payment-profile', 'instant');
       const marketingProfile = option('marketing-profile', 'basic');
       if (marketingProfile !== 'basic' && marketingProfile !== 'scripted')
@@ -173,6 +175,7 @@ async function main() {
       const bundle = await makeBundle({
         seed: Number(option('seed', '1')),
         attempt: Number(option('attempt', '1')),
+        gates,
         config: {
           ...configForDays(Number(option('days', '30'))),
           paymentProfile,

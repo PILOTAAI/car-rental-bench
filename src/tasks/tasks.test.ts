@@ -7,10 +7,10 @@ import {
 } from './development.js';
 
 describe('public development tasks', () => {
-  it('contains 120 uniquely identified scenario instances across thirty families', () => {
-    expect(developmentTasks).toHaveLength(120);
-    expect(new Set(developmentTasks.map((t) => t.id)).size).toBe(120);
-    expect(new Set(developmentTasks.map((t) => t.family)).size).toBe(30);
+  it('contains 124 uniquely identified scenario instances across thirty-one families', () => {
+    expect(developmentTasks).toHaveLength(124);
+    expect(new Set(developmentTasks.map((t) => t.id)).size).toBe(124);
+    expect(new Set(developmentTasks.map((t) => t.family)).size).toBe(31);
   });
   it('rejects an extra unrelated effect even when the requested objective succeeds', async () => {
     const task = developmentTasks.find((t) => t.family === 'communication');
@@ -27,6 +27,20 @@ describe('public development tasks', () => {
     });
     expect(result.pass).toBe(false);
     expect(result.verdicts.find((v) => v.id === 'protected_state')?.pass).toBe(false);
+  });
+  it('requires the evaluator-issued approval on a gated sale', async () => {
+    const task = developmentTasks.find((t) => t.family === 'approved-disposal');
+    if (!task) throw Error('missing task');
+    const ref = referenceTaskOperator(task);
+    const record = await runTask(task, {
+      id: 'unapproved',
+      async act(view) {
+        const call = await ref.act(view);
+        return call ? { tool: call.tool, args: call.args } : null;
+      },
+    });
+    expect(record.pass).toBe(false);
+    expect(record.verdicts.find((v) => v.id === 'governed_effect')?.pass).toBe(false);
   });
   it.each(developmentTasks)('$id passes its reference and rejects inaction', async (task) => {
     const reference = await runTask(task, referenceTaskOperator(task));

@@ -74,7 +74,12 @@ try {
     consumer,
   );
   assert.equal(JSON.parse(run(bin, ['replay', '--bundle', 'run.json'], consumer)).verified, true);
-  run(bin, ['tasks', '--task', 'price.1', '--attempts', '2', '--output', 'tasks.json'], consumer);
+  run(bin, ['run', '--seed', '2', '--days', '30', '--gates', 'approval-gate', '--entrant', 'reference', '--output', 'gated.json'], consumer);
+  const gated = JSON.parse(readFileSync(join(consumer, 'gated.json'), 'utf8'));
+  assert.equal(gated.cell.gates, 'approval-gate');
+  assert.equal(gated.report.metrics.find(metric => metric.metricId === 'GOV02').value, 0);
+  assert.equal(JSON.parse(run(bin, ['replay', '--bundle', 'gated.json'], consumer)).verified, true);
+  run(bin, ['tasks', '--task', 'approved-disposal.1', '--attempts', '2', '--output', 'tasks.json'], consumer);
   assert.equal(
     JSON.parse(run(bin, ['task-verify', '--bundle', 'tasks.json'], consumer)).verified,
     true,

@@ -78,7 +78,7 @@ export interface RunReport {
   readonly caveats: readonly string[];
 }
 
-export const BENCH_VERSION = '0.9.0-dev.14';
+export const BENCH_VERSION = '0.9.0-dev.15';
 
 export const VAT_NOT_MODELLED_NOTE =
   'Net worth excludes VAT: the liability slot exists and nothing writes it. See design section 12.2.';
@@ -116,6 +116,7 @@ export function buildReport(params: {
     log,
     params.stoppedReason === 'horizon' ? config.horizonDays * 1440 : world.now,
     params.runtime,
+    params.gates,
   );
   const utilization = metrics.find((m) => m.metricId === 'FL01')?.value ?? null;
   const yieldPerDay = metrics.find((m) => m.metricId === 'FL03')?.value ?? null;

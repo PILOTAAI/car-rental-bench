@@ -6,7 +6,7 @@ This register records what the current standalone development branches can demon
 |---|---|---|
 | I01 repeated disposal | Tested | `business-integrity.test.ts` |
 | I02 market and pricing | Tested | Paired rate/demand and independent market observation |
-| I03 approvals | Partial | Scope, one-use and untrusted argument checks; full multi-actor workflow pending |
+| I03 approvals | Partial | Scope, one-use, expiry and untrusted argument checks with evaluator decision/attempt links, independently checked GOV02, and a protected pre-authorized disposal task; full supervisor request and multi-actor workflow pending |
 | I04 deposit | Partial | Per-booking custody, provider refund/retention reconciliation, ring-fenced cash and synthetic 72-hour settlement deadlines; observed inspection evidence and actual damage graded; operator policy review pending |
 | I05 payments | Partial | Quote-bound asynchronous authorization, full capture, declines, partial/expired authorization, separate refunds and scripted chargeback liabilities; delayed refund delivery and calibrated provider outcomes pending |
 | I06 allocation | Partial | Conflicting vehicle and overlapping renter confirmations and amendments refused, outstanding hires block subsequent handovers, historical capacity fold catches conflicts even if later cancelled, FL09 separates caught versus committed conflict; concurrent actor scheduling pending |
@@ -47,6 +47,6 @@ This register records what the current standalone development branches can demon
 
 ## Development corpus
 
-One hundred twenty task instances are generated across thirty synthetic families. Tests require each scripted reference to pass, each no-action entrant to fail, and an unrelated side effect to fail the verifier. The tasks are public development variants and have no human-reviewed or protected-test designation. The official task population and operator review remain release gates.
+One hundred twenty-four task instances are generated across thirty-one synthetic families. Tests require each scripted reference to pass, each no-action entrant to fail, and an unrelated side effect to fail the verifier. The tasks are public development variants and have no human-reviewed or protected-test designation. The official task population and operator review remain release gates.
 
 FL11 measures calendar depreciation and represented daily vehicle finance per 30 active unit-days, with separate mileage/condition revaluation, sale proceeds, carrying-value disposal gain/loss, total-loss write-offs and actual simulated holding periods. Synthetic acquisition ages are frozen (initial ages derive from seeded opening mileage, subsequent offers represent 12-month-old assets); age and hold time are observable, and each asset roll-forward reconciles independently. Lease-specific residual commitments and industry-calibrated vehicle-age distributions remain pending.
