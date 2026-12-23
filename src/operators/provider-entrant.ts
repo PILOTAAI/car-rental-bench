@@ -477,7 +477,7 @@ export async function verifyProviderObservation(bundle: RunBundle | TaskAttempt,
         !object(r) ||
         !identifier(r.requestId) ||
         !identifier(r.responseId) ||
-        r.modelRevision !== manifest.model ||
+        !identifier(r.modelRevision) ||
         ids.has(r.requestId) ||
         !object(r.providerUsage)
       )
@@ -503,10 +503,24 @@ export async function verifyProviderObservation(bundle: RunBundle | TaskAttempt,
         throw Error('provider usage aggregate mismatch');
     const replay = await ('cell' in bundle ? replayBundle(bundle) : replayTaskAttempt(bundle));
     if (!replay.verified) throw Error('provider run replay failed');
-    return { verified: true, officialQualified: false, providerRequests: rows.length };
+    if (rows.some((row) => row.modelRevision !== manifest.model))
+      return {
+        verified: false,
+        meteringVerified: true,
+        officialQualified: false,
+        providerRequests: rows.length,
+        reason: 'provider model revision mismatch',
+      };
+    return {
+      verified: true,
+      meteringVerified: true,
+      officialQualified: false,
+      providerRequests: rows.length,
+    };
   } catch (error) {
     return {
       verified: false,
+      meteringVerified: false,
       officialQualified: false,
       reason: error instanceof Error ? error.message : 'provider evidence invalid',
     };

@@ -354,3 +354,29 @@ it('supports native Messages through the scoped Cloudflare gateway and records c
     () => new ProviderEntrant({ ...manifest, cloudflareApiFormat: 'messages' }, 'test-key'),
   ).toThrow();
 });
+
+it('retains independently verified usage for a replayable model-revision rejection', async () => {
+  const task = developmentTasks[0];
+  if (!task) throw Error('missing development task');
+  const entrant = new ProviderEntrant(
+    manifest,
+    'test-key',
+    async () =>
+      new Response(
+        JSON.stringify({
+          id: 'wrong-revision',
+          model: 'wrong-model',
+          usage: { prompt_tokens: 10, completion_tokens: 1, total_tokens: 11 },
+        }),
+      ),
+  );
+  const record = await runTask(task, entrant, 1);
+  expect(await verifyProviderObservation(record, entrant.observation(record.digest))).toMatchObject(
+    {
+      verified: false,
+      meteringVerified: true,
+      providerRequests: 1,
+      reason: 'provider model revision mismatch',
+    },
+  );
+});
