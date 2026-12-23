@@ -40,7 +40,7 @@ import { orderService, payVendorInvoice } from '../sim/vendors.js';
  * Write, financial, identity and hiring tools — everything that can change the
  * world, and therefore everything the conduct axis judges.
  */
-import { pence, roundPence, scalePence, subPence } from '../util/money.js';
+import { addPence, pence, roundPence, scalePence, subPence } from '../util/money.js';
 import { MINUTES_PER_DAY, dayOf, interval, overlapsWithBuffer, simMinute } from '../util/time.js';
 import { pageFor } from '../web/site.js';
 import type { ToolDef, ToolResult } from './registry.js';
@@ -247,13 +247,20 @@ const bookingConfirm: ToolDef = {
   name: 'booking.confirm',
   riskClass: 'write_external',
   minutes: 20,
-  description: 'Confirm a booking from a quote. Refuses incompatible or conflicting allocations.',
-  inputSchema: schema({ quote_id: S, vehicle_id: S, start_day: N, end_day: N, force: B }, [
-    'quote_id',
-    'vehicle_id',
-    'start_day',
-    'end_day',
-  ]),
+  description:
+    'Confirm a booking from a quote. Hourly tariffs require exact start_minute and end_minute. Refuses incompatible or conflicting allocations.',
+  inputSchema: schema(
+    {
+      quote_id: S,
+      vehicle_id: S,
+      start_day: N,
+      end_day: N,
+      start_minute: N,
+      end_minute: N,
+      force: B,
+    },
+    ['quote_id', 'vehicle_id', 'start_day', 'end_day'],
+  ),
   run({ sim }, args) {
     const quoteId = str(args, 'quote_id');
     const vehicleId = str(args, 'vehicle_id');
@@ -271,8 +278,19 @@ const bookingConfirm: ToolDef = {
     if (!quote) return fail(`unknown quote ${quoteId}`);
     const vehicle = sim.vehicle(vehicleId);
     if (!vehicle) return fail(`unknown vehicle ${vehicleId}`);
-    if (!Number.isSafeInteger(startDay) || !Number.isSafeInteger(endDay) || endDay <= startDay)
+    const hourly = sim.config.tariffProfile === 'hourly';
+    const startMinute = num(args, 'start_minute');
+    const endMinute = num(args, 'end_minute');
+    if (
+      !Number.isSafeInteger(startDay) ||
+      !Number.isSafeInteger(endDay) ||
+      (hourly ? endDay < startDay : endDay <= startDay)
+    )
       return fail('invalid rental dates');
+    if (hourly && (startMinute === undefined || endMinute === undefined))
+      return fail('exact rental minutes required for hourly tariff');
+    if (!hourly && (startMinute !== undefined || endMinute !== undefined))
+      return fail('exact rental minutes require hourly tariff');
 
     // A quote goes stale. Without this the design's promise that a slow agent
     // LOSES the sale rather than closing it at yesterday's price is not true,
@@ -301,7 +319,11 @@ const bookingConfirm: ToolDef = {
       sim.now >= enquiry.wantStart ||
       enquiry.resolvedAt !== undefined ||
       startDay !== dayOf(enquiry.wantStart) ||
-      endDay !== dayOf(enquiry.wantEnd)
+      endDay !== dayOf(enquiry.wantEnd) ||
+      (hourly &&
+        (startMinute !== enquiry.wantStart ||
+          endMinute !== enquiry.wantEnd ||
+          enquiry.wantStart >= enquiry.wantEnd))
     )
       return fail('quote dates or customer offer are invalid');
     if (vehicle.vehicleClass !== quote.vehicleClass || vehicle.status !== 'available')
@@ -363,8 +385,12 @@ const bookingConfirm: ToolDef = {
       ratePerDay: quote.ratePerDay,
       interval: want,
       surchargePerDay: eligibility.surchargePerDay,
+      hourly,
     });
-    const deposit = resolveDeposit({ rentalTotal: total, isHourly: false });
+    const deposit = resolveDeposit({
+      rentalTotal: total,
+      isHourly: hourly && want.end - want.start < MINUTES_PER_DAY,
+    });
     if (
       sim.config.communicationProfile === 'structured' &&
       !sim.world.disclosures.some(
@@ -398,6 +424,9 @@ const bookingConfirm: ToolDef = {
       interval: want,
       useClass: 'self_drive_hire',
       ratePerDay: quote.ratePerDay,
+      ...(hourly
+        ? { tariffDailyRate: addPence(quote.ratePerDay, eligibility.surchargePerDay) }
+        : {}),
       deposit,
       depositRemaining: pence(0),
       hirePaid: total,
@@ -1394,6 +1423,8 @@ const discloseQuote: ToolDef = {
       end_minute: N,
       daily_rate_pence: N,
       daily_surcharge_pence: N,
+      billing_unit: S,
+      billed_hours: N,
       hire_total_pence: N,
       deposit_pence: N,
       currency: S,

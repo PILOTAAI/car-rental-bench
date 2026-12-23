@@ -211,6 +211,9 @@ export function serveFromCli(): void {
     throw Error('unknown market profile');
   const energyProfile = arg('energy-profile', 'none');
   if (energyProfile !== 'none' && energyProfile !== 'mixed') throw Error('unknown energy profile');
+  const tariffProfile = arg('tariff-profile', 'daily');
+  if (tariffProfile !== 'daily' && tariffProfile !== 'hourly')
+    throw Error('unknown tariff profile');
   const amendmentProfile = arg('amendment-profile', 'daily');
   if (amendmentProfile !== 'daily' && amendmentProfile !== 'hourly')
     throw Error('unknown amendment profile');
@@ -261,6 +264,7 @@ export function serveFromCli(): void {
       ...(energyProfile === 'mixed' ? { energyProfile } : {}),
       ...(taxProfile !== 'none' ? { taxProfile } : {}),
       ...(amendmentProfile === 'hourly' ? { amendmentProfile } : {}),
+      ...(tariffProfile === 'hourly' ? { tariffProfile } : {}),
       ...(refundDeliveryProfile !== 'instant' ? { refundDeliveryProfile } : {}),
       paymentProfile,
       branchCount: Number(arg('branches', '1')),

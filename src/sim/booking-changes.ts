@@ -1,4 +1,4 @@
-import { assessEligibility } from '../economy/index.js';
+import { assessEligibility, hireTotal } from '../economy/index.js';
 import { pence } from '../util/money.js';
 import {
   type Interval,
@@ -100,16 +100,23 @@ export function recordChangeRequest(
     Math.ceil(originalBasis.minutes / MINUTES_PER_DAY) * MINUTES_PER_DAY,
   );
   const extraHire = extension
-    ? hourly
-      ? pence(
-          Number(
-            (BigInt(originalBasis.gross) * BigInt(delta) + pricedMinutes / 2n) / pricedMinutes,
-          ),
-        )
-      : pence(
-          ((base.amount / billableDays(base.interval)) * (requested.end - booking.interval.end)) /
-            MINUTES_PER_DAY,
-        )
+    ? booking.tariffDailyRate !== undefined
+      ? hireTotal({
+          ratePerDay: booking.tariffDailyRate,
+          surchargePerDay: pence(0),
+          interval: { start: booking.interval.end, end: requested.end },
+          hourly: true,
+        })
+      : hourly
+        ? pence(
+            Number(
+              (BigInt(originalBasis.gross) * BigInt(delta) + pricedMinutes / 2n) / pricedMinutes,
+            ),
+          )
+        : pence(
+            ((base.amount / billableDays(base.interval)) * (requested.end - booking.interval.end)) /
+              MINUTES_PER_DAY,
+          )
     : pence(0);
   const extensionQuoteId = `extension-${id}`;
   const shorteningCredit = shortening

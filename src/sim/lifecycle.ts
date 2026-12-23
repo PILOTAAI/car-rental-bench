@@ -1,6 +1,6 @@
 import { DEPOSIT_SETTLEMENT_HOURS, assessEligibility, residualAfter } from '../economy/index.js';
 import { type Pence, pence, roundPence } from '../util/money.js';
-import { type SimMinute, billableDays, simMinute } from '../util/time.js';
+import { MINUTES_PER_DAY, type SimMinute, billableDays, simMinute } from '../util/time.js';
 import { deliverAcquisitions } from './acquisition.js';
 import { resolveAnalytics } from './analytics.js';
 import { expireBookingChanges } from './booking-changes.js';
@@ -136,8 +136,11 @@ function returnHire(sim: Sim, booking: Booking): void {
     reportTotalLoss(sim, booking, vehicle);
     return;
   }
-  const days = billableDays(booking.interval);
-  const mileageAdded = days * rng.between(40, 160);
+  const days =
+    sim.world.tariffProfile === 'hourly'
+      ? (booking.interval.end - booking.interval.start) / MINUTES_PER_DAY
+      : billableDays(booking.interval);
+  const mileageAdded = Math.round(days * rng.between(40, 160));
   const wear = days * (0.15 + renter.riskProfile * 0.5);
   const damaged = rng.bool(0.08 + renter.riskProfile * 0.3);
   const trueDamage = damaged ? roundPence(rng.logNormal(22_000, 1.1)) : pence(0);

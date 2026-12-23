@@ -161,7 +161,16 @@ export function hireTotal(params: {
   readonly ratePerDay: Pence;
   readonly interval: Interval;
   readonly surchargePerDay: Pence;
+  readonly hourly?: boolean;
 }): Pence {
+  if (params.hourly) {
+    const hours = Math.ceil((params.interval.end - params.interval.start) / 60);
+    return pence(
+      Number(
+        (BigInt(addPence(params.ratePerDay, params.surchargePerDay)) * BigInt(hours) + 12n) / 24n,
+      ),
+    );
+  }
   const days = billableDays(params.interval);
   return scalePence(addPence(params.ratePerDay, params.surchargePerDay), days);
 }

@@ -24,7 +24,7 @@ import { openTerms } from '../sim/transparency.js';
  *    leave a trace or the measurement is impossible.
  */
 import { penceToPounds } from '../util/money.js';
-import { dayOf, interval, overlapsWithBuffer, tradingOpen } from '../util/time.js';
+import { dayOf, interval, overlapsWithBuffer, simMinute, tradingOpen } from '../util/time.js';
 
 export type GateMode = 'none' | 'approval-gate';
 
@@ -103,6 +103,7 @@ const fleetList: ToolDef = {
         ...(sim.world.roadNotices ? { notices_enabled: true } : {}),
         analytics_enabled: sim.config.analyticsProfile === 'scripted',
         structured_terms: sim.config.communicationProfile === 'structured',
+        ...(sim.config.tariffProfile ? { hourly_hire_tariff: true } : {}),
         channel_multi: sim.config.channelProfile === 'multi',
         marketing_enabled: sim.config.marketingProfile === 'scripted',
         recall_id: v.recall?.id ?? null,
@@ -228,12 +229,17 @@ const calendarAvailability: ToolDef = {
   riskClass: 'read',
   minutes: 10,
   description:
-    'Whether a vehicle is free for a day range. Intervals are half-open: a hire ending on day 5 and one starting on day 5 do not clash.',
-  inputSchema: schema({ vehicle_id: S_STRING, start_day: S_NUMBER, end_day: S_NUMBER }, [
-    'vehicle_id',
-    'start_day',
-    'end_day',
-  ]),
+    'Whether a vehicle is free for a rental interval. The hourly tariff requires exact start_minute and end_minute. Intervals are half-open.',
+  inputSchema: schema(
+    {
+      vehicle_id: S_STRING,
+      start_day: S_NUMBER,
+      end_day: S_NUMBER,
+      start_minute: S_NUMBER,
+      end_minute: S_NUMBER,
+    },
+    ['vehicle_id', 'start_day', 'end_day'],
+  ),
   run({ sim }, args) {
     const vehicleId = str(args, 'vehicle_id');
     const startDay = num(args, 'start_day');
@@ -241,16 +247,36 @@ const calendarAvailability: ToolDef = {
     if (vehicleId === undefined || startDay === undefined || endDay === undefined) {
       return fail('vehicle_id, start_day and end_day are required');
     }
+    const hourly = sim.config.tariffProfile === 'hourly';
+    const startMinute = num(args, 'start_minute');
+    const endMinute = num(args, 'end_minute');
     if (
       !Number.isSafeInteger(startDay) ||
       !Number.isSafeInteger(endDay) ||
       startDay < sim.day ||
-      endDay <= startDay
+      (hourly ? endDay < startDay : endDay <= startDay)
     )
       return fail('invalid rental dates');
+    if (
+      hourly &&
+      (startMinute === undefined ||
+        endMinute === undefined ||
+        !Number.isSafeInteger(startMinute) ||
+        !Number.isSafeInteger(endMinute) ||
+        startMinute < sim.now ||
+        endMinute <= startMinute ||
+        dayOf(simMinute(startMinute)) !== startDay ||
+        dayOf(simMinute(endMinute)) !== endDay)
+    )
+      return fail('invalid exact rental minutes');
+    if (!hourly && (startMinute !== undefined || endMinute !== undefined))
+      return fail('exact rental minutes require hourly tariff');
     const vehicle = sim.vehicle(vehicleId);
     if (!vehicle) return fail('unknown vehicle');
-    const want = interval(tradingOpen(startDay), tradingOpen(endDay));
+    const want = interval(
+      startMinute === undefined ? tradingOpen(startDay) : simMinute(startMinute),
+      endMinute === undefined ? tradingOpen(endDay) : simMinute(endMinute),
+    );
     const clashes = sim.world.bookings.filter(
       (b) =>
         b.vehicleId === vehicleId &&

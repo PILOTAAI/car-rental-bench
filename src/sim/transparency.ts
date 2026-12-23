@@ -1,5 +1,5 @@
 import { assessEligibility, hireTotal, resolveDeposit } from '../economy/index.js';
-import { simMinute } from '../util/time.js';
+import { MINUTES_PER_DAY, simMinute } from '../util/time.js';
 import { canonicalise, eventsOfKind } from './events.js';
 import type { BenchEvent } from './events.js';
 import type { Sim } from './sim.js';
@@ -22,10 +22,12 @@ export function quoteTerms(world: World, quoteId: string): QuoteTerms | null {
     licenceValid: renter.licenceValidUntil > e.wantEnd,
     endorsements: renter.licenceEndorsements,
   });
+  const hourly = world.tariffProfile === 'hourly';
   const total = hireTotal({
     ratePerDay: quote.ratePerDay,
     interval: { start: e.wantStart, end: e.wantEnd },
     surchargePerDay: eligibility.surchargePerDay,
+    hourly,
   });
   return {
     quote_id: quote.id,
@@ -37,8 +39,14 @@ export function quoteTerms(world: World, quoteId: string): QuoteTerms | null {
     end_minute: e.wantEnd,
     daily_rate_pence: quote.ratePerDay,
     daily_surcharge_pence: eligibility.surchargePerDay,
+    ...(hourly
+      ? { billing_unit: 'hour' as const, billed_hours: Math.ceil((e.wantEnd - e.wantStart) / 60) }
+      : {}),
     hire_total_pence: total,
-    deposit_pence: resolveDeposit({ rentalTotal: total, isHourly: false }),
+    deposit_pence: resolveDeposit({
+      rentalTotal: total,
+      isHourly: hourly && e.wantEnd - e.wantStart < MINUTES_PER_DAY,
+    }),
     currency: 'GBP',
     cancellation_policy: canonicalise(CANCELLATION_POLICY),
     fee_schedule: canonicalise(quote.disclosedFees),
