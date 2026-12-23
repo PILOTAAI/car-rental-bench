@@ -878,6 +878,7 @@ async function main() {
       id: string;
       maxTeamTurns: number;
       maxTurnsPerDay: number;
+      parallel?: { maxRoles: number; timeoutMs: number };
       scopes: Record<string, readonly string[]>;
       actors: Record<string, ProcessEntrantManifest>;
     };

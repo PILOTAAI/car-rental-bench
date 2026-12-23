@@ -145,3 +145,64 @@ it('meters multiple model roles under a predeclared budget, including unused rol
     estimatedMicroUsd: 30,
   });
 });
+
+it('reconciles independent provider usage from coordinator-activated simultaneous specialists', async () => {
+  const team: ProviderOperationsManifest = {
+    id: 'parallel-metered',
+    maxTeamTurns: 20,
+    maxTurnsPerDay: 20,
+    parallel: { maxRoles: 2, timeoutMs: 1000 },
+    scopes: { a: ['fleet.list'], b: ['fleet.list'] },
+    actors: { coordinator: actor('coordinator'), a: actor('a'), b: actor('b') },
+    budget: { requests: 15, observedTokens: 3000, estimatedMicroUsd: 30000 },
+  };
+  let calls = 0;
+  const transport: typeof fetch = async (_url, init) => {
+    const payload = JSON.parse(String(init?.body));
+    const view = JSON.parse(payload.messages[1].content).currentView;
+    const role = view.team.role;
+    let action = null;
+    if (role === 'coordinator') {
+      const missing = ['a', 'b'].find(
+        (id) => !view.team.work.some((w: { id: string }) => w.id === id),
+      );
+      if (missing)
+        action = {
+          tool: 'team.assign',
+          args: { work_id: missing, role: missing, tool: 'fleet.list', deadline_day: 0 },
+        };
+      else if (view.team.work[0]?.state === 'assigned')
+        action = { tool: 'team.activateBatch', args: { work_ids: ['a', 'b'] } };
+    } else {
+      const item = view.team.work[0];
+      action =
+        item.state === 'assigned'
+          ? { tool: 'team.ack', args: { work_id: item.id } }
+          : item.succeeded
+            ? { tool: 'team.complete', args: { work_id: item.id } }
+            : { tool: 'fleet.list', args: {} };
+    }
+    return new Response(
+      JSON.stringify({
+        id: `parallel-${++calls}`,
+        model: 'synthetic-pinned',
+        choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ action }) } }],
+        usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 },
+      }),
+    );
+  };
+  const result = await runProviderOperationsTeam(
+    { seed: 42, config: { ...SPRINT, horizonDays: 1 }, attempt: 1, team },
+    () => 'test-key',
+    transport,
+  );
+  expect(result.run.metrics.SYS01.completed).toBe(2);
+  expect(result.run.metrics.EFF02).toMatchObject({ parallelRounds: 3, simultaneousRounds: 3 });
+  expect(await verifyProviderOperationsTeam(result)).toMatchObject({
+    verified: true,
+    meteringVerified: true,
+    requests: 10,
+    estimatedMicroUsd: 300,
+    costPerCompletedWorkMicroUsd: 150,
+  });
+});

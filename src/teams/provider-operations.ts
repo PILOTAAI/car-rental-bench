@@ -121,6 +121,7 @@ export async function verifyProviderOperationsTeam(evidence: ProviderOperationsR
       run.business.cell.entrantKind !== 'external' ||
       run.maxTeamTurns !== manifest.maxTeamTurns ||
       run.maxTurnsPerDay !== manifest.maxTurnsPerDay ||
+      canonicalise(run.parallel) !== canonicalise(manifest.parallel) ||
       roles.length !== run.roles.length ||
       roles.length !== roleObservations.length ||
       !(await replayOperationsTeam(run)).verified
