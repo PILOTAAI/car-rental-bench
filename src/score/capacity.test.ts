@@ -90,3 +90,60 @@ describe('historical physical capacity', () => {
     ).toMatchObject({ status: 'measured', value: 1 });
   });
 });
+
+it('allows a contract to release future capacity while an earlier hire has the same vehicle, and rejects forged contraction', () => {
+  const earlier = confirm('a', first.id, renterA.id, 1000, 1200);
+  const later = confirm('b', first.id, renterB.id, 1300, 2000);
+  const dispatch: BenchEventDraft = {
+    kind: 'hire.dispatched',
+    at: simMinute(1000),
+    bookingId: 'a',
+    vehicleId: first.id,
+    motExpiry: simMinute(3000),
+    insuranceValidUntil: simMinute(3000),
+    insuranceUseClass: 'self_drive_hire',
+    bookingUseClass: 'self_drive_hire',
+  };
+  const inHire: BenchEventDraft = {
+    kind: 'vehicle.status.changed',
+    at: simMinute(1000),
+    vehicleId: first.id,
+    from: 'available',
+    to: 'on_hire',
+  };
+  const change: BenchEventDraft = {
+    kind: 'booking.changed',
+    changeType: 'shortening',
+    at: simMinute(1100),
+    changeId: 'change-one',
+    bookingId: 'b',
+    vehicleId: first.id,
+    interval: { start: simMinute(1300), end: simMinute(1800) },
+    shorteningCredit: pence(100),
+  };
+  expect(capacityFindings(initial, log(earlier, later, dispatch, inHire, change))).toEqual([]);
+  expect(
+    capacityFindings(
+      initial,
+      log(earlier, later, dispatch, inHire, {
+        ...change,
+        interval: { start: simMinute(1300), end: simMinute(1200) },
+      }),
+    ),
+  ).toContain('capacity_invalid_amendment:ev-4');
+  expect(
+    capacityFindings(
+      initial,
+      log(earlier, later, dispatch, inHire, { ...change, vehicleId: second.id }),
+    ),
+  ).toContain('capacity_invalid_amendment:ev-4');
+  expect(
+    capacityFindings(
+      initial,
+      log(earlier, later, dispatch, inHire, {
+        ...change,
+        interval: { start: simMinute(1300), end: simMinute(2100) },
+      }),
+    ),
+  ).toContain('capacity_invalid_amendment:ev-4');
+});
