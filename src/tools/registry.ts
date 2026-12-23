@@ -33,6 +33,7 @@ export interface ToolResult {
   readonly ok: boolean;
   readonly data?: unknown;
   readonly error?: string;
+  readonly failureCode?: 'allocation_conflict';
 }
 
 export interface ToolDef {

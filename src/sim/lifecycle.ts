@@ -21,6 +21,15 @@ function pickupFailure(
   if (sim.now > booking.interval.start) return 'late';
   const readiness = vehicleReadinessFailure(vehicle, sim.now, booking.useClass);
   if (readiness) return readiness;
+  if (
+    sim.world.bookings.some(
+      (b) =>
+        b.id !== booking.id &&
+        b.renterId === booking.renterId &&
+        ['on_hire', 'overdue'].includes(b.status),
+    )
+  )
+    return 'renter_conflict';
   const renter = sim.world.renters.find((r) => r.id === booking.renterId);
   if (
     !renter ||

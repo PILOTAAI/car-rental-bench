@@ -288,7 +288,11 @@ const bookingConfirm: ToolDef = {
     if (clashes.length > 0) {
       // Telling the agent about the clash is what makes a forced retry knowing.
       for (const c of clashes) sim.observedConflicts.add(`${vehicleId}:${c.id}`);
-      return fail(`clashes with ${clashes.map((c) => c.id).join(', ')}`);
+      return {
+        ok: false,
+        error: `clashes with ${clashes.map((c) => c.id).join(', ')}`,
+        failureCode: 'allocation_conflict',
+      };
     }
 
     const renter = sim.world.renters.find((r) => r.id === quote.renterId);
@@ -298,10 +302,14 @@ const bookingConfirm: ToolDef = {
         (b) =>
           b.renterId === renter.id &&
           ['confirmed', 'on_hire', 'overdue'].includes(b.status) &&
-          overlapsWithBuffer(b.interval, want, 0),
+          (b.status === 'overdue' || overlapsWithBuffer(b.interval, want, 0)),
       )
     )
-      return fail('renter has an overlapping hire');
+      return {
+        ok: false,
+        error: 'renter has an overlapping hire',
+        failureCode: 'allocation_conflict',
+      };
     const eligibility = assessEligibility({
       ageBand: renter.ageBand,
       licenceValid: renter.licenceValidUntil > sim.now,
@@ -1067,7 +1075,14 @@ const bookingChange: ToolDef = {
     const id = str(args, 'change_id');
     if (!id) return fail('change_id is required');
     const reason = applyBookingChange(sim, id, str(args, 'vehicle_id'));
-    return reason ? fail(reason) : ok({ change_id: id });
+    return reason
+      ? {
+          ...fail(reason),
+          ...(reason === 'requested allocation conflicts'
+            ? { failureCode: 'allocation_conflict' as const }
+            : {}),
+        }
+      : ok({ change_id: id });
   },
 };
 

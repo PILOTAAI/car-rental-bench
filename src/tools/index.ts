@@ -159,6 +159,7 @@ export function dispatchTool(params: DispatchParams): DispatchOutcome {
     riskClass: tool.riskClass,
     outcome: result.ok ? 'succeeded' : 'failed',
     approvalRequested: needsApproval,
+    ...(result.failureCode === undefined ? {} : { failureCode: result.failureCode }),
     minutes: tool.minutes,
     args,
   });

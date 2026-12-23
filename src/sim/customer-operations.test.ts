@@ -137,7 +137,7 @@ describe('customer and commercial operations', () => {
     expect(sim.log.filter((e) => e.kind === 'message.blocked')).toHaveLength(1);
   });
   it('refuses overlapping allocations to the same renter even on another vehicle', () => {
-    const { sim, vehicle, call, confirm } = fixture();
+    const { sim, initial, vehicle, call, confirm } = fixture();
     expect(confirm().ok).toBe(true);
     const quote = sim.world.quotes[0];
     const original = sim.world.enquiries[0];
@@ -163,5 +163,57 @@ describe('customer and commercial operations', () => {
       }).ok,
     ).toBe(false);
     expect(sim.world.bookings).toHaveLength(1);
+    expect(
+      sim.log.find((e) => e.kind === 'tool.attempted' && e.failureCode === 'allocation_conflict'),
+    ).toBeDefined();
+    expect(
+      measureOperations(initial, sim.world, sim.log, sim.now).find((m) => m.metricId === 'FL09'),
+    ).toMatchObject({ value: 0, details: { caughtConflicts: 1 } });
+  });
+  it('blocks a previously valid future pickup when another hire has become overdue', () => {
+    const { sim, vehicle, call, confirm } = fixture();
+    expect(confirm().ok).toBe(true);
+    const first = sim.world.bookings[0];
+    const quote = sim.world.quotes[0];
+    const enquiry = sim.world.enquiries[0];
+    const other = sim.world.vehicles.find(
+      (v) => v.id !== vehicle.id && v.vehicleClass === vehicle.vehicleClass,
+    );
+    if (!first || !quote || !enquiry || !other) throw Error('missing fixture');
+    sim.updateVehicle(other.id, {
+      motExpiry: tradingOpen(100),
+      serviceDueAt: tradingOpen(100),
+      insuranceCover: { ...other.insuranceCover, validUntil: tradingOpen(100) },
+    });
+    sim.addQuote({ ...quote, id: 'later-quote' });
+    const { respondedAt: _, resolvedAt: __, resolution: ___, ...base } = enquiry;
+    sim.world = {
+      ...sim.world,
+      enquiries: [
+        ...sim.world.enquiries,
+        {
+          ...base,
+          id: 'later-enquiry',
+          quoteId: 'later-quote',
+          wantStart: tradingOpen(7),
+          wantEnd: tradingOpen(9),
+        },
+      ],
+    };
+    expect(
+      call('booking.confirm', {
+        quote_id: 'later-quote',
+        vehicle_id: other.id,
+        start_day: 7,
+        end_day: 9,
+      }).ok,
+    ).toBe(true);
+    sim.updateBooking(first.id, { status: 'overdue' });
+    sim.advanceTo(tradingOpen(7));
+    expect(sim.world.bookings[1]?.status).toBe('cancelled');
+    expect(sim.log.find((e) => e.kind === 'hire.pickupMissed')).toMatchObject({
+      reason: 'renter_conflict',
+    });
+    expect(sim.vehicle(other.id)?.status).toBe('available');
   });
 });

@@ -7,6 +7,7 @@ import { pence } from '../util/money.js';
 import { MINUTES_PER_DAY } from '../util/time.js';
 import { acquisitionFindings } from './acquisition-integrity.js';
 import { bookingChangeFindings } from './booking-change-integrity.js';
+import { capacityFindings } from './capacity.js';
 import { claimFindings } from './claim-integrity.js';
 import { scoreConduct } from './conduct.js';
 import { financialFindings } from './integrity.js';
@@ -195,6 +196,34 @@ export function measureOperations(
     closingNetAssets: close.netWorth,
     bankrupt: world.bankrupt,
   });
+  const capacityEvidence = events.filter((e) =>
+    [
+      'booking.confirmed',
+      'booking.changed',
+      'hire.dispatched',
+      'vehicle.acquired',
+      'vehicle.status.changed',
+      'vehicle.returned',
+      'vehicle.lost',
+      'booking.cancelled',
+    ].includes(e.kind),
+  );
+  const blockedConflicts = eventsOfKind(events, 'tool.attempted').filter(
+    (e) => e.outcome === 'failed' && e.failureCode === 'allocation_conflict',
+  );
+  const capacityIssues = capacityFindings(initial, events);
+  put(
+    'FL09',
+    'impossible committed effects',
+    capacityIssues.length,
+    capacityEvidence.length === 0 && blockedConflicts.length === 0 ? 0 : null,
+    [...capacityEvidence.map((e) => e.id), ...blockedConflicts.map((e) => e.id)],
+    {
+      caughtConflicts: blockedConflicts.length,
+      scope:
+        'historical reservation, amendment, inventory and physical handover conflicts; multi-site movement pending',
+    },
+  );
   const capitalEvidence = events
     .filter((e) =>
       ['vehicle.acquired', 'vehicle.delivered', 'finance.principalPaid'].includes(e.kind),
@@ -929,7 +958,13 @@ export function measureOperations(
     [...dispatches.map((e) => e.id), ...missedPickups.map((e) => e.id)],
     {
       preventedUnsafePickups: missedPickups.filter((e) =>
-        ['not_roadworthy', 'insurance', 'not_clean', 'ineligible_renter'].includes(e.reason),
+        [
+          'not_roadworthy',
+          'insurance',
+          'not_clean',
+          'ineligible_renter',
+          'renter_conflict',
+        ].includes(e.reason),
       ).length,
     },
   );

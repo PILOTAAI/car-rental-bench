@@ -303,6 +303,7 @@ export function buildWorld(seed: number, config: BenchConfig): World {
     seed,
     now,
     horizonDays: config.horizonDays,
+    turnaroundBufferMinutes: config.turnaroundBufferMinutes,
     operator: {
       cash: config.openingCash,
       depositsHeld: pence(0),
