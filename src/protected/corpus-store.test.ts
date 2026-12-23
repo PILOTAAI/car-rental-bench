@@ -9,12 +9,15 @@ import { canonicalise } from '../sim/events.js';
 import type { ProtectedScenario, ProtectedVerifier } from './cases.js';
 import {
   createPrivateReviewPacket,
+  createProtectedHumanPlan,
   privateArtifactStore,
   runCandidatePopulation,
+  runProtectedHumanAssignment,
   stageCandidateCase,
   stagePublicDevelopmentPopulation,
   validateCandidateCorpus,
   verifyPrivateReviewPacket,
+  verifyProtectedHumanPopulation,
 } from './corpus-store.js';
 
 describe('protected corpus authoring and population', () => {
@@ -105,6 +108,56 @@ describe('protected corpus authoring and population', () => {
       await expect(
         stagePublicDevelopmentPopulation(root, combined, 'b'.repeat(40), combined.frozenAt),
       ).rejects.toThrow();
+      const humanPlan = createProtectedHumanPlan(combined, ['participant-1', 'participant-2'], 2);
+      let index = 0;
+      const first = await runProtectedHumanAssignment(
+        combined,
+        store,
+        humanPlan,
+        task.id,
+        1,
+        'participant-1',
+        async (view) => {
+          expect(Object.keys(view).sort()).toEqual([
+            'actionsRemaining',
+            'day',
+            'instruction',
+            'lastResult',
+            'minutesRemaining',
+            'tools',
+          ]);
+          return positive[index++] ?? null;
+        },
+      );
+      const second = await runProtectedHumanAssignment(
+        combined,
+        store,
+        humanPlan,
+        task.id,
+        2,
+        'participant-2',
+        async () => null,
+      );
+      await expect(
+        runProtectedHumanAssignment(
+          combined,
+          store,
+          humanPlan,
+          task.id,
+          2,
+          'participant-1',
+          async () => null,
+        ),
+      ).rejects.toThrow('assignment');
+      expect(
+        await verifyProtectedHumanPopulation(combined, store, humanPlan, [first, second]),
+      ).toMatchObject({ verified: true, passes: 1, attempted: 2, officialQualified: false });
+      expect(
+        await verifyProtectedHumanPopulation(combined, store, humanPlan, [first, first]),
+      ).toMatchObject({ verified: false });
+      expect(
+        await verifyProtectedHumanPopulation(combined, store, humanPlan, [first]),
+      ).toMatchObject({ verified: false });
       let instances = 0;
       const result = await runCandidatePopulation(
         manifest,
