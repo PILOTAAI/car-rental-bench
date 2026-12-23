@@ -205,3 +205,21 @@ crb team-operations-verify --bundle ./season-team.json
 ```
 
 The scripted control is marked as a distinct scripted entrant with zero model inference. It retains actual bankruptcy, action exhaustion and unsuccessful work if observed, and offers a regression check for business-trajectory parity and long-horizon coordination. The Operations team evidence protocol is now `crb-development-operations-team-0.2`, which includes receipt days and explicit failed-work states. Earlier `0.1` evidence remains associated with the earlier pinned evaluator source.
+
+
+### Provider-backed protected model populations
+
+The private provider runner uses the same direct model or gateway manifests and native usage normalization as public Tasks, with a fresh model entrant per frozen protected case and attempt. Supply a predeclared aggregate budget object with `requests`, `observedTokens` and `estimatedMicroUsd`; each per-attempt ceiling multiplied by the exact population must fit before any inference. The evaluator transmits only permitted observations to the authorized model endpoint. Choose providers with retention and access controls approved for protected evaluation.
+
+```sh
+crb private-provider-run --manifest ./review-manifest.json --evidence-dir ./evidence \
+  --provider-manifest ./model.json --provider-key-env MODEL_API_KEY --budget ./budget.json \
+  --attempts 5 --output ./private-model-population.json --journal ./private-model-journal.jsonl
+crb private-provider-verify --manifest ./review-manifest.json --evidence-dir ./evidence \
+  --bundle ./private-model-population.json
+```
+
+The evaluator appends and synchronizes each completed attempt and native meter observation to a confidential journal before starting another attempt, and writes the final population separately. The verifier checks exact case order, attempt coordinates, underlying private judge replay, model configuration, request uniqueness and normalized token/spend evidence. Missing or ambiguous native charges stop further inference and leave a rejected partial population with unknown total cost; previously confirmed estimates remain separately identified. A metered response exceeding a role allowance also stops further inference and retains the overrun. Failed and identity-rejected attempts retain their observed cost. When five attempts per case and both independent review signatures exist, `--reviewed` also requires the full reviewed corpus and pinned authority policy. Official qualification still needs separately authenticated provider billing and signed evaluator receipts. Tests exercise synthetic HTTP observations. Protected model execution has not yet been performed with live models.
+
+
+For Cloudflare Unified Billing, export the exact private-population request window from the dedicated evaluator gateway and run `crb private-cloudflare-cost-verify --manifest ./review-manifest.json --evidence-dir ./evidence --bundle ./private-model-population.json --gateway-log ./gateway-logs.json`. The verifier replays the private population and reconciles request IDs, gateway and model identity, token counts, billing source and exact gateway charges, retaining failed or revision-rejected cost. It refuses unconfirmed or extra gateway log entries. Keep the log export and all private evidence inside the evaluator's controlled storage.

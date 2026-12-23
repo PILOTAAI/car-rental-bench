@@ -1,11 +1,22 @@
 import { createHash } from 'node:crypto';
+import type { ProtectedAttempt } from '../protected/cases.js';
+import {
+  type PrivateArtifactStore,
+  type PrivateProviderPopulation,
+  verifyPrivateProviderPopulation,
+} from '../protected/corpus-store.js';
+import type { CorpusManifest, ReviewPolicy } from '../release/corpus.js';
 import type { RunBundle } from '../runner/bundle.js';
 import { canonicalise } from '../sim/events.js';
 import type { TaskAttempt } from '../tasks/development.js';
-import { type ProviderEntrant, verifyProviderObservation } from './provider-entrant.js';
+import {
+  type ProviderEntrant,
+  verifyProviderMetering,
+  verifyProviderObservation,
+} from './provider-entrant.js';
 
-interface EvidencePair {
-  bundle: RunBundle | TaskAttempt;
+interface EvidencePair<T = RunBundle | TaskAttempt> {
+  bundle: T;
   usage: unknown;
 }
 type Observation = ReturnType<ProviderEntrant['observation']>;
@@ -77,7 +88,7 @@ function newCostTotals(model: string): CostTotals {
 }
 function addAttempt(
   group: CostTotals,
-  bundle: EvidencePair['bundle'],
+  bundle: RunBundle | TaskAttempt | ProtectedAttempt,
   observation: Observation,
   verified: boolean,
   cost: bigint,
@@ -101,7 +112,7 @@ function addAttempt(
     if (!Number.isSafeInteger(group[key])) throw Error('model cost aggregate overflow');
   }
   group.cost += cost;
-  const task = 'taskId' in bundle;
+  const task = 'taskId' in bundle || 'caseId' in bundle;
   const successful = verified && (task ? bundle.pass : bundle.report.stoppedReason === 'horizon');
   if (task) {
     group.taskAttempts++;
@@ -143,7 +154,16 @@ function summarizeCost(group: CostTotals) {
 }
 const digest = (v: unknown) => createHash('sha256').update(canonicalise(v)).digest('hex');
 /** Match independently exported Unified Billing log rows to replayed, metered development attempts, including rejected model revisions. */
-export async function verifyCloudflareCost(pairs: readonly EvidencePair[], logs: unknown) {
+async function reconcileCloudflareCost<T extends RunBundle | TaskAttempt | ProtectedAttempt>(
+  pairs: readonly EvidencePair<T>[],
+  logs: unknown,
+  verify: (
+    bundle: T,
+    usage: unknown,
+  ) =>
+    | Promise<{ verified: boolean; meteringVerified: boolean }>
+    | { verified: boolean; meteringVerified: boolean },
+) {
   try {
     if (!Array.isArray(pairs) || !pairs.length || !Array.isArray(logs) || !logs.length)
       throw Error('empty gateway evidence population');
@@ -166,7 +186,7 @@ export async function verifyCloudflareCost(pairs: readonly EvidencePair[], logs:
       { entrantId: string; entrantDigest: string; totals: CostTotals }
     >();
     for (const { bundle, usage } of pairs) {
-      const verified = await verifyProviderObservation(bundle, usage);
+      const verified = await verify(bundle, usage);
       if (!verified.meteringVerified || runs.has(bundle.digest))
         throw Error('invalid or duplicate metered attempt');
       runs.add(bundle.digest);
@@ -268,4 +288,42 @@ export async function verifyCloudflareCost(pairs: readonly EvidencePair[], logs:
       reason: error instanceof Error ? error.message : 'invalid gateway evidence',
     };
   }
+}
+
+export function verifyCloudflareCost(pairs: readonly EvidencePair[], logs: unknown) {
+  return reconcileCloudflareCost(pairs, logs, verifyProviderObservation);
+}
+export async function verifyPrivateCloudflareCost(
+  manifest: CorpusManifest,
+  store: PrivateArtifactStore,
+  population: PrivateProviderPopulation,
+  logs: unknown,
+  policy?: ReviewPolicy,
+) {
+  const validated = await verifyPrivateProviderPopulation(manifest, store, population, policy);
+  if (!validated.meteringVerified)
+    return {
+      verified: false,
+      officialQualified: false,
+      reason: 'private provider replay or metering failed',
+    };
+  const pairs = population.records.map(({ record, usage }) => ({ bundle: record, usage }));
+  return reconcileCloudflareCost(pairs, logs, (record, value) => {
+    const checked = verifyProviderMetering(
+      {
+        digest: record.digest,
+        entrantId: record.entrantId,
+        entrantDigest: record.entrantDigest,
+        trace: record.trace,
+      },
+      value,
+      true,
+    );
+    const usage = value as Observation;
+    const withinBudget =
+      usage.inputTokens + usage.outputTokens <= population.manifest.maxObservedTokens &&
+      usage.estimatedMicroUsd <= population.manifest.maxEstimatedMicroUsd &&
+      usage.providerRequests.every((r) => r.outputTokens <= population.manifest.maxOutputTokens);
+    return { ...checked, verified: checked.verified && withinBudget };
+  });
 }

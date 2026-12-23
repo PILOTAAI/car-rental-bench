@@ -432,6 +432,7 @@ export function verifyProviderMetering(
   binding: { digest: string; entrantId: string; entrantDigest: string; trace: readonly object[] },
   value: unknown,
   allowUnused = false,
+  allowUnconfirmed = false,
 ) {
   try {
     if (
@@ -461,8 +462,8 @@ export function verifyProviderMetering(
     )
       throw Error('provider run binding mismatch');
     if (
-      value.unconfirmedRequests !== 0 ||
-      value.requests !== value.providerRequests.length ||
+      (value.unconfirmedRequests !== 0 && !(allowUnconfirmed && value.unconfirmedRequests === 1)) ||
+      value.requests !== value.providerRequests.length + Number(value.unconfirmedRequests) ||
       !bounded(value.requests, allowUnused ? 0 : 1, manifest.maxRequests)
     )
       throw Error('incomplete provider request evidence');
@@ -472,6 +473,11 @@ export function verifyProviderMetering(
       !(finalTurn && 'failure' in finalTurn && value.requests === binding.trace.length - 1)
     )
       throw Error('provider request and entrant turn count mismatch');
+    if (
+      value.unconfirmedRequests === 1 &&
+      (!finalTurn || !('failure' in finalTurn) || value.requests !== binding.trace.length)
+    )
+      throw Error('unconfirmed provider request must stop the entrant');
     const ids = new Set<string>();
     const rows: Usage[] = [];
     for (const r of value.providerRequests) {
@@ -503,6 +509,15 @@ export function verifyProviderMetering(
     ] as const)
       if (value[key] !== rows.reduce((total, r) => total + r[key], 0) || !count(value[key]))
         throw Error('provider usage aggregate mismatch');
+    if (value.unconfirmedRequests === 1)
+      return {
+        verified: false,
+        meteringVerified: false,
+        confirmedMeteringVerified: true,
+        officialQualified: false,
+        providerRequests: rows.length,
+        reason: 'provider charge unconfirmed',
+      };
     if (rows.some((row) => row.modelRevision !== manifest.model))
       return {
         verified: false,

@@ -101,3 +101,6 @@ The current `.36` public development pilot independently regenerated and replaye
 
 
 The seasonal team control at seed 42 reused the frozen advanced 365-day configuration from the earlier season study. It reached the full horizon, with 6,392 business actions, 6,014 completed work items, 378 failed work items, zero rejected team controls and 32,325 team turns. Independent replay passed. The final world and complete event sequence were byte-equivalent under canonical serialization to the single scripted reference run. This single control demonstrates sustained team orchestration parity; it does not establish economic calibration or agent efficacy.
+
+
+The private provider-population runner executes frozen model identity and resource manifests over exact candidate coordinates, with a fresh entrant per attempt and fsynced private journal evidence. Reconciliation verifies private task replay and native usage, accounts for costs of failed and revision-rejected evaluations, detects duplicated requests and halts on unconfirmed charges or budget overruns. The Cloudflare-specific private billing verifier reuses the provider reconciliation contract. The end-to-end contracts are covered by synthetic provider and gateway-log controls. Genuine protected model runs and independently signed billing remain pending.

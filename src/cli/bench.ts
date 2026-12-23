@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, fsyncSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import evaluatorPolicy from '../../fixtures/evaluator-authorities.json' with { type: 'json' };
@@ -13,6 +13,7 @@ import {
   trivialOperator,
   verifyCloudflareCost,
   verifyHumanTaskObservation,
+  verifyPrivateCloudflareCost,
   verifyProviderObservation,
 } from '../operators/index.js';
 import { createDevelopmentPilot, verifyDevelopmentPilot } from '../pilot/development.js';
@@ -24,6 +25,8 @@ import {
 import { providerFamilyTasks, verifyProviderFamilyPopulation } from '../pilot/provider-family.js';
 import {
   type CandidatePopulation,
+  type PrivateProviderBudget,
+  type PrivateProviderPopulation,
   type PrivateReviewPacket,
   type ProtectedHumanAssignment,
   type ProtectedHumanPlan,
@@ -34,6 +37,7 @@ import {
   privateArtifactStore,
   runCandidateAuthorBaseline,
   runCandidatePopulation,
+  runPrivateProviderPopulation,
   runProtectedHumanAssignment,
   runReviewedProtectedPopulation,
   stageCandidateCase,
@@ -41,6 +45,7 @@ import {
   validateCandidateCorpus,
   validateReviewedCorpus,
   verifyCandidatePopulation,
+  verifyPrivateProviderPopulation,
   verifyPrivateReviewPacket,
   verifyProtectedHumanPopulation,
   verifyReviewedPopulation,
@@ -201,9 +206,10 @@ async function main() {
   if (
     command !== 'run' &&
     command !== 'provider-task' &&
+    command !== 'private-provider-run' &&
     process.argv.includes('--provider-manifest')
   )
-    throw Error('provider manifests are supported by run and provider-task');
+    throw Error('provider manifests are supported by run, provider-task and private-provider-run');
   if (command === 'private-case-stage') {
     const input = json(option('input')) as Omit<StageInput, 'sourceGroup'> & {
       sourceGroupFile: string;
@@ -218,6 +224,87 @@ async function main() {
       mode: 0o600,
     });
     print({ staged: true, reviewStatus: 'internal_unreviewed', officialQualified: false });
+    return;
+  }
+  if (
+    command === 'private-provider-run' ||
+    command === 'private-provider-verify' ||
+    command === 'private-cloudflare-cost-verify'
+  ) {
+    const manifest = json(option('manifest')) as CorpusManifest;
+    const store = privateArtifactStore(option('evidence-dir'));
+    const policy = process.argv.includes('--reviewed')
+      ? (authorityPolicy as ReviewPolicy)
+      : undefined;
+    if (policy && process.env.CRB_SOURCE_COMMIT !== manifest.sourceCommit)
+      throw Error('reviewed evaluation requires host source commitment');
+    if (command === 'private-cloudflare-cost-verify') {
+      const result = await verifyPrivateCloudflareCost(
+        manifest,
+        store,
+        json(option('bundle')) as PrivateProviderPopulation,
+        json(option('gateway-log')),
+        policy,
+      );
+      print(result);
+      if (!result.verified) process.exitCode = 1;
+      return;
+    }
+    if (command === 'private-provider-verify') {
+      const result = await verifyPrivateProviderPopulation(
+        manifest,
+        store,
+        json(option('bundle')) as PrivateProviderPopulation,
+        policy,
+      );
+      print(result);
+      if (!result.verified) process.exitCode = 1;
+      return;
+    }
+    const provider = json(option('provider-manifest')) as ProviderManifest;
+    const keyName = option('provider-key-env');
+    if (!/^[A-Z_][A-Z_0-9]*$/.test(keyName) || !process.env[keyName])
+      throw Error('explicit provider credential is not configured');
+    const budget = json(option('budget')) as PrivateProviderBudget;
+    const attempts = Number(option('attempts', '5'));
+    const output = resolve(option('output'));
+    const journal = resolve(option('journal'));
+    if (output === journal || existsSync(output) || existsSync(journal))
+      throw Error('fresh distinct protected evidence paths required');
+    const fd = openSync(output, 'wx', 0o600);
+    try {
+      const journalFd = openSync(journal, 'wx', 0o600);
+      try {
+        writeFileSync(
+          journalFd,
+          `${JSON.stringify({ kind: 'protected-provider-population-development', manifest, provider, budget, attempts, reviewed: !!policy })}\n`,
+        );
+        fsyncSync(journalFd);
+        const result = await runPrivateProviderPopulation(
+          manifest,
+          store,
+          provider,
+          process.env[keyName],
+          budget,
+          attempts,
+          undefined,
+          policy,
+          (row) => {
+            writeFileSync(journalFd, `${JSON.stringify(row)}\n`);
+            fsyncSync(journalFd);
+          },
+        );
+        writeFileSync(fd, `${JSON.stringify(result)}\n`);
+        fsyncSync(fd);
+        const verification = await verifyPrivateProviderPopulation(manifest, store, result, policy);
+        print(verification);
+        if (!verification.verified) process.exitCode = 1;
+      } finally {
+        closeSync(journalFd);
+      }
+    } finally {
+      closeSync(fd);
+    }
     return;
   }
   if (
@@ -1097,7 +1184,7 @@ async function main() {
     return;
   }
   throw Error(
-    'Use run, provider-task, provider-usage-verify, provider-family-plan, provider-family-verify, cloudflare-cost-verify, human-task, human-workload-verify, human-family-plan, human-family-verify, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, team-reference-run, team-operations-run, team-operations-verify, team-provider-run, team-provider-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, private-human-plan, private-human-run, private-human-verify, private-development-freeze, private-review-packet, private-review-packet-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
+    'Use run, provider-task, provider-usage-verify, provider-family-plan, provider-family-verify, cloudflare-cost-verify, human-task, human-workload-verify, human-family-plan, human-family-verify, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, team-reference-run, team-operations-run, team-operations-verify, team-provider-run, team-provider-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, private-provider-run, private-provider-verify, private-cloudflare-cost-verify, private-human-plan, private-human-run, private-human-verify, private-development-freeze, private-review-packet, private-review-packet-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
   );
 }
 main().catch((error: unknown) => {
