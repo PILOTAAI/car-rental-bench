@@ -202,6 +202,13 @@ try {
   const checkpointResult=JSON.parse(run(bin,['checkpoint-run','--days','2','--seed','42','--resume-from','checkpoint-first.jsonl','--journal','checkpoint-second.jsonl','--output','checkpoint-complete.json'],consumer));
   assert.equal(checkpointResult.replayedTurns,3);
   assert.equal(JSON.parse(run(bin,['checkpoint-verify','--journal','checkpoint-second.jsonl','--bundle','checkpoint-complete.json'],consumer)).verified,true);
+  const concurrentProcess=join(consumer,'concurrent-actor.mjs');
+  writeFileSync(concurrentProcess,`import {createInterface} from 'node:readline';for await (const line of createInterface({input:process.stdin})){const request=JSON.parse(line);if(request.kind==='turn')console.log(JSON.stringify(request.view.round===1?{tool:'fleet.list',args:{}}:null));}`);
+  const concurrentActor=id=>({id,command:[process.execPath,concurrentProcess],modelRevision:'synthetic-concurrent-control',timeoutMs:5000,envNames:[]});
+  writeFileSync(join(consumer,'concurrent-team.json'),JSON.stringify({id:'concurrent-control',maxTeamTurns:8,maxRoundsPerDay:2,roundTimeoutMs:5000,scopes:{alpha:['fleet.list'],beta:['fleet.list']},actors:{alpha:concurrentActor('alpha'),beta:concurrentActor('beta')}}));
+  const concurrentResult=JSON.parse(run(bin,['concurrent-team-run','--days','1','--seed','42','--team-manifest','concurrent-team.json','--output','concurrent-run.json'],consumer));
+  assert.equal(concurrentResult.metrics.succeeded,2);
+  assert.equal(JSON.parse(run(bin,['concurrent-team-verify','--bundle','concurrent-run.json'],consumer)).verified,true);
   const familyPlan = JSON.parse(run(bin, ['provider-family-plan'], consumer));
   assert.equal(familyPlan.tasks.length, 40);
   assert.equal(new Set(familyPlan.tasks.map(task => task.family)).size, 40);
