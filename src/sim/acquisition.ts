@@ -91,12 +91,16 @@ export function acquireVehicle(
   };
   sim.debitCash(pence(offer.price - principal), 'investing');
   if (fee > 0) sim.debitCash(fee, 'financing');
-  sim.postJournal('vehicle.acquired', [
-    { accountCode: 'cash', amount: pence(-upfront) },
-    { accountCode: 'fleet_assets', amount: realizableVehicleValue(vehicle) },
-    { accountCode: 'loan_principal', amount: principal },
-    { accountCode: 'finance_expense', amount: fee },
-  ]);
+  sim.postJournal(
+    'vehicle.acquired',
+    [
+      { accountCode: 'cash', amount: pence(-upfront) },
+      { accountCode: 'fleet_assets', amount: realizableVehicleValue(vehicle) },
+      { accountCode: 'loan_principal', amount: principal },
+      { accountCode: 'finance_expense', amount: fee },
+    ],
+    vehicle.id,
+  );
   sim.world = {
     ...sim.world,
     vehicles: [...sim.world.vehicles, vehicle],

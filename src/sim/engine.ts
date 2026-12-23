@@ -178,9 +178,10 @@ function issueEnquiries(sim: Sim, day: number): void {
 
 function chargeFixedCosts(sim: Sim, day: number): void {
   const o = sim.world.operator;
-  const finance = sim.world.vehicles
+  const vehicleFinance = sim.world.vehicles
     .filter((v) => v.status !== 'sold')
-    .reduce<Pence>((sum, v) => addPence(sum, v.financePerDay), pence(0));
+    .map((v) => ({ vehicleId: v.id, amount: v.financePerDay }));
+  const finance = vehicleFinance.reduce<Pence>((sum, v) => addPence(sum, v.amount), pence(0));
   const other = addPence(o.insurancePremiumPerDay, o.storagePerDay);
   const due = addPence(other, finance);
 
@@ -208,6 +209,8 @@ function chargeFixedCosts(sim: Sim, day: number): void {
     kind: 'costs.charged',
     day,
     amount: due,
+    otherCost: other,
+    vehicleFinance,
     paid: payable,
     consecutiveUnpaidDays: sim.world.operator.unpaidFixedCostDays,
   });

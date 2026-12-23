@@ -15,6 +15,12 @@ import { logisticsFindings } from './logistics-integrity.js';
 import { scoreNetWorth } from './networth.js';
 import { payrollFindings } from './payroll-integrity.js';
 import { safetyFindings } from './safety-integrity.js';
+import {
+  type ClassTime,
+  type UnitEconomicsClass,
+  fixedCostFindings,
+  unitEconomics,
+} from './unit-economics.js';
 import { vendorFindings } from './vendor-integrity.js';
 import { workforceFindings } from './workforce-integrity.js';
 
@@ -33,6 +39,7 @@ export interface MetricRecord {
   readonly sourceEvidence: readonly string[];
   readonly reason?: string;
   readonly details?: Readonly<Record<string, number | string | boolean | null>>;
+  readonly classBreakdown?: readonly UnitEconomicsClass[];
 }
 function percentileOf(values: readonly number[], fraction: number): number | null {
   if (values.length === 0) return null;
@@ -51,6 +58,7 @@ function fleetTime(initial: World, events: readonly BenchEvent[], end: number) {
     sold: 0,
   };
   let readyIdle = 0;
+  const classTimes: Record<string, ClassTime> = {};
   const changes = events.filter(
     (e) =>
       e.kind === 'vehicle.status.changed' ||
@@ -66,6 +74,8 @@ function fleetTime(initial: World, events: readonly BenchEvent[], end: number) {
     ...initial.vehicles,
     ...eventsOfKind(events, 'vehicle.acquired').map((e) => e.vehicle),
   ]) {
+    const classTime = classTimes[vehicle.vehicleClass] ?? { activeMinutes: 0, hireMinutes: 0 };
+    classTimes[vehicle.vehicleClass] = classTime;
     let state = vehicle.status;
     let cursor: number = vehicle.acquiredAt;
     let mot = vehicle.motExpiry;
@@ -76,7 +86,10 @@ function fleetTime(initial: World, events: readonly BenchEvent[], end: number) {
     let telemetry = vehicle.telemetry;
     let openRecall = vehicle.recall !== null && vehicle.recall.repairedAt === null;
     const accumulate = (until: number) => {
-      totals[state] += Math.max(0, until - cursor);
+      const elapsed = Math.max(0, until - cursor);
+      totals[state] += elapsed;
+      if (state !== 'sold') classTime.activeMinutes += elapsed;
+      if (state === 'on_hire') classTime.hireMinutes += elapsed;
       if (
         state === 'available' &&
         !openRecall &&
@@ -118,7 +131,7 @@ function fleetTime(initial: World, events: readonly BenchEvent[], end: number) {
     }
     accumulate(Math.max(end, cursor));
   }
-  return { ...totals, readyIdle };
+  return { ...totals, readyIdle, classTimes };
 }
 export function measureOperations(
   initial: World,
@@ -336,11 +349,13 @@ export function measureOperations(
     0,
   );
   const operatingRevenue = earnedRevenue + natural('fee_income') + natural('damage_recovery');
-  const directServiceCost = journal
-    .filter(
-      (e) => e.accountCode === 'operating_expense' && e.originKind === 'vendor.serviceCompleted',
-    )
-    .reduce((sum, e) => sum + e.amount, 0);
+  const units = unitEconomics(
+    world,
+    journal,
+    fleet.classTimes,
+    eventsOfKind(events, 'costs.charged'),
+  );
+  const directServiceCost = units.directCostPence;
   const depreciation = journal
     .filter((e) => e.accountCode === 'fleet_valuation_loss' && e.originKind === 'fleet.valuation')
     .reduce((sum, e) => sum + e.amount, 0);
@@ -378,6 +393,41 @@ export function measureOperations(
         scope: 'represented synthetic accounts; tax and per-rental cost allocation pending',
       },
     );
+  if (
+    units.issues.length > 0 ||
+    fixedCostFindings(initial, events).length > 0 ||
+    units.hireRevenuePence !== earnedRevenue ||
+    units.totalFleetCostPence !== natural('operating_expense') + depreciation
+  )
+    unavailable('FIN04', 'Rental unit economics attribution or account reconciliation failed');
+  else {
+    put(
+      'FIN04',
+      'pence contribution per realized hire day',
+      units.contributionPence,
+      units.realizedRentalDays,
+      journal.map((e) => e.id),
+      {
+        directCostPerHireDayPence:
+          units.realizedRentalDays === 0 ? null : units.directCostPence / units.realizedRentalDays,
+        fleetCostPerActiveVehicleDayPence:
+          units.activeVehicleDays === 0
+            ? null
+            : units.totalFleetCostPence / units.activeVehicleDays,
+        earnedContributionPence: units.contributionPence,
+        totalFleetCostPence: units.totalFleetCostPence,
+        depreciationPence: units.depreciationPence,
+        dailyFleetFinanceCostPence: units.dailyFleetFinanceCostPence,
+        financeOriginationPence: units.financeOriginationPence,
+        sharedCostPence: units.sharedCostPence,
+        unallocatedSharedCostPence: units.unallocatedSharedCostPence,
+        scope:
+          'attributed hire plus represented fee/recovery revenue, vendor and relocation direct costs, observed fleet valuation loss; shared operating expenses allocated by active vehicle-minutes',
+      },
+    );
+    const record = byId.get('FIN04');
+    if (record) byId.set('FIN04', { ...record, classBreakdown: units.classes });
+  }
   put(
     'FL01',
     'fraction',

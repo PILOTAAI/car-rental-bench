@@ -82,13 +82,17 @@ export function completeServices(sim: Sim): void {
     if (!vehicle || vehicle.status !== 'in_service') throw Error('invalid service work state');
     const invoiceDueAt =
       order.paymentTerms === 'invoice' ? simMinute(sim.now + 7 * MINUTES_PER_DAY) : null;
-    sim.postJournal('vendor.serviceCompleted', [
-      { accountCode: 'operating_expense', amount: order.cost },
-      {
-        accountCode: order.paymentTerms === 'prepaid' ? 'vendor_prepayments' : 'vendor_payable',
-        amount: order.paymentTerms === 'prepaid' ? pence(-order.cost) : order.cost,
-      },
-    ]);
+    sim.postJournal(
+      'vendor.serviceCompleted',
+      [
+        { accountCode: 'operating_expense', amount: order.cost },
+        {
+          accountCode: order.paymentTerms === 'prepaid' ? 'vendor_prepayments' : 'vendor_payable',
+          amount: order.paymentTerms === 'prepaid' ? pence(-order.cost) : order.cost,
+        },
+      ],
+      order.vehicleId,
+    );
     if (order.paymentTerms === 'invoice')
       sim.patchOperator({ vendorPayable: addPence(sim.world.operator.vendorPayable, order.cost) });
     const recall = vehicle.recall;
