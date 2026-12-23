@@ -177,7 +177,7 @@ describe('release evidence audit', () => {
       result.issues.filter((issue) => issue.startsWith('conformance evidence incomplete:')),
     ).toHaveLength(40);
     expect(result.issues).toContain(
-      'official evaluator-hosted execution and signed result pipeline not implemented',
+      'official evaluator-hosted execution and protected task isolation not yet independently demonstrated',
     );
   });
   it('checks actual content-addressed evidence rather than a filename or a declared digest', () => {

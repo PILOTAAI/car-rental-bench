@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "protocol": "crb-official-1.0-candidate",
   "sourceCommit": "",
+  "evaluatorPolicyDigest": "0000000000000000000000000000000000000000000000000000000000000000",
   "frozenAt": "",
   "corpus": {"schemaVersion": 1, "protocol": "crb-official-1.0-candidate", "sourceCommit": "", "frozenAt": "", "tasks": []},
   "population": {"taskAttempts": 5, "operationsHorizonDays": 30, "operationsCells": [], "scenarioManifestDigest": "", "budgetDigest": "", "statisticalPlanDigest": "", "serviceThresholdsDigest": ""},
