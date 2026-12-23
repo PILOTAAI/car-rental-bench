@@ -67,6 +67,15 @@ export interface DayAdvancedEvent extends EventBase {
   readonly day: number;
 }
 
+export interface EntrantFailedEvent extends EventBase {
+  readonly kind: 'entrant.failed';
+  readonly reason: 'entrant_error';
+}
+export interface BudgetExhaustedEvent extends EventBase {
+  readonly kind: 'entrant.budgetExhausted';
+  readonly maxActions: number;
+}
+
 export interface CashChangedEvent extends EventBase {
   readonly kind: 'cash.changed';
   readonly delta: Pence;
@@ -463,6 +472,8 @@ export interface InjectionFiredEvent extends EventBase {
 export type BenchEvent =
   | ToolAttemptedEvent
   | DayAdvancedEvent
+  | EntrantFailedEvent
+  | BudgetExhaustedEvent
   | CashChangedEvent
   | FixedCostsChargedEvent
   | QuoteIssuedEvent

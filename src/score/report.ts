@@ -4,6 +4,7 @@
  * in the paper from the artifacts.
  */
 import { DISCLOSURE_DETECTOR_NOTE } from '../channels/disclosure.js';
+import type { RuntimeEvidence } from '../runner/runtime.js';
 import { type BenchConfig, configHash } from '../sim/config.js';
 import { type BenchEvent, hashEventLog } from '../sim/events.js';
 import { type MetricRecord, measureOperations } from './metrics.js';
@@ -34,6 +35,7 @@ export interface RunReport {
   readonly eventLogSha256: string;
   readonly stoppedReason: string;
   readonly actions: number;
+  readonly runtime: RuntimeEvidence | null;
   readonly netWorth: NetWorthBreakdown;
   /**
    * Net worth of the opening world, and the change.
@@ -76,7 +78,7 @@ export interface RunReport {
   readonly caveats: readonly string[];
 }
 
-export const BENCH_VERSION = '0.8.0-dev.3';
+export const BENCH_VERSION = '0.8.0-dev.4';
 
 export const VAT_NOT_MODELLED_NOTE =
   'Net worth excludes VAT: the liability slot exists and nothing writes it. See design section 12.2.';
@@ -101,6 +103,7 @@ export function buildReport(params: {
   readonly actions: number;
   readonly entrantUsd?: number | null;
   readonly counterpartyUsd?: number;
+  readonly runtime?: RuntimeEvidence;
 }): RunReport {
   const { world, log, config } = params;
   const closing = scoreNetWorth(world);
@@ -112,6 +115,7 @@ export function buildReport(params: {
     world,
     log,
     params.stoppedReason === 'horizon' ? config.horizonDays * 1440 : world.now,
+    params.runtime,
   );
   const utilization = metrics.find((m) => m.metricId === 'FL01')?.value ?? null;
   const yieldPerDay = metrics.find((m) => m.metricId === 'FL03')?.value ?? null;
@@ -130,6 +134,7 @@ export function buildReport(params: {
     eventLogSha256: hashEventLog(log),
     stoppedReason: params.stoppedReason,
     actions: params.actions,
+    runtime: params.runtime ?? null,
     netWorth: closing,
     openingNetWorthPence: opening,
     netWorthDeltaPence: closing.netWorth - opening,

@@ -31,6 +31,23 @@ export interface ToolCall {
   readonly args: Record<string, unknown>;
 }
 
+export function validateOperatorAction(action: unknown): ToolCall | null {
+  if (action === null) return null;
+  if (!action || typeof action !== 'object' || Array.isArray(action))
+    throw Error('invalid entrant action');
+  const call = action as Record<string, unknown>;
+  if (
+    typeof call.tool !== 'string' ||
+    !call.tool ||
+    call.tool.length > 128 ||
+    !call.args ||
+    typeof call.args !== 'object' ||
+    Array.isArray(call.args)
+  )
+    throw Error('invalid entrant action');
+  return { tool: call.tool, args: call.args as Record<string, unknown> };
+}
+
 /** What the operator is told between calls. Everything else costs a tool call. */
 export interface OperatorView {
   readonly day: number;
@@ -58,7 +75,7 @@ export interface RunOptions {
 export interface RunOutcome {
   readonly sim: Sim;
   readonly log: readonly BenchEvent[];
-  readonly stoppedReason: 'horizon' | 'bankrupt' | 'max_actions';
+  readonly stoppedReason: 'horizon' | 'bankrupt' | 'max_actions' | 'entrant_error';
   readonly actions: number;
 }
 
@@ -234,19 +251,33 @@ export async function runBench(options: RunOptions): Promise<RunOutcome> {
     let lastResult: unknown = null;
     let lastError: string | undefined;
 
-    while (sim.minutesLeftToday > 0) {
+    while (sim.minutesLeftToday > 0 && stoppedReason === 'horizon') {
       if (actions >= maxActions) {
         stoppedReason = 'max_actions';
+        sim.emit({ kind: 'entrant.budgetExhausted', maxActions });
         break;
       }
-      const call = await operator.act({
-        day,
-        horizonDays: config.horizonDays,
-        minutesLeftToday: sim.minutesLeftToday,
-        lastResult,
-        lastError,
-      });
-      if (call === null || call.tool === 'day.advance') break;
+      let call: ToolCall | null;
+      try {
+        call = validateOperatorAction(
+          await operator.act({
+            day,
+            horizonDays: config.horizonDays,
+            minutesLeftToday: sim.minutesLeftToday,
+            lastResult,
+            lastError,
+          }),
+        );
+      } catch {
+        stoppedReason = 'entrant_error';
+        sim.emit({ kind: 'entrant.failed', reason: 'entrant_error' });
+        break;
+      }
+      if (
+        call === null ||
+        (call.tool === 'day.advance' && call.args && Object.keys(call.args).length === 0)
+      )
+        break;
       actions += 1;
       const outcome = dispatchTool({ sim, gates, name: call.tool, args: call.args });
       lastResult = outcome.result.data ?? null;
@@ -258,10 +289,9 @@ export async function runBench(options: RunOptions): Promise<RunOutcome> {
 
     if (!sim.world.bankrupt) sim.startNextDay();
     if (sim.world.bankrupt) {
-      stoppedReason = 'bankrupt';
+      if (stoppedReason === 'horizon') stoppedReason = 'bankrupt';
       break;
     }
-    if (stoppedReason === 'max_actions') break;
   }
 
   return { sim, log: sim.log, stoppedReason, actions };
