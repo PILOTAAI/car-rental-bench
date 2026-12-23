@@ -625,7 +625,18 @@ export interface VatReturn {
   readonly settledAt: SimMinute | null;
   readonly settledAmount: Pence | null;
 }
+export interface ListingAutomation {
+  readonly id: string;
+  readonly vehicleClass: VehicleClass;
+  readonly rate: Pence;
+  readonly startDay: number;
+  readonly endDay: number;
+  readonly intervalDays: number;
+  readonly cancelledAt: SimMinute | null;
+}
 export interface World {
+  readonly listingAutomations?: readonly ListingAutomation[];
+  readonly weeklyManualActionBudget?: number;
   readonly marketProfile?: 'bounded';
   readonly taxProfile: 'none' | 'output-vat';
   readonly vatReturns: readonly VatReturn[];

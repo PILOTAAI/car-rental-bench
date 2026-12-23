@@ -756,6 +756,23 @@ export type BenchEvent =
   | AnalyticsRealizedEvent
   | AnalyticsPlannedEvent
   | EntrantFailedEvent
+  | (EventBase & {
+      readonly kind: 'entrant.weeklyBudgetExhausted';
+      readonly week: number;
+      readonly maxManualActions: number;
+    })
+  | (EventBase & {
+      readonly kind: 'automation.scheduled';
+      readonly rule: import('./types.js').ListingAutomation;
+    })
+  | (EventBase & { readonly kind: 'automation.cancelled'; readonly automationId: string })
+  | (EventBase & {
+      readonly kind: 'automation.executed';
+      readonly automationId: string;
+      readonly day: number;
+      readonly outcome: 'succeeded' | 'failed' | 'skipped_budget';
+      readonly attemptId: string | null;
+    })
   | BudgetExhaustedEvent
   | (EventBase & {
       readonly kind: 'vat.movement';

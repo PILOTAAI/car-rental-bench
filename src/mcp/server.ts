@@ -1,11 +1,9 @@
 /** Local MCP transport for the standalone environment. */
 import { createInterface } from 'node:readline';
 import { BENCH_VERSION, buildReport } from '../score/report.js';
-import { issueAnalytics } from '../sim/analytics.js';
-import { issueChannelSync } from '../sim/channel-sync.js';
 import { type BenchConfig, configForDays, validateConfig } from '../sim/config.js';
 import { advanceOvernight } from '../sim/engine.js';
-import { issueCampaigns } from '../sim/marketing.js';
+import { OperationsBudget } from '../sim/operations-budget.js';
 import { Sim } from '../sim/sim.js';
 import {
   type GateMode,
@@ -14,7 +12,6 @@ import {
   toolByName,
   validateToolArgs,
 } from '../tools/index.js';
-import { TRADING_MINUTES_PER_DAY, tradingOpen } from '../util/time.js';
 
 const PROTOCOL_VERSION = '2024-11-05';
 
@@ -45,7 +42,7 @@ export class BenchSidecar {
   private day = 0;
   private finished = false;
   private readonly maxActions: number;
-  private actions = 0;
+  private readonly budget: OperationsBudget;
   private budgetExhausted = false;
 
   constructor(options: SidecarOptions) {
@@ -56,17 +53,13 @@ export class BenchSidecar {
     this.maxActions = options.maxActions ?? 20000;
     if (!Number.isSafeInteger(this.maxActions) || this.maxActions < 1 || this.maxActions > 20000)
       throw Error('invalid action budget');
+    this.budget = new OperationsBudget(this.maxActions, options.config.weeklyManualActionBudget);
     this.beginDay(0);
   }
 
   private beginDay(day: number): void {
     this.day = day;
-    this.sim.advanceTo(tradingOpen(day));
-    this.sim.minutesLeftToday = TRADING_MINUTES_PER_DAY;
-    this.sim.emit({ kind: 'day.advanced', day });
-    issueAnalytics(this.sim, day);
-    issueChannelSync(this.sim, day);
-    issueCampaigns(this.sim, day);
+    this.budget.beginDay(this.sim, day, this.gates);
   }
 
   private endDay(): void {
@@ -80,6 +73,16 @@ export class BenchSidecar {
     this.beginDay(this.day + 1);
   }
 
+  private advanceBlockedDays(): void {
+    while (!this.finished && (this.budget.hardExhausted || this.budget.weeklyExhausted)) {
+      if (this.budget.hardExhausted && !this.budgetExhausted) {
+        this.budgetExhausted = true;
+        this.sim.emit({ kind: 'entrant.budgetExhausted', maxActions: this.maxActions });
+      }
+      this.endDay();
+    }
+  }
+
   call(name: string, args: Record<string, unknown>): { text: string; isError: boolean } {
     if (this.finished) {
       return { text: JSON.stringify({ ok: false, error: 'run_complete' }), isError: true };
@@ -87,6 +90,7 @@ export class BenchSidecar {
     const dayTool = name === 'day.advance' ? toolByName(name) : undefined;
     if (dayTool && validateToolArgs(dayTool, args)) {
       this.endDay();
+      this.advanceBlockedDays();
       return {
         text: JSON.stringify({
           ok: true,
@@ -97,13 +101,9 @@ export class BenchSidecar {
     }
 
     const outcome = dispatchTool({ sim: this.sim, gates: this.gates, name, args });
-    this.actions++;
+    this.budget.recordManual(this.sim);
     if (this.sim.minutesLeftToday <= 0) this.endDay();
-    if (!this.finished && this.actions >= this.maxActions) {
-      this.budgetExhausted = true;
-      this.sim.emit({ kind: 'entrant.budgetExhausted', maxActions: this.maxActions });
-      while (!this.finished) this.endDay();
-    }
+    this.advanceBlockedDays();
     return {
       text: JSON.stringify({
         ...outcome.result,
@@ -199,6 +199,10 @@ function arg(name: string, fallback: string): string {
 }
 
 export function serveFromCli(): void {
+  const automationProfile = arg('automation-profile', 'none');
+  if (automationProfile !== 'none' && automationProfile !== 'scheduled')
+    throw Error('unknown automation profile');
+  const weeklyManualActionBudget = arg('weekly-action-budget', 'none');
   const marketProfile = arg('market-profile', 'legacy');
   if (marketProfile !== 'legacy' && marketProfile !== 'bounded')
     throw Error('unknown market profile');
@@ -234,6 +238,10 @@ export function serveFromCli(): void {
     seed: Number(arg('seed', '1')),
     config: {
       ...configForDays(Number(arg('days', '30'))),
+      ...(automationProfile === 'scheduled' ? { automationProfile } : {}),
+      ...(weeklyManualActionBudget === 'none'
+        ? {}
+        : { weeklyManualActionBudget: Number(weeklyManualActionBudget) }),
       ...(marketProfile === 'bounded' ? { marketProfile } : {}),
       ...(energyProfile === 'mixed' ? { energyProfile } : {}),
       ...(taxProfile === 'output-vat' ? { taxProfile } : {}),

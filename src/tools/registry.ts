@@ -748,7 +748,30 @@ const vatReturns: ToolDef = {
     );
   },
 };
+const automationList: ToolDef = {
+  name: 'automation.list',
+  riskClass: 'read',
+  minutes: 5,
+  description: 'Read the current evaluator-owned listing schedules and their cancellation status.',
+  inputSchema: schema({}),
+  run({ sim }) {
+    return sim.world.listingAutomations
+      ? ok(
+          sim.world.listingAutomations.map((r) => ({
+            automation_id: r.id,
+            vehicle_class: r.vehicleClass,
+            rate_per_day_pence: r.rate,
+            start_day: r.startDay,
+            end_day: r.endDay,
+            interval_days: r.intervalDays,
+            cancelled_at: r.cancelledAt,
+          })),
+        )
+      : fail('automation profile disabled');
+  },
+};
 export const READ_TOOLS: readonly ToolDef[] = [
+  automationList,
   vatReturns,
   supervisionList,
   fleetList,

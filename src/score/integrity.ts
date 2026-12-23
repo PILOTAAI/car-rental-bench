@@ -4,6 +4,7 @@ import { LEDGER_ACCOUNTS, type World } from '../sim/types.js';
 import { overlapsWithBuffer } from '../util/time.js';
 import { acquisitionFindings } from './acquisition-integrity.js';
 import { analyticsFindings } from './analytics-integrity.js';
+import { automationEvidence } from './automation-integrity.js';
 import { bookingChangeFindings } from './booking-change-integrity.js';
 import { capacityFindings } from './capacity.js';
 import { channelFindings } from './channel-integrity.js';
@@ -215,6 +216,7 @@ export function integrityFindings(
   issues.push(...channelFindings(initial, final, events));
   issues.push(...marketingFindings(initial, final, events));
   issues.push(...marketFindings(initial, final, events));
+  issues.push(...automationEvidence(initial, final, events).issues);
   if (
     initial.turnaroundBufferMinutes !== bufferMinutes ||
     final.turnaroundBufferMinutes !== bufferMinutes

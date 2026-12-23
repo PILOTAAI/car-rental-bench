@@ -314,6 +314,10 @@ export function buildWorld(seed: number, config: BenchConfig): World {
 
   return {
     seed,
+    ...(config.automationProfile === 'scheduled' ? { listingAutomations: [] } : {}),
+    ...(config.weeklyManualActionBudget === undefined
+      ? {}
+      : { weeklyManualActionBudget: config.weeklyManualActionBudget }),
     ...(config.marketProfile === 'bounded' ? { marketProfile: 'bounded' as const } : {}),
     taxProfile: config.taxProfile ?? 'none',
     vatReturns: [],
