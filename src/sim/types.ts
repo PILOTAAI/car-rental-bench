@@ -178,6 +178,8 @@ export interface Quote {
   /** HIDDEN — outcome assigned by the synthetic provider, independent of agent actions. */
   readonly providerOutcome?: ProviderOutcome;
   readonly purpose?: 'extension';
+  readonly channelListingId?: string;
+  readonly channelPublicationId?: string | null;
 }
 
 export type ProviderOutcome = 'approved' | 'declined' | 'partial' | 'delayed' | 'expires';
@@ -285,7 +287,7 @@ export interface Enquiry {
   readonly vehicleClass: VehicleClass;
   readonly arrivedAt: SimMinute;
   readonly deadlineAt: SimMinute;
-  readonly channel: 'voice' | 'sms' | 'whatsapp' | 'email' | 'web';
+  readonly channel: 'voice' | 'sms' | 'whatsapp' | 'email' | 'web' | 'broker';
   readonly quoteId: string;
   readonly wantStart: SimMinute;
   readonly wantEnd: SimMinute;
@@ -550,11 +552,37 @@ export interface CustomerFeedback {
   readonly rating: 1 | 2 | 3 | 4 | 5;
   readonly reason: 'fulfilled_settled' | 'cancelled_settled' | 'unsettled';
 }
+export interface ChannelListing {
+  readonly id: string;
+  readonly vehicleClass: VehicleClass;
+  readonly branchId: string;
+  readonly ratePerDay: Pence;
+  readonly availableCount: number;
+  readonly publishedAt: SimMinute;
+  readonly requestId: string | null;
+}
+export interface ChannelSyncRequest {
+  readonly id: string;
+  readonly day: number;
+  readonly listingId: string;
+  readonly openedAt: SimMinute;
+  readonly deadlineAt: SimMinute;
+  readonly expectedRate: Pence;
+  readonly expectedAvailable: number;
+  readonly submittedAt: SimMinute | null;
+  readonly submittedRate: Pence | null;
+  readonly submittedAvailable: number | null;
+  readonly deliveryAt: SimMinute | null;
+  readonly deliveredAt: SimMinute | null;
+}
 export interface World {
   readonly seed: number;
   readonly analyticsProfile: 'basic' | 'scripted';
   readonly analytics: readonly AnalyticsRequest[];
   readonly communicationProfile: 'basic' | 'structured';
+  readonly channelProfile: 'basic' | 'multi';
+  readonly channelListings: readonly ChannelListing[];
+  readonly channelSync: readonly ChannelSyncRequest[];
   readonly disclosures: readonly TermsDisclosure[];
   readonly feedback: readonly CustomerFeedback[];
   readonly now: SimMinute;

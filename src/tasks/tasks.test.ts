@@ -7,10 +7,10 @@ import {
 } from './development.js';
 
 describe('public development tasks', () => {
-  it('contains 108 uniquely identified scenario instances across twenty-seven families', () => {
-    expect(developmentTasks).toHaveLength(108);
-    expect(new Set(developmentTasks.map((t) => t.id)).size).toBe(108);
-    expect(new Set(developmentTasks.map((t) => t.family)).size).toBe(27);
+  it('contains 112 uniquely identified scenario instances across twenty-eight families', () => {
+    expect(developmentTasks).toHaveLength(112);
+    expect(new Set(developmentTasks.map((t) => t.id)).size).toBe(112);
+    expect(new Set(developmentTasks.map((t) => t.family)).size).toBe(28);
   });
   it('rejects an extra unrelated effect even when the requested objective succeeds', async () => {
     const task = developmentTasks.find((t) => t.family === 'communication');

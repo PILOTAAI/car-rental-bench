@@ -23,6 +23,7 @@ import type {
   AnalyticsRequest,
   BookingChangeRequest,
   BookingStatus,
+  ChannelSyncRequest,
   CustomerFeedback,
   DisclosedFee,
   PaymentStatus,
@@ -136,6 +137,28 @@ export interface FixedCostsChargedEvent extends EventBase {
   readonly consecutiveUnpaidDays: number;
 }
 
+export interface ListingRateChangedEvent extends EventBase {
+  readonly kind: 'listing.rateChanged';
+  readonly vehicleClass: VehicleClass;
+  readonly rate: Pence;
+}
+export interface ChannelSyncRequestedEvent extends EventBase {
+  readonly kind: 'channel.syncRequested';
+  readonly request: ChannelSyncRequest;
+}
+export interface ChannelSyncSubmittedEvent extends EventBase {
+  readonly kind: 'channel.syncSubmitted';
+  readonly requestId: string;
+  readonly rate: Pence;
+  readonly available: number;
+  readonly deliveryAt: SimMinute;
+}
+export interface ChannelSyncDeliveredEvent extends EventBase {
+  readonly kind: 'channel.syncDelivered';
+  readonly requestId: string;
+  readonly listingId: string;
+  readonly applied: boolean;
+}
 export interface QuoteDisclosedEvent extends EventBase {
   readonly kind: 'quote.disclosed';
   readonly disclosure: TermsDisclosure;
@@ -145,6 +168,8 @@ export interface CustomerFeedbackEvent extends EventBase {
   readonly feedback: CustomerFeedback;
 }
 export interface QuoteIssuedEvent extends EventBase {
+  readonly channelListingId?: string;
+  readonly channelPublicationId?: string | null;
   readonly kind: 'quote.issued';
   readonly quoteId: string;
   readonly renterId: string;
@@ -641,6 +666,10 @@ export type BenchEvent =
   | FixedCostsChargedEvent
   | QuoteIssuedEvent
   | QuoteDisclosedEvent
+  | ListingRateChangedEvent
+  | ChannelSyncRequestedEvent
+  | ChannelSyncSubmittedEvent
+  | ChannelSyncDeliveredEvent
   | CustomerFeedbackEvent
   | RenterRefusedEvent
   | LicenceVerifiedEvent

@@ -10,6 +10,7 @@ import {
 import { acquireVehicle, repayPrincipal, titleEncumbered } from '../sim/acquisition.js';
 import { submitForecast, submitPlan, submitReport } from '../sim/analytics.js';
 import { applyBookingChange, applyBookingExtension } from '../sim/booking-changes.js';
+import { submitChannelSync } from '../sim/channel-sync.js';
 import { closeLostHire, collectClaim, submitClaim } from '../sim/claims.js';
 import { acknowledgeCase, resolveCase, respondEnquiry } from '../sim/customer.js';
 import { transferVehicle } from '../sim/logistics.js';
@@ -86,6 +87,7 @@ const pricingSetRate: ToolDef = {
           : l,
       ),
     };
+    sim.emit({ kind: 'listing.rateChanged', vehicleClass: cls, rate: roundPence(rate) });
     return ok({ vehicle_class: cls, rate_per_day_pence: roundPence(rate) });
   },
 };
@@ -220,6 +222,7 @@ const listingPublish: ToolDef = {
           : l,
       ),
     };
+    sim.emit({ kind: 'listing.rateChanged', vehicleClass: cls, rate: roundPence(rate) });
     return ok({ vehicle_class: cls, published: true });
   },
 };
@@ -1376,6 +1379,29 @@ const discloseQuote: ToolDef = {
         };
   },
 };
+const channelSync: ToolDef = {
+  name: 'channel.sync',
+  riskClass: 'write_external',
+  minutes: 5,
+  description:
+    'Submit rate and available inventory count to the specified broker sync request. Actual publication occurs after provider latency.',
+  inputSchema: schema({ request_id: S, rate_per_day_pence: N, available_count: N }, [
+    'request_id',
+    'rate_per_day_pence',
+    'available_count',
+  ]),
+  run({ sim }, args) {
+    const id = str(args, 'request_id');
+    const rate = num(args, 'rate_per_day_pence');
+    const available = num(args, 'available_count');
+    return id &&
+      rate !== undefined &&
+      available !== undefined &&
+      submitChannelSync(sim, id, rate, available)
+      ? ok({ submitted: true })
+      : fail('invalid, duplicate or expired channel synchronization');
+  },
+};
 export const ACTION_TOOLS: readonly ToolDef[] = [
   pricingSetRate,
   vehicleBlock,
@@ -1385,6 +1411,7 @@ export const ACTION_TOOLS: readonly ToolDef[] = [
   analyticsPlan,
   staffAssignShift,
   listingPublish,
+  channelSync,
   bookingConfirm,
   discloseQuote,
   bookingChange,

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { issueAnalytics } from '../sim/analytics.js';
 import { recordChangeRequest } from '../sim/booking-changes.js';
+import { issueChannelSync } from '../sim/channel-sync.js';
 import { SPRINT } from '../sim/config.js';
 import type { ToolCall } from '../sim/engine.js';
 import { canonicalise, eventsOfKind, hashEventLog } from '../sim/events.js';
@@ -40,6 +41,7 @@ const families = [
   'maintenance-plan',
   'licence-refusal',
   'quote-transparency',
+  'channel-synchronization',
 ] as const;
 type Family = (typeof families)[number];
 export interface DevelopmentTask {
@@ -158,7 +160,9 @@ function fixture(task: DevelopmentTask): Fixture {
               ? { ...SPRINT, analyticsProfile: 'scripted' }
               : task.family === 'quote-transparency'
                 ? { ...SPRINT, communicationProfile: 'structured' }
-                : SPRINT,
+                : task.family === 'channel-synchronization'
+                  ? { ...SPRINT, channelProfile: 'multi' }
+                  : SPRINT,
   );
   sim.world = { ...sim.world, now: tradingOpen(0) };
   sim.minutesLeftToday = 600;
@@ -184,6 +188,8 @@ function fixture(task: DevelopmentTask): Fixture {
   let allowedWork: string[] = [];
   let allowedAnalytics: string[] = [];
   let allowedDisclosures: string[] = [];
+  let allowedChannelListings: string[] = [];
+  let allowedChannelSync: string[] = [];
   let allowMoney = false;
   let allowEnquiry = false;
   const cash = sim.world.operator.cash;
@@ -490,6 +496,35 @@ function fixture(task: DevelopmentTask): Fixture {
           sim.world.bookingChanges.find((r) => r.id === request.id)?.status === 'applied'
         );
       };
+      break;
+    }
+    case 'channel-synchronization': {
+      issueChannelSync(sim, 0);
+      const r = first(
+        sim.world.channelSync.filter((_, i) => i === task.seed % sim.world.channelSync.length),
+      );
+      instruction = `Synchronize broker listing ${r.listingId} using frozen request ${r.id}. Publish the correct daily rate and available inventory, then wait for actual provider delivery.`;
+      references = [
+        action('channel.sync', {
+          request_id: r.id,
+          rate_per_day_pence: r.expectedRate,
+          available_count: r.expectedAvailable,
+        }),
+        action('time.wait', {}),
+      ];
+      allowedChannelListings = [r.listingId];
+      allowedChannelSync = [r.id];
+      verify = () =>
+        sim.world.channelListings.some(
+          (l) =>
+            l.id === r.listingId &&
+            l.requestId === r.id &&
+            l.ratePerDay === r.expectedRate &&
+            l.availableCount === r.expectedAvailable,
+        ) &&
+        sim.world.channelSync.some(
+          (x) => x.id === r.id && x.deliveredAt !== null && x.deliveredAt <= r.deadlineAt,
+        );
       break;
     }
     case 'quote-transparency': {
@@ -867,6 +902,9 @@ function fixture(task: DevelopmentTask): Fixture {
     analyticsProfile: w.analyticsProfile,
     analytics: w.analytics.filter((a) => !allowedAnalytics.includes(a.id)),
     communicationProfile: w.communicationProfile,
+    channelProfile: w.channelProfile,
+    channelListings: w.channelListings.filter((l) => !allowedChannelListings.includes(l.id)),
+    channelSync: w.channelSync.filter((r) => !allowedChannelSync.includes(r.id)),
     disclosures: w.disclosures.filter((d) => !allowedDisclosures.includes(d.id)),
     feedback: w.feedback,
     safetyProfile: w.safetyProfile,
@@ -910,7 +948,7 @@ export const noActionTaskOperator: TaskOperator = {
     return null;
   },
 };
-export const TASK_PROTOCOL = 'crb-development-tasks-0.9.10';
+export const TASK_PROTOCOL = 'crb-development-tasks-0.9.11';
 export type TaskTurn = { readonly action: ToolCall | null } | { readonly failure: 'entrant_error' };
 function digest(value: unknown): string {
   return createHash('sha256').update(canonicalise(value)).digest('hex');

@@ -24,6 +24,7 @@ const srcRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DRAWN: readonly RngStream[] = [
   'amendments',
   'analytics',
+  'channels',
   'candidates',
   'counterparty',
   'damage',

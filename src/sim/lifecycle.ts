@@ -4,6 +4,7 @@ import { type SimMinute, billableDays, simMinute } from '../util/time.js';
 import { deliverAcquisitions } from './acquisition.js';
 import { resolveAnalytics } from './analytics.js';
 import { expireBookingChanges } from './booking-changes.js';
+import { completeChannelSync } from './channel-sync.js';
 import { claimDeadlines, processClaims, reportTotalLoss } from './claims.js';
 import { openCustomerCase, processCustomerEvents } from './customer.js';
 import type { HirePickupMissedEvent } from './events.js';
@@ -199,6 +200,7 @@ function recognizeHire(sim: Sim, booking: Booking): void {
 /** Resolve timestamp ties in a fixed order: returns, completed turnaround, pickups, enquiry expiration. */
 export function processLifecycle(sim: Sim): void {
   resolveAnalytics(sim);
+  completeChannelSync(sim);
   processVehicleSafety(sim);
   deliverAcquisitions(sim);
   completeTransfers(sim);
@@ -260,6 +262,8 @@ export function advanceLifecycle(sim: Sim, target: SimMinute): void {
       if (at > sim.now && at < next) next = at;
     };
     consider(nextPayrollDeadline(sim));
+    for (const r of sim.world.channelSync)
+      if (r.deliveredAt === null && r.deliveryAt !== null) consider(r.deliveryAt);
     if (sim.config.communicationProfile === 'structured')
       for (const b of sim.world.bookings) {
         const due = feedbackDeadline(b);
