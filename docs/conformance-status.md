@@ -15,7 +15,7 @@ This register records what the current standalone development branches can demon
 | I09 returns and extensions | Partial | Returns at contract timestamps, overdue/no-return and deterministic cleaning readiness; customer-approved equivalent substitution and equal-duration pre-pickup reschedule, including scripted counterparties; duration-changing extension, adjusted payments and richer incident workflows pending |
 | I10 cancellation | Partial | Paid amount, state, due refund and repeated settlement; full addon rules pending |
 | I11 ledger | Partial | Balanced transactions for represented accounts, independently reconciled against events and opening/closing balances; payment-provider and tax lifecycle still pending |
-| I12 resource capacity | Partial | Sale/availability, shift overlap and finite garage service capacity; shared cleaning, staffing and branch capacity pending |
+| I12 resource capacity | Partial | Sale/availability, shift overlap and finite garage service capacity; site parking capacity and opt-in staff-qualified cleaning and handover slots; broader physical workload pending |
 | I13 event clock | Partial | Monotonic minute clock processes pickup, return, cleaning and enquiry expiration in deterministic order, including full horizon and action-time boundaries; general scheduler for payments, vendors and other events pending |
 | I14 RNG | Tested initial scope | Market independent of agent price and per-class/day randomness |
 | I15 atomic command | Partial | Failed command state/log restoration; real checkpoint and external event recovery pending |
@@ -37,7 +37,7 @@ This register records what the current standalone development branches can demon
 | I31 telemetry | Partial | Scripted daily trusted telemetry with exact freshness and branch match, deterministic provider outage, timed manufacturer recall and evidence-bound garage clearance; richer GPS/physical sensor streams and in-hire recall recovery pending |
 | I32 multi-site logistics | Partial | Configurable branches, fixed capacity and site-bound demand and booking, paid time-bound carrier relocation, destination capacity reservation and independent location and journal reconciliation; customer collection/delivery and calibrated routing pending |
 | I33 channels | Partial | Pricing/listing tasks, verified recipients and explicit transactional versus marketing purposes; channel synchronization, campaign attribution and semantic message review pending |
-| I34 workforce | Partial | Bound shift and hours; garage work orders and invoices have capacity, delivery and partial settlement; contracted/actual worked wages accrued and settled once, duplicate hiring rejected; candidate acceptance, performance and workload-to-staff capacity pending |
+| I34 workforce | Partial | Bound shift and hours; garage work orders and invoices have capacity, delivery and partial settlement; contracted/actual worked wages accrued and settled once, duplicate hiring rejected; site-qualified scheduled capacity for cleaning and handover, exact work assignment and completion, WF01 due opportunity coverage; candidate acceptance, performance and richer workloads pending |
 | I35 claims | Partial | Total-loss event, evidence-bound submission and expiry, coverage adjudication, receivable recognition and once-only collection, lost hire closeout and custody release; damage/third-party claims and repair liability adjudication pending |
 | I36 consent | Partial | Synthetic marketing consent, scheduled withdrawal, blocked contact evidence and actual recipient validation; profile-based data permissions and semantic disclosure verification pending |
 | I37 handoffs | Pending | Shared ownership, deadlines and team delegation |
@@ -47,4 +47,4 @@ This register records what the current standalone development branches can demon
 
 ## Development corpus
 
-Eighty-four task instances are generated across twenty-one synthetic families. Tests require each scripted reference to pass, each no-action entrant to fail, and an unrelated side effect to fail the verifier. The tasks are public development variants and have no human-reviewed or protected-test designation. The official task population and operator review remain release gates.
+Eighty-eight task instances are generated across twenty-two synthetic families. Tests require each scripted reference to pass, each no-action entrant to fail, and an unrelated side effect to fail the verifier. The tasks are public development variants and have no human-reviewed or protected-test designation. The official task population and operator review remain release gates.

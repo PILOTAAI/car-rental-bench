@@ -355,6 +355,7 @@ export interface Shift {
 
 export interface Staff {
   readonly id: string;
+  readonly branchId: string;
   readonly displayName: string;
   readonly role: StaffRole;
   readonly hourlyRate: Pence;
@@ -366,6 +367,22 @@ export interface Staff {
   readonly workingTimeOptOut: boolean;
   readonly optOutRecordedAt?: SimMinute;
   readonly shifts: readonly Shift[];
+}
+
+export interface PhysicalWork {
+  readonly id: string;
+  readonly kind: 'cleaning' | 'handover';
+  readonly bookingId: string;
+  readonly vehicleId: string;
+  readonly branchId: string;
+  readonly requestedAt: SimMinute;
+  readonly dueAt: SimMinute;
+  readonly durationMinutes: number;
+  readonly staffId: string | null;
+  readonly startedAt: SimMinute | null;
+  readonly completionAt: SimMinute | null;
+  readonly completedAt: SimMinute | null;
+  readonly status: 'queued' | 'in_progress' | 'completed' | 'missed';
 }
 
 export interface PayrollAccrual {
@@ -481,6 +498,8 @@ export interface World {
   readonly listings: readonly Listing[];
   readonly renters: readonly Renter[];
   readonly staff: readonly Staff[];
+  readonly workforceProfile: 'basic' | 'scheduled';
+  readonly physicalWork: readonly PhysicalWork[];
   readonly payrollThroughDay: number;
   readonly payrollAccruals: readonly PayrollAccrual[];
   readonly vendors: readonly Vendor[];

@@ -28,6 +28,7 @@ export interface BenchConfig {
   readonly mode: CounterpartyMode;
   readonly paymentProfile: 'instant' | 'scripted';
   readonly safetyProfile: 'basic' | 'scripted';
+  readonly workforceProfile: 'basic' | 'scheduled';
 }
 
 export const SPRINT: BenchConfig = {
@@ -46,6 +47,7 @@ export const SPRINT: BenchConfig = {
   mode: 'D',
   paymentProfile: 'instant',
   safetyProfile: 'basic',
+  workforceProfile: 'basic',
 };
 
 export const SEASON: BenchConfig = {
@@ -67,6 +69,8 @@ export function configForDays(days: number): BenchConfig {
 export function validateConfig(config: BenchConfig): void {
   if (config.mode !== 'D' || !config.name || config.name.length > 64)
     throw Error('unsupported configuration');
+  if (!['basic', 'scheduled'].includes(config.workforceProfile))
+    throw Error('unknown workforce profile');
   if (!['basic', 'scripted'].includes(config.safetyProfile)) throw Error('unknown safety profile');
   if (!['instant', 'scripted'].includes(config.paymentProfile))
     throw Error('unknown payment profile');

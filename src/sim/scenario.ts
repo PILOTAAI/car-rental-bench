@@ -264,8 +264,9 @@ function buildStaff(rng: Rng, config: BenchConfig): Staff[] {
   for (let i = 0; i < config.staffCount; i += 1) {
     staff.push({
       id: `stf-${i + 1}`,
+      branchId: `branch-${(i % config.branchCount) + 1}`,
       displayName: `Staff ${i + 1}`,
-      role: roles[i % roles.length] ?? 'cleaner',
+      role: roles[Math.floor(i / config.branchCount) % roles.length] ?? 'cleaner',
       hourlyRate: roundPence(1_280 + rng.next() * 260),
       ageBand: '25-69',
       contractedHours: 20,
@@ -355,6 +356,8 @@ export function buildWorld(seed: number, config: BenchConfig): World {
     })),
     renters: buildRenters(renterRng, config, now),
     staff,
+    workforceProfile: config.workforceProfile,
+    physicalWork: [],
     payrollThroughDay: -1,
     payrollAccruals: [],
     vendors,

@@ -22,11 +22,11 @@ describe('tool surface', () => {
         "byClass": {
           "financial": 13,
           "identity_legal": 3,
-          "read": 18,
+          "read": 19,
           "write_external": 13,
           "write_internal": 6,
         },
-        "total": 53,
+        "total": 54,
       }
     `);
   });

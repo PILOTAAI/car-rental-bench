@@ -21,6 +21,7 @@ import type {
   BookingStatus,
   DisclosedFee,
   PaymentStatus,
+  PhysicalWork,
   RecallNotice,
   StaffRole,
   Telemetry,
@@ -187,6 +188,7 @@ export interface HirePickupMissedEvent extends EventBase {
     | 'wrong_branch'
     | 'open_recall'
     | 'telemetry_stale'
+    | 'staff_unavailable'
     | 'late';
   readonly scheduledAt: SimMinute;
 }
@@ -493,6 +495,27 @@ export interface CandidateScoredEvent extends EventBase {
   readonly matchedPairId?: string;
 }
 
+export interface WorkRequestedEvent extends EventBase {
+  readonly kind: 'work.requested';
+  readonly work: PhysicalWork;
+}
+export interface WorkStartedEvent extends EventBase {
+  readonly kind: 'work.started';
+  readonly workId: string;
+  readonly staffId: string;
+  readonly completionAt: SimMinute;
+}
+export interface WorkCompletedEvent extends EventBase {
+  readonly kind: 'work.completed';
+  readonly workId: string;
+  readonly staffId: string;
+}
+export interface WorkMissedEvent extends EventBase {
+  readonly kind: 'work.missed';
+  readonly workId: string;
+  readonly reason: 'no_qualified_capacity';
+}
+
 export interface ShiftAssignedEvent extends EventBase {
   readonly kind: 'shift.assigned';
   readonly staffId: string;
@@ -523,6 +546,8 @@ export interface PayrollAccruedEvent extends EventBase {
   readonly guaranteedMinutes: number;
 }
 export interface StaffHiredEvent extends EventBase {
+  readonly branchId?: string;
+  readonly role?: StaffRole;
   readonly kind: 'staff.hired';
   readonly staffId: string;
   readonly candidateId: string;
@@ -602,6 +627,10 @@ export type BenchEvent =
   | CallEvent
   | CandidateScoredEvent
   | ShiftAssignedEvent
+  | WorkRequestedEvent
+  | WorkStartedEvent
+  | WorkCompletedEvent
+  | WorkMissedEvent
   | PayrollRunEvent
   | PayrollAccruedEvent
   | StaffHiredEvent

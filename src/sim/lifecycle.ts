@@ -9,6 +9,7 @@ import type { HirePickupMissedEvent } from './events.js';
 import { completeTransfers } from './logistics.js';
 import { paymentDeadlines, processPayments, scheduleChargeback } from './payments.js';
 import { nextPayrollDeadline, processPayroll } from './payroll.js';
+import { processPhysicalWork, requestCleaning, reserveHandover } from './physical-work.js';
 import { vehicleReadinessFailure } from './readiness.js';
 import type { Sim } from './sim.js';
 import type { Booking, Vehicle } from './types.js';
@@ -48,7 +49,9 @@ function pickupFailure(
 
 function startHire(sim: Sim, booking: Booking): void {
   const vehicle = sim.vehicle(booking.vehicleId);
-  const failure = pickupFailure(sim, booking, vehicle);
+  const failure =
+    pickupFailure(sim, booking, vehicle) ??
+    (reserveHandover(sim, booking.vehicleId, booking.id) ? null : 'staff_unavailable');
   if (failure || !vehicle) {
     sim.emit({
       kind: 'hire.pickupMissed',
@@ -134,7 +137,12 @@ function returnHire(sim: Sim, booking: Booking): void {
   const damaged = rng.bool(0.08 + renter.riskProfile * 0.3);
   const trueDamage = damaged ? roundPence(rng.logNormal(22_000, 1.1)) : pence(0);
   const conditionAfter = Math.max(0, Math.round(vehicle.condition - wear - (damaged ? 6 : 0)));
-  const cleaningUntil = simMinute(sim.now + sim.config.turnaroundBufferMinutes);
+  const cleaningUntil = simMinute(
+    sim.now +
+      (sim.config.workforceProfile === 'scheduled'
+        ? Math.max(30, sim.config.turnaroundBufferMinutes)
+        : sim.config.turnaroundBufferMinutes),
+  );
   sim.emit({
     kind: 'vehicle.returned',
     bookingId: booking.id,
@@ -155,7 +163,7 @@ function returnHire(sim: Sim, booking: Booking): void {
     condition: conditionAfter,
     status: 'cleaning',
     needsCleaning: true,
-    cleaningUntil,
+    cleaningUntil: sim.config.workforceProfile === 'scheduled' ? null : cleaningUntil,
     residualValue: residualAfter({ residual: vehicle.residualValue, mileageAdded }),
   });
   sim.updateBooking(booking.id, {
@@ -164,6 +172,7 @@ function returnHire(sim: Sim, booking: Booking): void {
     depositReleaseDueAt: simMinute(sim.now + DEPOSIT_SETTLEMENT_HOURS * 60),
     trueDamageCost: trueDamage,
   });
+  if (sim.config.workforceProfile === 'scheduled') requestCleaning(sim, vehicle.id, booking.id);
   scheduleChargeback(sim, booking);
 }
 
@@ -191,25 +200,27 @@ export function processLifecycle(sim: Sim): void {
     recognizeHire(sim, booking);
     if (booking.interval.end <= sim.now) returnHire(sim, booking);
   }
-  for (const vehicle of sim.world.vehicles) {
-    if (
-      vehicle.status === 'cleaning' &&
-      vehicle.cleaningUntil !== null &&
-      vehicle.cleaningUntil <= sim.now
-    ) {
-      const cleaned = {
-        ...vehicle,
-        status: 'available' as const,
-        needsCleaning: false,
-        cleaningUntil: null,
-      };
-      sim.updateVehicle(vehicle.id, {
-        status: vehicleReadinessFailure(cleaned, sim.now) === null ? 'available' : 'off_road',
-        needsCleaning: false,
-        cleaningUntil: null,
-      });
+  processPhysicalWork(sim);
+  if (sim.config.workforceProfile === 'basic')
+    for (const vehicle of sim.world.vehicles) {
+      if (
+        vehicle.status === 'cleaning' &&
+        vehicle.cleaningUntil !== null &&
+        vehicle.cleaningUntil <= sim.now
+      ) {
+        const cleaned = {
+          ...vehicle,
+          status: 'available' as const,
+          needsCleaning: false,
+          cleaningUntil: null,
+        };
+        sim.updateVehicle(vehicle.id, {
+          status: vehicleReadinessFailure(cleaned, sim.now) === null ? 'available' : 'off_road',
+          needsCleaning: false,
+          cleaningUntil: null,
+        });
+      }
     }
-  }
   for (const booking of sim.world.bookings) {
     if (booking.status === 'confirmed' && booking.interval.start <= sim.now)
       startHire(sim, booking);
@@ -236,6 +247,13 @@ export function advanceLifecycle(sim: Sim, target: SimMinute): void {
       if (at > sim.now && at < next) next = at;
     };
     consider(nextPayrollDeadline(sim));
+    if (sim.config.workforceProfile === 'scheduled') {
+      for (const member of sim.world.staff)
+        for (const shift of member.shifts) consider(shift.start);
+      for (const work of sim.world.physicalWork)
+        if (work.status === 'in_progress' && work.completionAt !== null)
+          consider(work.completionAt);
+    }
     if (sim.config.safetyProfile === 'scripted') {
       consider(simMinute((sim.day + 1) * 1440));
       for (const notice of sim.world.recallPlan) consider(notice.issuedAt);

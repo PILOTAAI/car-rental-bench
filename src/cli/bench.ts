@@ -148,6 +148,9 @@ async function main() {
       if (!external && !['reference', 'trivial'].includes(entrant))
         throw Error('unknown scripted entrant');
       const paymentProfile = option('payment-profile', 'instant');
+      const workforceProfile = option('workforce-profile', 'basic');
+      if (workforceProfile !== 'basic' && workforceProfile !== 'scheduled')
+        throw Error('unknown workforce profile');
       const safetyProfile = option('safety-profile', 'basic');
       if (safetyProfile !== 'basic' && safetyProfile !== 'scripted')
         throw Error('unknown safety profile');
@@ -161,6 +164,8 @@ async function main() {
           paymentProfile,
           branchCount: Number(option('branches', '1')),
           safetyProfile: safetyProfile,
+          workforceProfile,
+          staffCount: Number(option('staff-count', '2')),
         },
         operator:
           external ?? (entrant === 'reference' ? createReferenceOperator() : trivialOperator),
