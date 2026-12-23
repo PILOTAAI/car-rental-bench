@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 import { createReferenceOperator, trivialOperator } from '../operators/index.js';
 import {
   type RobustnessBundle,
@@ -220,7 +221,8 @@ export async function createDevelopmentPilot(directory: string): Promise<Develop
   for (const name of entrantNames) {
     const reference = name === 'reference';
     const records: TaskAttempt[] = [];
-    for (const task of developmentTasks)
+    for (const task of developmentTasks) {
+      await setImmediate();
       for (let attempt = 1; attempt <= ATTEMPTS; attempt++)
         records.push(
           await runTask(
@@ -229,6 +231,7 @@ export async function createDevelopmentPilot(directory: string): Promise<Develop
             attempt,
           ),
         );
+    }
     const taskBundle: TaskPopulationBundle = {
       schemaVersion: 1,
       tasks: developmentTasks,
