@@ -193,3 +193,15 @@ crb team-provider-verify --bundle ./metered-team.json
 ```
 
 Every role receives only its allowed controls and allocated business tool descriptor. The verifier independently replays the entire team and simulator, binds each role to its provider configuration and trace, recomputes native metering, rejects duplicate requests across roles and counts unused roles at zero cost. It reports requests, tokens, estimated microdollars and USD by model and role, total cost per business action and completed work item, and retains metered identity or observed-budget breaches as rejected results. The preallocated budgets stop new requests once exhausted; an unexpectedly large response can breach an observed token or estimated-cost ceiling and is retained as a rejected observation. Use independently enforced provider spend controls and reconciled provider billing for actual cost and official EFF01 evidence. Tests use synthetic responses; no claim of live multi-role model performance follows from these controls.
+
+
+### Seasonal scripted multi-role control
+
+Run the canonical reference operator through the Operations team roles for the same business configuration and seed. The coordinator delegates each intended business action, specialists explicitly acknowledge, execute and complete or close failed work using the authoritative receipt. A failed work item is terminal and cannot satisfy a dependent assignment. The seeded reference behavior is preserved across day boundaries; it uses the same simulated money, fleet, customer and event clock as the single reference operator.
+
+```sh
+crb team-reference-run --days 365 --seed 42 --output ./season-team.json
+crb team-operations-verify --bundle ./season-team.json
+```
+
+The scripted control is marked as a distinct scripted entrant with zero model inference. It retains actual bankruptcy, action exhaustion and unsuccessful work if observed, and offers a regression check for business-trajectory parity and long-horizon coordination. The Operations team evidence protocol is now `crb-development-operations-team-0.2`, which includes receipt days and explicit failed-work states. Earlier `0.1` evidence remains associated with the earlier pinned evaluator source.

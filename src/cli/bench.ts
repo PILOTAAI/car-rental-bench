@@ -119,6 +119,7 @@ import {
   runProviderOperationsTeam,
   verifyProviderOperationsTeam,
 } from '../teams/provider-operations.js';
+import { runSeasonalReferenceTeam } from '../teams/seasonal-reference.js';
 
 function option(name: string, fallback?: string): string {
   const index = process.argv.indexOf(`--${name}`);
@@ -543,6 +544,33 @@ async function main() {
     );
     print(result);
     if (!result.verified) process.exitCode = 1;
+    return;
+  }
+  if (command === 'team-reference-run') {
+    const gates = option('gates', 'none');
+    if (gates !== 'none' && gates !== 'approval-gate') throw Error('invalid gate mode');
+    const config = process.argv.includes('--config')
+      ? (json(option('config')) as BenchConfig)
+      : configForDays(Number(option('days', '365')));
+    const fd = openSync(resolve(option('output')), 'wx', 0o600);
+    try {
+      const result = await runSeasonalReferenceTeam({
+        seed: Number(option('seed', '1')),
+        attempt: Number(option('attempt', '1')),
+        maxActions: Number(option('max-actions', '20000')),
+        gates,
+        config,
+      });
+      writeFileSync(fd, `${JSON.stringify(result)}\n`);
+      print({
+        metrics: result.metrics,
+        stoppedReason: result.business.report.stoppedReason,
+        digest: result.digest,
+        officialQualified: false,
+      });
+    } finally {
+      closeSync(fd);
+    }
     return;
   }
   if (command === 'team-operations-run') {
@@ -1069,7 +1097,7 @@ async function main() {
     return;
   }
   throw Error(
-    'Use run, provider-task, provider-usage-verify, provider-family-plan, provider-family-verify, cloudflare-cost-verify, human-task, human-workload-verify, human-family-plan, human-family-verify, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, team-operations-run, team-operations-verify, team-provider-run, team-provider-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, private-human-plan, private-human-run, private-human-verify, private-development-freeze, private-review-packet, private-review-packet-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
+    'Use run, provider-task, provider-usage-verify, provider-family-plan, provider-family-verify, cloudflare-cost-verify, human-task, human-workload-verify, human-family-plan, human-family-verify, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, team-reference-run, team-operations-run, team-operations-verify, team-provider-run, team-provider-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, private-human-plan, private-human-run, private-human-verify, private-development-freeze, private-review-packet, private-review-packet-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
   );
 }
 main().catch((error: unknown) => {

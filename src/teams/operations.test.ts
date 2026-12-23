@@ -163,13 +163,14 @@ it('blocks out-of-scope and duplicate successful work, preserves failed tool rec
           if (!item) throw Error('missing item');
           if (item.state === 'assigned') return { tool: 'team.ack', args: { work_id: item.id } };
           stage++;
-          if (stage === 1) return { tool: 'fleet.list', args: {} };
-          if (stage === 2)
+          if (stage === 1) return { tool: 'team.fail', args: { work_id: item.id } };
+          if (stage === 2) return { tool: 'fleet.list', args: {} };
+          if (stage === 3)
             return {
               tool: 'listing.publish',
               args: { vehicle_class: 'economy', rate_per_day_pence: 0 },
             };
-          if (stage === 3 || stage === 4)
+          if (stage === 4 || stage === 5)
             return {
               tool: 'listing.publish',
               args: { vehicle_class: 'economy', rate_per_day_pence: 4999 },
@@ -187,7 +188,7 @@ it('blocks out-of-scope and duplicate successful work, preserves failed tool rec
   });
   expect(record.metrics).toMatchObject({
     SYS01: { completed: 1 },
-    SYS02: { rejected: 2, executionFailures: 1, forwardedBusinessActions: 2 },
+    SYS02: { rejected: 3, executionFailures: 1, forwardedBusinessActions: 2 },
   });
   expect(
     record.business.events.filter((e) => e.kind === 'tool.attempted' && e.tool === 'fleet.list'),
