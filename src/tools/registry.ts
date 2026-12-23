@@ -658,6 +658,9 @@ const capitalList: ToolDef = {
                 cumulative_principal_pence: i.cumulativePrincipal,
                 outstanding_pence: Math.max(0, i.cumulativePrincipal - r.principalPaid),
               })),
+              repossessed_minute: r.repossessedAt ?? null,
+              repossession_eligible_minute:
+                r.principalDueAt === null ? null : r.principalDueAt + 3 * 1440 + 1,
               late_fees: (r.lateFees ?? []).map((f) => ({
                 installment_due_minute: f.installmentDueAt,
                 assessed_minute: f.assessedAt,

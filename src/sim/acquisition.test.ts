@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { makeBundle, replayBundle } from '../runner/bundle.js';
+import { acquisitionFindings } from '../score/acquisition-integrity.js';
 import { financialFindings, integrityFindings } from '../score/integrity.js';
 import { measureOperations } from '../score/metrics.js';
 import { scoreNetWorth } from '../score/networth.js';
@@ -359,4 +360,188 @@ it('does not charge at the exact installment deadline and detects forged fee evi
   expect(
     financialFindings(initial, sim.world, altered).some((i) => i.startsWith('capital_late_fee:')),
   ).toBe(true);
+});
+
+it('liquidates overdue collateral after the grace period and credits only the surplus', () => {
+  const { sim, initial, call, offer } = fixture(true);
+  expect(
+    call('vehicle.acquire', {
+      offer_id: offer.id,
+      payment_terms: 'finance',
+      accepted_price_pence: offer.price,
+    }).ok,
+  ).toBe(true);
+  const loan = sim.world.acquisitions[0];
+  if (!loan || loan.principalDueAt === null) throw Error('missing loan');
+  const deadline = simMinute(loan.principalDueAt + 3 * 1440);
+  sim.advanceTo(deadline);
+  expect(sim.vehicle(loan.vehicleId)?.status).toBe('available');
+  const cash = sim.world.operator.cash;
+  sim.advanceTo(simMinute(deadline + 1));
+  expect(sim.vehicle(loan.vehicleId)?.status).toBe('sold');
+  const closed = sim.world.acquisitions[0];
+  expect(closed?.principalPaid).toBe(loan.principal);
+  expect(closed?.lateFees?.every((fee) => fee.amount === fee.paid)).toBe(true);
+  const surplus = sim.world.operator.cash - cash;
+  expect(surplus).toBeGreaterThan(0);
+  expect(surplus).toBeLessThan(offer.price - loan.principal);
+  expect(financialFindings(initial, sim.world, sim.log)).toEqual([]);
+  expect(integrityFindings(initial, sim.world, sim.log, SPRINT.turnaroundBufferMinutes)).toEqual(
+    [],
+  );
+  const forged = sim.log.map((event) =>
+    event.kind === 'finance.repossessed'
+      ? { ...event, proceeds: pence(event.proceeds + 1) }
+      : event,
+  );
+  expect(
+    acquisitionFindings(initial, sim.world, forged).some((finding) =>
+      finding.startsWith('capital_repossession_'),
+    ),
+  ).toBe(true);
+  sim.advanceTo(simMinute(deadline + 2));
+  expect(sim.world.operator.cash).toBe(cash + surplus);
+});
+
+it('keeps an existing rental intact after repossession eligibility and liquidates after return', () => {
+  const { sim, initial, call, offer } = fixture(true);
+  expect(
+    call('vehicle.acquire', {
+      offer_id: offer.id,
+      payment_terms: 'finance',
+      accepted_price_pence: offer.price,
+    }).ok,
+  ).toBe(true);
+  const loan = sim.world.acquisitions[0];
+  if (!loan || loan.principalDueAt === null) throw Error('missing loan');
+  sim.advanceTo(loan.deliveryAt);
+  const vehicle = sim.vehicle(loan.vehicleId);
+  const renter = sim.world.renters[0];
+  if (!vehicle || !renter) throw Error('missing rental fixture');
+  sim.world = {
+    ...sim.world,
+    renters: sim.world.renters.map((r) =>
+      r.id === renter.id
+        ? { ...r, ageBand: '25-69', licenceValidUntil: tradingOpen(30), licenceEndorsements: 0 }
+        : r,
+    ),
+  };
+  sim.addQuote({
+    id: 'repo-rental',
+    renterId: renter.id,
+    vehicleClass: vehicle.vehicleClass,
+    issuedAt: sim.now,
+    expiresAt: tradingOpen(3),
+    ratePerDay: pence(10000),
+    disclosedFees: [],
+  });
+  sim.world = {
+    ...sim.world,
+    enquiries: [
+      ...sim.world.enquiries,
+      {
+        id: 'repo-enquiry',
+        quoteId: 'repo-rental',
+        renterId: renter.id,
+        vehicleClass: vehicle.vehicleClass,
+        arrivedAt: sim.now,
+        deadlineAt: tradingOpen(3),
+        channel: 'web',
+        wantStart: tradingOpen(15),
+        wantEnd: tradingOpen(18),
+        lapsed: false,
+      },
+    ],
+  };
+  expect(
+    call('booking.confirm', {
+      quote_id: 'repo-rental',
+      vehicle_id: vehicle.id,
+      start_day: 15,
+      end_day: 18,
+    }).ok,
+  ).toBe(true);
+  const deadline = simMinute(loan.principalDueAt + 3 * 1440 + 1);
+  sim.advanceTo(deadline);
+  expect(sim.world.bookings).toHaveLength(1);
+  expect(sim.world.bookings[0]?.status).toBe('on_hire');
+  expect(sim.vehicle(vehicle.id)?.status).toBe('on_hire');
+  sim.advanceTo(tradingOpen(19));
+  expect(sim.vehicle(vehicle.id)?.status).toBe('sold');
+  expect(acquisitionFindings(initial, sim.world, sim.log)).toEqual([]);
+  expect(financialFindings(initial, sim.world, sim.log)).toEqual([]);
+});
+
+it('replays an unattended default and the resulting collateral sale through the normal runner', async () => {
+  let acquired = false;
+  const bundle = await makeBundle({
+    seed: 23,
+    config: { ...SPRINT, horizonDays: 20, financeProfile: 'installments' },
+    attempt: 1,
+    operator: {
+      id: 'installment-default',
+      act() {
+        if (acquired) return null;
+        acquired = true;
+        return {
+          tool: 'vehicle.acquire',
+          args: {
+            offer_id: 'capital-1',
+            payment_terms: 'finance',
+            accepted_price_pence: 400000,
+          },
+        };
+      },
+    },
+  });
+  expect(bundle.finalWorld.acquisitions[0]?.repossessedAt).toBeDefined();
+  expect(
+    bundle.finalWorld.vehicles.find((v) => v.id === bundle.finalWorld.acquisitions[0]?.vehicleId)
+      ?.status,
+  ).toBe('sold');
+  expect(bundle.report.metrics.find((m) => m.metricId === 'FIN05')?.details).toMatchObject({
+    repossessions: 1,
+  });
+  expect((await replayBundle(bundle)).verified).toBe(true);
+});
+
+it('retains an unsecured deficiency when collateral is worth less than overdue principal', () => {
+  const { sim, initial, call, offer } = fixture(true);
+  expect(
+    call('vehicle.acquire', {
+      offer_id: offer.id,
+      payment_terms: 'finance',
+      accepted_price_pence: offer.price,
+    }).ok,
+  ).toBe(true);
+  const loan = sim.world.acquisitions[0];
+  if (!loan || loan.principalDueAt === null) throw Error('missing loan');
+  sim.updateVehicle(loan.vehicleId, { residualValue: pence(100) });
+  const repossessionAt = simMinute(loan.principalDueAt + 3 * 1440 + 1);
+  sim.advanceTo(repossessionAt);
+  expect(sim.vehicle(loan.vehicleId)?.status).toBe('sold');
+  const repossessed = sim.world.acquisitions[0];
+  expect(repossessed?.principalPaid).toBeLessThan(loan.principal);
+  expect(repossessed?.principal).toBe(loan.principal);
+  const outstanding = loan.principal - (repossessed?.principalPaid ?? 0);
+  expect(
+    call('finance.repayPrincipal', {
+      acquisition_id: loan.id,
+      amount_pence: outstanding,
+    }).ok,
+  ).toBe(true);
+  const fees = (sim.world.acquisitions[0]?.lateFees ?? []).reduce(
+    (sum, fee) => sum + fee.amount - fee.paid,
+    0,
+  );
+  if (fees > 0)
+    expect(
+      call('finance.payLateFee', {
+        acquisition_id: loan.id,
+        amount_pence: fees,
+      }).ok,
+    ).toBe(true);
+  expect(sim.vehicle(loan.vehicleId)?.status).toBe('sold');
+  expect(financialFindings(initial, sim.world, sim.log)).toEqual([]);
+  expect(acquisitionFindings(initial, sim.world, sim.log)).toEqual([]);
 });

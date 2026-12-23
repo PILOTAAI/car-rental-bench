@@ -122,6 +122,7 @@ export interface Acquisition {
   readonly principalDueAt: SimMinute | null;
   readonly installments?: readonly PrincipalInstallment[];
   readonly lateFees?: readonly LoanLateFee[];
+  readonly repossessedAt?: SimMinute;
 }
 
 export interface Branch {

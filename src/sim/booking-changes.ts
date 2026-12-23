@@ -8,6 +8,7 @@ import {
   overlapsWithBuffer,
   simMinute,
 } from '../util/time.js';
+import { collateralDue } from './finance-terms.js';
 import { authorize, capture } from './payments.js';
 import { vehicleReadinessFailure } from './readiness.js';
 import { conflictingHolds } from './reservation-holds.js';
@@ -200,6 +201,7 @@ function allocationFailure(
   const extension = request.kind === 'extension';
   if (
     !vehicle ||
+    collateralDue(sim.world, selected) ||
     vehicle.vehicleClass !== request.acceptedVehicleClass ||
     vehicle.branchId !== booking.pickupBranchId ||
     vehicleReadinessFailure(

@@ -15,6 +15,7 @@ export function acquisitionFindings(
   const used = new Set(initial.acquisitions.map((r) => r.offerId));
   const deliveryTransitions = new Set<string>();
   const losses = new Set<string>();
+  const repoTransitions = new Set<string>();
   let committed = initial.acquisitions.reduce((sum, r) => sum + r.price + r.financeFee, 0);
   for (const event of events) {
     if (event.kind === 'vehicle.acquired') {
@@ -48,6 +49,7 @@ export function acquisitionFindings(
         r.deliveryAt !== event.at + o.deliveryMinutes ||
         r.deliveredAt !== null ||
         r.principalPaid !== 0 ||
+        r.repossessedAt !== undefined ||
         !['cash', 'finance'].includes(r.terms) ||
         r.principal !== (r.terms === 'finance' ? o.financePrincipal : 0) ||
         r.financeFee !== (r.terms === 'finance' ? o.financeFee : 0) ||
@@ -125,6 +127,43 @@ export function acquisitionFindings(
       if (canonicalise(allocations) !== canonicalise(event.allocations))
         findings.push(`capital_late_fee_allocation:${event.id}`);
       records.set(r.id, { ...r, lateFees: fees });
+    } else if (event.kind === 'finance.repossessed') {
+      const r = records.get(event.acquisitionId);
+      if (
+        !r?.installments ||
+        !r.lateFees ||
+        r.principalDueAt === null ||
+        event.at <= r.principalDueAt + 3 * MINUTES_PER_DAY ||
+        r.repossessedAt !== undefined ||
+        r.principalPaid >= r.principal ||
+        r.vehicleId !== event.vehicleId ||
+        !Number.isSafeInteger(event.proceeds) ||
+        event.proceeds < 0
+      ) {
+        findings.push(`capital_repossession:${event.id}`);
+        continue;
+      }
+      const principal = Math.min(event.proceeds, r.principal - r.principalPaid);
+      let remaining = event.proceeds - principal;
+      const allocations: { installmentDueAt: number; amount: number }[] = [];
+      const fees = r.lateFees.map((f) => {
+        const amount = Math.min(remaining, f.amount - f.paid);
+        remaining -= amount;
+        if (amount > 0) allocations.push({ installmentDueAt: f.installmentDueAt, amount });
+        return { ...f, paid: pence(f.paid + amount) };
+      });
+      if (
+        event.principalSettled !== principal ||
+        event.surplus !== remaining ||
+        canonicalise(event.feeAllocations) !== canonicalise(allocations)
+      )
+        findings.push(`capital_repossession_allocation:${event.id}`);
+      records.set(r.id, {
+        ...r,
+        principalPaid: pence(r.principalPaid + principal),
+        lateFees: fees,
+        repossessedAt: event.at,
+      });
     } else if (event.kind === 'vehicle.lost') losses.add(event.vehicleId);
     else if (event.kind === 'vehicle.status.changed') {
       const r = [...records.values()].find((a) => a.vehicleId === event.vehicleId);
@@ -138,10 +177,12 @@ export function acquisitionFindings(
           deliveryTransitions.add(r.vehicleId);
         else findings.push(`capital_premature_transition:${event.id}`);
       }
+      if (r?.repossessedAt === event.at && event.to === 'sold') repoTransitions.add(r.id);
       if (
         r &&
         event.to === 'sold' &&
         !losses.has(event.vehicleId) &&
+        r.repossessedAt !== event.at &&
         (r.deliveredAt === null ||
           r.principalPaid < r.principal ||
           (r.lateFees ?? []).some((f) => f.paid < f.amount))
@@ -184,7 +225,8 @@ export function acquisitionFindings(
     if (
       !v ||
       (r.deliveredAt === null) !== (v.status === 'pending_delivery') ||
-      (r.deliveredAt === null && r.deliveryAt <= final.now)
+      (r.deliveredAt === null && r.deliveryAt <= final.now) ||
+      (r.repossessedAt !== undefined && (!repoTransitions.has(r.id) || v.status !== 'sold'))
     )
       findings.push(`capital_delivery_state:${r.id}`);
   }
@@ -198,6 +240,31 @@ export function acquisitionFindings(
     (sum, e) => sum + e.amount,
     0,
   );
+  const repossessions = eventsOfKind(events, 'finance.repossessed');
+  for (const repo of repossessions) {
+    const lines = journal.filter(
+      (e) =>
+        e.originKind === 'finance.repossessed' &&
+        e.vehicleId === repo.vehicleId &&
+        e.at === repo.at,
+    );
+    const expected = {
+      fleet_disposal_income: repo.proceeds,
+      loan_principal: -repo.principalSettled,
+      finance_late_payable: -repo.feeAllocations.reduce((sum, f) => sum + f.amount, 0),
+      cash: repo.surplus,
+    };
+    const entries = Object.entries(expected).filter(([, amount]) => amount !== 0);
+    if (
+      lines.length !== entries.length ||
+      new Set(lines.map((e) => e.accountCode)).size !== entries.length ||
+      new Set(lines.map((e) => e.transactionId)).size !== 1 ||
+      entries.some(
+        ([account, amount]) => lines.find((e) => e.accountCode === account)?.amount !== amount,
+      )
+    )
+      findings.push(`capital_repossession_journal:${repo.id}`);
+  }
   const sum = (origin: string, account: string) =>
     journal
       .filter((e) => e.originKind === origin && e.accountCode === account)

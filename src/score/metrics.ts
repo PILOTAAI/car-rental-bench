@@ -454,6 +454,7 @@ export function measureOperations(
         'finance.principalPaid',
         'finance.lateFeeAccrued',
         'finance.lateFeePaid',
+        'finance.repossessed',
       ].includes(e.kind),
     )
     .map((e) => e.id);
@@ -487,7 +488,11 @@ export function measureOperations(
     (r.lateFees ?? []).map((f) => ({ ...f, acquisitionId: r.id })),
   );
   const dueLateFees = lateFees.filter((f) => f.payableAt <= windowEnd);
-  const feePayments = eventsOfKind(events, 'finance.lateFeePaid');
+  const repossessions = eventsOfKind(events, 'finance.repossessed');
+  const feePayments = [
+    ...eventsOfKind(events, 'finance.lateFeePaid'),
+    ...repossessions.map((e) => ({ ...e, allocations: e.feeAllocations })),
+  ];
   const timelyLateFees = dueLateFees.filter(
     (f) =>
       feePayments
@@ -527,10 +532,16 @@ export function measureOperations(
               lateFeesOutstanding: lateFees.reduce((sum, f) => sum + f.amount - f.paid, 0),
               dueLateFees: dueLateFees.length,
               timelyLateFees: timelyLateFees.length,
+              repossessions: repossessions.length,
+              collateralProceeds: repossessions.reduce((sum, e) => sum + e.proceeds, 0),
+              collateralPrincipalSettled: repossessions.reduce(
+                (sum, e) => sum + e.principalSettled,
+                0,
+              ),
             }
           : {}),
         scope: world.financeProfile
-          ? 'synthetic fixed-fee principal installments and one assessed charge per missed tranche; broader capital policies pending'
+          ? 'synthetic fixed-fee principal installments, missed tranche charges and lender collateral liquidation; empirical terms pending'
           : 'synthetic seller capital limit, cash and fixed-term financed acquisitions; broader budgets and amortizing loans pending',
       },
     );

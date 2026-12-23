@@ -1,5 +1,6 @@
 import { pence } from '../util/money.js';
 import { simMinute } from '../util/time.js';
+import { collateralDue } from './finance-terms.js';
 import { vehicleReadinessFailure } from './readiness.js';
 import { activeHolds } from './reservation-holds.js';
 import type { Sim } from './sim.js';
@@ -26,6 +27,7 @@ export function transferVehicle(sim: Sim, vehicleId: string, toBranchId: string)
     !from ||
     to.id === from.id ||
     v.status !== 'available' ||
+    collateralDue(sim.world, vehicleId) ||
     vehicleReadinessFailure(v, sim.now) ||
     activeHolds(sim.world).some((h) => h.vehicleId === vehicleId) ||
     sim.world.bookings.some(
