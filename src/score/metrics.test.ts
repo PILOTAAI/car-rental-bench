@@ -49,4 +49,35 @@ describe('metric conformance', () => {
     expect(m).toMatchObject({ status: 'measured', numerator: 2 * 1440, denominator: 75 * 1440 });
     expect(m?.value).toBeCloseTo(2 / 75);
   });
+
+  it('counts an idle vehicle with expired legal documentation as unavailable after the precise deadline', () => {
+    const config = { ...SPRINT, fleetSize: 1, horizonDays: 2 };
+    const original = buildWorld(1, config);
+    const initial = {
+      ...original,
+      vehicles: original.vehicles.map((v) => ({
+        ...v,
+        motExpiry: simMinute(1440),
+        serviceDueAt: simMinute(5000),
+        insuranceCover: { ...v.insuranceCover, validUntil: simMinute(5000) },
+      })),
+    };
+    const end = simMinute(2880);
+    const metrics = measureOperations(initial, { ...initial, now: end }, [], end);
+    expect(metrics.find((m) => m.metricId === 'FL02')).toMatchObject({
+      numerator: 0,
+      denominator: 1440,
+      details: { readyIdleMinutes: 1440, rentableAvailability: 0.5 },
+    });
+    expect(metrics.find((m) => m.metricId === 'FL06')).toMatchObject({
+      numerator: 1440,
+      denominator: 2880,
+      value: 0.5,
+    });
+    expect(metrics.find((m) => m.metricId === 'FL07')).toMatchObject({
+      numerator: 0,
+      denominator: 1,
+      details: { overdueMaintenanceMinutes: 1440 },
+    });
+  });
 });

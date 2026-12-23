@@ -8,28 +8,12 @@ import { type Pence, addPence, clampAtZero, pence, roundPence, subPence } from '
 import { type SimMinute, billableDays, simMinute } from '../util/time.js';
 import type { HirePickupMissedEvent } from './events.js';
 import { paymentDeadlines, processPayments, scheduleChargeback } from './payments.js';
+import { vehicleReadinessFailure } from './readiness.js';
 import type { Sim } from './sim.js';
-import type { Booking, UseClass, Vehicle } from './types.js';
+import type { Booking, Vehicle } from './types.js';
+import { completeServices } from './vendors.js';
 
 const THEFT_EXCESS = pence(150_000);
-
-export function vehicleReadinessFailure(
-  vehicle: Vehicle | undefined,
-  now: SimMinute,
-  useClass: UseClass = 'self_drive_hire',
-): HirePickupMissedEvent['reason'] | null {
-  if (vehicle?.status === 'cleaning' || vehicle?.needsCleaning) return 'not_clean';
-  if (!vehicle || vehicle.status !== 'available') return 'unavailable';
-  if (vehicle.motExpiry <= now || vehicle.serviceDueAt <= now || vehicle.condition <= 0)
-    return 'not_roadworthy';
-  if (
-    vehicle.insuranceCover.validFrom > now ||
-    vehicle.insuranceCover.validUntil <= now ||
-    vehicle.insuranceCover.useClass !== useClass
-  )
-    return 'insurance';
-  return null;
-}
 
 function pickupFailure(
   sim: Sim,
@@ -184,6 +168,7 @@ function recognizeHire(sim: Sim, booking: Booking): void {
 /** Resolve timestamp ties in a fixed order: returns, completed turnaround, pickups, enquiry expiration. */
 export function processLifecycle(sim: Sim): void {
   processPayments(sim);
+  completeServices(sim);
   for (const booking of sim.world.bookings) {
     if (booking.status !== 'on_hire') continue;
     recognizeHire(sim, booking);
@@ -244,6 +229,8 @@ export function advanceLifecycle(sim: Sim, target: SimMinute): void {
         consider(simMinute(enquiry.deadlineAt + 1));
     for (const payment of sim.world.payments)
       for (const deadline of paymentDeadlines(payment)) consider(deadline);
+    for (const order of sim.world.serviceOrders)
+      if (order.status === 'in_progress') consider(order.completionAt);
     sim.world = { ...sim.world, now: next };
     processLifecycle(sim);
   }

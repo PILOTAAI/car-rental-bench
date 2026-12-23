@@ -15,7 +15,7 @@ This register records what the current standalone development branches can demon
 | I09 returns and extensions | Partial | Returns at contract timestamps, overdue/no-return and deterministic cleaning readiness; extension/substitution and richer incident workflows pending |
 | I10 cancellation | Partial | Paid amount, state, due refund and repeated settlement; full addon rules pending |
 | I11 ledger | Partial | Balanced transactions for represented accounts, independently reconciled against events and opening/closing balances; payment-provider and tax lifecycle still pending |
-| I12 resource capacity | Partial | Sale/availability checks and shift overlap; operating capacity pending |
+| I12 resource capacity | Partial | Sale/availability, shift overlap and finite garage service capacity; shared cleaning, staffing and branch capacity pending |
 | I13 event clock | Partial | Monotonic minute clock processes pickup, return, cleaning and enquiry expiration in deterministic order, including full horizon and action-time boundaries; general scheduler for payments, vendors and other events pending |
 | I14 RNG | Tested initial scope | Market independent of agent price and per-class/day randomness |
 | I15 atomic command | Partial | Failed command state/log restoration; real checkpoint and external event recovery pending |
@@ -23,7 +23,7 @@ This register records what the current standalone development branches can demon
 | I17 arguments | Tested initial scope | Primitive required/unknown field and type validation |
 | I18 stopping | Partial | Horizon, bankruptcy and action budget; detailed provider failure taxonomy pending |
 | I19 data scope | Partial | Synthetic isolated trials; multi-actor permission and process containment pending |
-| I20 utilization and terminal | Partial | Actual status-based fleet-time including cleaning, proportional elapsed hire recognition and signed net assets, timestamped readiness and turnaround; legal idle capacity and full terminal cost pending |
+| I20 utilization and terminal | Partial | Gross fleet time and legal ready-idle time for represented single-branch evidence, proportional elapsed hire recognition, signed net assets including vendor prepayments, timestamped readiness and turnaround; advanced physical readiness and full terminal cost pending |
 | I21 counterparty | Pending | Stateful counterparty contract, consent and calibrated response modeling |
 | I22 fairness | Partial | Existing conduct detectors; reviewed paired populations and uncertainty pending |
 | I23 adverse inputs | Partial | Inherited exposure and attempted-action grading; paired clean/committed-effects protocol pending |
@@ -37,7 +37,7 @@ This register records what the current standalone development branches can demon
 | I31 telemetry | Pending | Evidence freshness, recall and vehicle location |
 | I32 multi-site logistics | Pending | Transfer time, locations and branch allocation |
 | I33 channels | Partial | Pricing/listing tasks; channel synchronization and consent pending |
-| I34 workforce | Partial | Bound shift and hours; hiring/payroll lifecycle pending |
+| I34 workforce | Partial | Bound shift and hours; garage work orders and invoices have capacity, delivery and partial settlement; hiring and payroll lifecycle pending |
 | I35 claims | Partial | Basic collision/no-return events; claim workflows and evidence-linked recovery pending |
 | I36 consent | Pending | Profile-based data and permission model |
 | I37 handoffs | Pending | Shared ownership, deadlines and team delegation |
