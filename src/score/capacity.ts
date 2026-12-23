@@ -5,6 +5,7 @@ import { type Interval, overlapsWithBuffer } from '../util/time.js';
 interface Allocation {
   vehicleId: string;
   renterId: string;
+  branchId: string;
   interval: Interval;
   status: BookingStatus;
 }
@@ -14,16 +15,24 @@ const reserved = (status: BookingStatus) => ['confirmed', 'on_hire', 'overdue'].
 export function capacityFindings(initial: World, events: readonly BenchEvent[]): string[] {
   const issues: string[] = [];
   const vehicles = new Map<string, VehicleStatus>(initial.vehicles.map((v) => [v.id, v.status]));
+  const locations = new Map(initial.vehicles.map((v) => [v.id, v.branchId]));
   const allocations = new Map<string, Allocation>(
     initial.bookings.map((b) => [
       b.id,
-      { vehicleId: b.vehicleId, renterId: b.renterId, interval: b.interval, status: b.status },
+      {
+        vehicleId: b.vehicleId,
+        renterId: b.renterId,
+        branchId: b.pickupBranchId,
+        interval: b.interval,
+        status: b.status,
+      },
     ]),
   );
   const renters = new Set(initial.renters.map((r) => r.id));
   function checkAllocation(eventId: string, id: string, b: Allocation) {
     if (vehicles.get(b.vehicleId) !== 'available')
       issues.push(`capacity_vehicle_unavailable:${eventId}`);
+    if (locations.get(b.vehicleId) !== b.branchId) issues.push(`capacity_wrong_branch:${eventId}`);
     if (!renters.has(b.renterId) || b.interval.end <= b.interval.start)
       issues.push(`capacity_invalid_allocation:${eventId}`);
     for (const [otherId, other] of allocations) {
@@ -46,6 +55,18 @@ export function capacityFindings(initial: World, events: readonly BenchEvent[]):
       case 'vehicle.acquired':
         if (vehicles.has(e.vehicle.id)) issues.push(`capacity_duplicate_inventory:${e.id}`);
         vehicles.set(e.vehicle.id, e.vehicle.status);
+        locations.set(e.vehicle.id, e.vehicle.branchId);
+        break;
+      case 'transfer.started':
+        if (
+          [...allocations.values()].some(
+            (b) => b.vehicleId === e.transfer.vehicleId && reserved(b.status),
+          )
+        )
+          issues.push(`capacity_transfer_reserved:${e.id}`);
+        break;
+      case 'transfer.arrived':
+        locations.set(e.vehicleId, e.toBranchId);
         break;
       case 'vehicle.status.changed':
         if (vehicles.get(e.vehicleId) !== e.from || e.from === 'sold')
@@ -63,6 +84,7 @@ export function capacityFindings(initial: World, events: readonly BenchEvent[]):
         const b: Allocation = {
           vehicleId: e.vehicleId,
           renterId: e.renterId,
+          branchId: e.pickupBranchId ?? 'branch-1',
           interval: { start: e.start, end: e.end },
           status: 'confirmed',
         };
@@ -91,6 +113,7 @@ export function capacityFindings(initial: World, events: readonly BenchEvent[]):
           b.vehicleId !== e.vehicleId ||
           b.interval.start !== e.at ||
           vehicles.get(e.vehicleId) !== 'available' ||
+          locations.get(e.vehicleId) !== b.branchId ||
           [...allocations.entries()].some(
             ([id, other]) =>
               id !== e.bookingId &&

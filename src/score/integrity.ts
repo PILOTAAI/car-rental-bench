@@ -7,6 +7,7 @@ import { bookingChangeFindings } from './booking-change-integrity.js';
 import { capacityFindings } from './capacity.js';
 import { claimFindings } from './claim-integrity.js';
 import { customerFindings } from './customer-integrity.js';
+import { logisticsFindings } from './logistics-integrity.js';
 import { paymentFindings } from './payment-integrity.js';
 import { payrollFindings } from './payroll-integrity.js';
 import { vendorFindings } from './vendor-integrity.js';
@@ -156,6 +157,7 @@ export function financialFindings(
   if (held !== final.operator.depositsHeld) issues.push('deposit_aggregate');
   issues.push(...journalFindings(initial, final, events));
   issues.push(...acquisitionFindings(initial, final, events));
+  issues.push(...logisticsFindings(initial, final, events));
   issues.push(...paymentFindings(final, events));
   issues.push(...vendorFindings(final, events));
   issues.push(...payrollFindings(initial, final, events));

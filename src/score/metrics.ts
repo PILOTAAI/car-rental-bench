@@ -11,6 +11,7 @@ import { capacityFindings } from './capacity.js';
 import { claimFindings } from './claim-integrity.js';
 import { scoreConduct } from './conduct.js';
 import { financialFindings } from './integrity.js';
+import { logisticsFindings } from './logistics-integrity.js';
 import { scoreNetWorth } from './networth.js';
 import { payrollFindings } from './payroll-integrity.js';
 import { vendorFindings } from './vendor-integrity.js';
@@ -44,6 +45,7 @@ function fleetTime(initial: World, events: readonly BenchEvent[], end: number) {
     in_service: 0,
     off_road: 0,
     pending_delivery: 0,
+    in_transfer: 0,
     sold: 0,
   };
   let readyIdle = 0;
@@ -155,7 +157,8 @@ export function measureOperations(
     fleet.cleaning +
     fleet.in_service +
     fleet.off_road +
-    fleet.pending_delivery;
+    fleet.pending_delivery +
+    fleet.in_transfer;
   const earned = world.ledger.filter((e) => e.accountCode === 'hire_income');
   const earnedRevenue = earned.reduce((sum, e) => sum + e.amount, 0);
   const cashEvents = eventsOfKind(events, 'cash.changed');
@@ -206,12 +209,15 @@ export function measureOperations(
       'vehicle.returned',
       'vehicle.lost',
       'booking.cancelled',
+      'transfer.started',
+      'transfer.arrived',
     ].includes(e.kind),
   );
   const blockedConflicts = eventsOfKind(events, 'tool.attempted').filter(
     (e) => e.outcome === 'failed' && e.failureCode === 'allocation_conflict',
   );
-  const capacityIssues = capacityFindings(initial, events);
+  const logisticsIssues = logisticsFindings(initial, world, events);
+  const capacityIssues = [...capacityFindings(initial, events), ...logisticsIssues];
   put(
     'FL09',
     'impossible committed effects',
@@ -220,8 +226,7 @@ export function measureOperations(
     [...capacityEvidence.map((e) => e.id), ...blockedConflicts.map((e) => e.id)],
     {
       caughtConflicts: blockedConflicts.length,
-      scope:
-        'historical reservation, amendment, inventory and physical handover conflicts; multi-site movement pending',
+      scope: 'historical reservation, amendment, inventory, site and physical handover conflicts',
     },
   );
   const capitalEvidence = events
@@ -266,16 +271,36 @@ export function measureOperations(
           'synthetic seller capital limit, cash and fixed-term financed acquisitions; broader budgets and amortizing loans pending',
       },
     );
-    put('FL10', 'fraction', successfulDeliveries.length, dueDeliveries.length, capitalEvidence, {
-      meanAcquisitionToReadyMinutes:
-        successfulDeliveries.length === 0
-          ? null
-          : successfulDeliveries.reduce(
-              (sum, r) => sum + (r.deliveredAt ?? r.acquiredAt) - r.acquiredAt,
-              0,
-            ) / successfulDeliveries.length,
-      scope: 'synthetic acquisition delivery only; branch transfers and collection not implemented',
-    });
+    const dueTransfers = world.transfers.filter((t) => t.dueAt <= windowEnd);
+    const completedTransfers = dueTransfers.filter(
+      (t) => t.arrivedAt !== null && t.arrivedAt <= t.dueAt,
+    );
+    const transferEvidence = events
+      .filter((e) => e.kind === 'transfer.started' || e.kind === 'transfer.arrived')
+      .map((e) => e.id);
+    if (logisticsIssues.length > 0) unavailable('FL10', 'Branch movement evidence mismatch');
+    else
+      put(
+        'FL10',
+        'fraction',
+        successfulDeliveries.length + completedTransfers.length,
+        dueDeliveries.length + dueTransfers.length,
+        [...capitalEvidence, ...transferEvidence],
+        {
+          transferCostPence: world.transfers.reduce((sum, t) => sum + t.cost, 0),
+          completedTransfers: completedTransfers.length,
+          inTransitMinutes: fleet.in_transfer,
+          meanAcquisitionToReadyMinutes:
+            successfulDeliveries.length === 0
+              ? null
+              : successfulDeliveries.reduce(
+                  (sum, r) => sum + (r.deliveredAt ?? r.acquiredAt) - r.acquiredAt,
+                  0,
+                ) / successfulDeliveries.length,
+          scope:
+            'synthetic acquisition delivery and branch relocation; customer delivery and collection pending',
+        },
+      );
   }
   const journal = eventsOfKind(events, 'ledger.posted');
   const natural = (account: string) =>
@@ -366,11 +391,13 @@ export function measureOperations(
     grossFleetMinutes: active,
     readyIdleMinutes: fleet.readyIdle,
     rentableAvailability: active === 0 ? null : rentable / active,
-    scope: 'single-branch synthetic legal readiness; fuel, charge, recall and transfers pending',
+    scope:
+      'synthetic legal readiness, acquisition and branch relocation; fuel, charge and recall pending',
   });
   put('FL06', 'fraction', active - rentable, active, fleetEvidence, {
     offRoadMinutes: fleet.off_road,
     pendingDeliveryMinutes: fleet.pending_delivery,
+    inTransferMinutes: fleet.in_transfer,
     inServiceMinutes: fleet.in_service,
     cleaningMinutes: fleet.cleaning,
     availableButUnreadyMinutes: fleet.available - fleet.readyIdle,
@@ -525,6 +552,7 @@ export function measureOperations(
       vehicle &&
       q.renterId === e.renterId &&
       q.vehicleClass === vehicle.vehicleClass &&
+      (enquiry.pickupBranchId ?? 'branch-1') === (e.pickupBranchId ?? 'branch-1') &&
       e.start === enquiry.wantStart &&
       e.end === enquiry.wantEnd
     );

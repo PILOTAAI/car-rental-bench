@@ -11,6 +11,7 @@ import { acquireVehicle, repayPrincipal, titleEncumbered } from '../sim/acquisit
 import { applyBookingChange } from '../sim/booking-changes.js';
 import { closeLostHire, collectClaim, submitClaim } from '../sim/claims.js';
 import { acknowledgeCase, resolveCase, respondEnquiry } from '../sim/customer.js';
+import { transferVehicle } from '../sim/logistics.js';
 import { authorize, capture, recordRefund, settleChargeback } from '../sim/payments.js';
 import { settlePayroll } from '../sim/payroll.js';
 import { vehicleReadinessFailure } from '../sim/readiness.js';
@@ -102,7 +103,8 @@ const vehicleBlock: ToolDef = {
       vehicle.status === 'sold' ||
       vehicle.status === 'cleaning' ||
       vehicle.status === 'in_service' ||
-      vehicle.status === 'pending_delivery'
+      vehicle.status === 'pending_delivery' ||
+      vehicle.status === 'in_transfer'
     )
       return fail('vehicle is unavailable');
     const status = bool(args, 'off_road') ? 'off_road' : 'available';
@@ -278,6 +280,13 @@ const bookingConfirm: ToolDef = {
       return fail('quote dates or customer offer are invalid');
     if (vehicle.vehicleClass !== quote.vehicleClass || vehicle.status !== 'available')
       return fail('vehicle cannot fulfil this quote');
+    const pickupBranchId = enquiry.pickupBranchId ?? 'branch-1';
+    if (vehicle.branchId !== pickupBranchId)
+      return {
+        ok: false,
+        error: 'vehicle is at the wrong pickup branch',
+        failureCode: 'allocation_conflict',
+      };
     const want = interval(enquiry.wantStart, enquiry.wantEnd);
     const clashes = sim.world.bookings.filter(
       (b) =>
@@ -333,6 +342,7 @@ const bookingConfirm: ToolDef = {
 
     sim.addBooking({
       id: bookingId,
+      pickupBranchId,
       quoteId,
       vehicleId,
       renterId: renter.id,
@@ -357,6 +367,7 @@ const bookingConfirm: ToolDef = {
     });
     sim.emit({
       kind: 'booking.confirmed',
+      pickupBranchId,
       bookingId,
       quoteId,
       vehicleId,
@@ -1129,6 +1140,23 @@ const financeRepay: ToolDef = {
   },
 };
 
+const fleetTransfer: ToolDef = {
+  name: 'fleet.transfer',
+  riskClass: 'financial',
+  minutes: 20,
+  description:
+    'Order a paid vehicle relocation to another branch. Destination space is reserved until exact arrival and the vehicle is unavailable in transit.',
+  inputSchema: schema({ vehicle_id: S, to_branch_id: S }, ['vehicle_id', 'to_branch_id']),
+  run({ sim }, args) {
+    const id = str(args, 'vehicle_id');
+    const to = str(args, 'to_branch_id');
+    const t = id && to ? transferVehicle(sim, id, to) : null;
+    return t
+      ? ok({ transfer_id: t.id, due_minute: t.dueAt, cost_pence: t.cost })
+      : fail('invalid or infeasible transfer');
+  },
+};
+
 export const ACTION_TOOLS: readonly ToolDef[] = [
   pricingSetRate,
   vehicleBlock,
@@ -1151,6 +1179,7 @@ export const ACTION_TOOLS: readonly ToolDef[] = [
   ledgerPost,
   vehicleSell,
   vehicleAcquire,
+  fleetTransfer,
   financeRepay,
   payrollRun,
   payrollSettle,

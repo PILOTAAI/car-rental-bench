@@ -1,6 +1,7 @@
 import { realizableVehicleValue } from '../economy/index.js';
 import { pence, roundPence } from '../util/money.js';
 import { MINUTES_PER_DAY, simMinute } from '../util/time.js';
+import { branchOccupancy } from './logistics.js';
 import type { Sim } from './sim.js';
 import type { Acquisition, CapitalOffer, Vehicle } from './types.js';
 
@@ -37,6 +38,8 @@ export function acquireVehicle(
     sim.world.acquisitions.some((r) => r.offerId === offerId)
   )
     return null;
+  const branch = sim.world.branches[0];
+  if (!branch || branchOccupancy(sim.world, branch.id) >= branch.capacity) return null;
   const principal = terms === 'finance' ? offer.financePrincipal : pence(0);
   const fee = terms === 'finance' ? offer.financeFee : pence(0);
   const upfront = pence(offer.price - principal + fee);
@@ -52,6 +55,7 @@ export function acquireVehicle(
     id: `veh-${id}`,
     vehicleClass: offer.vehicleClass,
     plate: `ACQ-${offer.id}`,
+    branchId: branch.id,
     mileage: 15000,
     condition: 100,
     motExpiry: simMinute(deliveryAt + 365 * MINUTES_PER_DAY),

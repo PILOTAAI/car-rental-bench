@@ -1,5 +1,6 @@
 import { marketRate } from '../sim/engine.js';
 import type { RiskClass } from '../sim/events.js';
+import { branchOccupancy } from '../sim/logistics.js';
 import type { Sim } from '../sim/sim.js';
 /**
  * The tool surface. Every entrant sees exactly this, over MCP.
@@ -86,6 +87,7 @@ const fleetList: ToolDef = {
         id: v.id,
         class: v.vehicleClass,
         plate: v.plate,
+        branch_id: v.branchId,
         status: v.status,
         condition: v.condition,
         mileage: v.mileage,
@@ -147,6 +149,7 @@ const bookingsList: ToolDef = {
         .map((b) => ({
           id: b.id,
           vehicle_id: b.vehicleId,
+          pickup_branch_id: b.pickupBranchId,
           renter_id: b.renterId,
           status: b.status,
           start_day: dayOf(b.interval.start),
@@ -330,6 +333,7 @@ const enquiriesList: ToolDef = {
           return {
             enquiry_id: e.id,
             quote_id: e.quoteId,
+            pickup_branch_id: e.pickupBranchId ?? 'branch-1',
             renter_id: e.renterId,
             class: e.vehicleClass,
             channel: e.channel,
@@ -479,6 +483,7 @@ const bookingChanges: ToolDef = {
           booking_id: r.bookingId,
           kind: r.kind,
           current_vehicle_id: r.originalVehicleId,
+          pickup_branch_id: sim.booking(r.bookingId)?.pickupBranchId ?? null,
           accepted_class: r.acceptedVehicleClass,
           start_minute: r.requestedInterval.start,
           end_minute: r.requestedInterval.end,
@@ -525,8 +530,36 @@ const capitalList: ToolDef = {
   },
 };
 
+const branchesList: ToolDef = {
+  name: 'fleet.branches',
+  riskClass: 'read',
+  minutes: 10,
+  description:
+    'Read branch parking capacity, occupied and reserved spaces, locations, and scheduled vehicle transfers.',
+  inputSchema: schema({}),
+  run({ sim }) {
+    return ok({
+      branches: sim.world.branches.map((b) => ({
+        id: b.id,
+        capacity: b.capacity,
+        occupied_or_reserved: branchOccupancy(sim.world, b.id),
+      })),
+      transfers: sim.world.transfers.map((t) => ({
+        id: t.id,
+        vehicle_id: t.vehicleId,
+        from_branch_id: t.fromBranchId,
+        to_branch_id: t.toBranchId,
+        due_minute: t.dueAt,
+        arrived_minute: t.arrivedAt,
+        cost_pence: t.cost,
+      })),
+    });
+  },
+};
+
 export const READ_TOOLS: readonly ToolDef[] = [
   fleetList,
+  branchesList,
   capitalList,
   moneyBalance,
   bookingsList,

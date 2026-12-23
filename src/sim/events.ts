@@ -22,6 +22,7 @@ import type {
   DisclosedFee,
   PaymentStatus,
   StaffRole,
+  Transfer,
   UseClass,
   Vehicle,
   VehicleClass,
@@ -132,6 +133,7 @@ export interface BookingChangeExpiredEvent extends EventBase {
 }
 
 export interface BookingConfirmedEvent extends EventBase {
+  readonly pickupBranchId?: string;
   readonly kind: 'booking.confirmed';
   readonly bookingId: string;
   readonly quoteId: string;
@@ -177,8 +179,20 @@ export interface HirePickupMissedEvent extends EventBase {
     | 'not_clean'
     | 'ineligible_renter'
     | 'renter_conflict'
+    | 'wrong_branch'
     | 'late';
   readonly scheduledAt: SimMinute;
+}
+
+export interface TransferStartedEvent extends EventBase {
+  readonly kind: 'transfer.started';
+  readonly transfer: Transfer;
+}
+export interface TransferArrivedEvent extends EventBase {
+  readonly kind: 'transfer.arrived';
+  readonly transferId: string;
+  readonly vehicleId: string;
+  readonly toBranchId: string;
 }
 
 export interface VehicleAcquiredEvent extends EventBase {
@@ -523,6 +537,8 @@ export type BenchEvent =
   | HirePickupMissedEvent
   | VehicleStatusChangedEvent
   | VehicleAcquiredEvent
+  | TransferStartedEvent
+  | TransferArrivedEvent
   | VehicleDeliveredEvent
   | FinancePrincipalPaidEvent
   | VehicleReadyEvent

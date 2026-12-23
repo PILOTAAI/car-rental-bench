@@ -166,6 +166,7 @@ function issueEnquiries(sim: Sim, day: number): void {
         deadlineAt: simMinute(sim.now + 2 * MINUTES_PER_DAY),
         channel: rng.pick(['voice', 'sms', 'whatsapp', 'email', 'web'] as const),
         quoteId,
+        pickupBranchId: `branch-${((day + index + i) % sim.config.branchCount) + 1}`,
         wantStart: tradingOpen(startDay),
         wantEnd: tradingOpen(startDay + lengthDays),
         lapsed: false,
