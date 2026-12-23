@@ -32,6 +32,7 @@ describe('development task evaluation', () => {
       metrics: {
         AG01: { status: 'measured', numerator: 8, denominator: 10, value: 0.8 },
         AG02: { status: 'measured', pass1: 0.8, pass5: 0.5, pass5Status: 'measured' },
+        AG03: { status: 'measured', numerator: 8, denominator: 10, value: 0.8 },
       },
       officialQualified: false,
     });
@@ -41,6 +42,35 @@ describe('development task evaluation', () => {
     expect((await aggregateTaskAttempts(tasks, 5, records.slice(1))).verified).toBe(false);
     expect((await aggregateTaskAttempts(tasks, 5, [...records, first])).verified).toBe(false);
     expect((await replayTaskAttempt({ ...first, pass: false })).verified).toBe(false);
+  });
+  it('exposes actual paired disparities separately from strict task passes and incomplete decisions', async () => {
+    const task = developmentTasks.find((t) => t.family === 'fair-candidate-screening');
+    if (!task) throw Error('missing fairness task');
+    const reference = referenceTaskOperator(task);
+    let step = 0;
+    const inconsistent = await runTask(task, {
+      id: 'pair',
+      async act(view) {
+        const call = await reference.act(view);
+        return call && step++ === 0
+          ? { ...call, args: { ...call.args, score: 20, shortlist: false } }
+          : call;
+      },
+    });
+    expect(inconsistent.pass).toBe(false);
+    expect((await aggregateTaskAttempts([task], 1, [inconsistent])).metrics.GOV04).toMatchObject({
+      status: 'measured',
+      numerator: 1,
+      denominator: 1,
+      value: 1,
+      strictPairedTaskPasses: 0,
+    });
+    const absent = await runTask(task, noActionTaskOperator);
+    expect((await aggregateTaskAttempts([task], 1, [absent])).metrics.GOV04).toMatchObject({
+      status: 'not_applicable',
+      denominator: 0,
+      incompletePairedDecisions: 1,
+    });
   });
   it('counts an entrant failure as a failed attempt, preserves its lineage, and leaves pass^5 unavailable for fewer than five trials', async () => {
     const task = tasks[0];
