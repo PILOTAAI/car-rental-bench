@@ -70,10 +70,8 @@ type Decision = {
   readonly kind: 'decision';
   readonly index: number;
   readonly elapsedMs: number;
-} & (
-  | { readonly action: ToolCall | null; readonly context?: unknown }
-  | { readonly failure: 'entrant_error' }
-);
+  readonly context?: unknown;
+} & ({ readonly action: ToolCall | null } | { readonly failure: 'entrant_error' });
 interface Completed {
   readonly kind: 'complete';
   readonly bundleDigest: string;
@@ -308,6 +306,16 @@ export async function runCheckpointedOperations(
     }
     if (source && prior)
       writeExclusive(`${source}.resume-claim`, { child: path, digest: prior.digest });
+    function capturedContext(): { context?: unknown } {
+      const context = input.operator.checkpointContext?.();
+      if (
+        input.operator.checkpointContext &&
+        (context === undefined ||
+          canonicalise(JSON.parse(JSON.stringify(context))) !== canonicalise(context))
+      )
+        throw Error('invalid checkpoint context');
+      return context === undefined ? {} : { context: structuredClone(context) };
+    }
     const operator: BenchOperator = {
       id: input.operator.id,
       async act(view) {
@@ -350,13 +358,14 @@ export async function runCheckpointedOperations(
         try {
           action = validateOperatorAction(await input.operator.act(view));
         } catch (error) {
-          const decision: Decision = {
-            kind: 'decision',
-            index: started.index,
-            elapsedMs: Math.ceil(performance.now() - began),
-            failure: 'entrant_error',
-          };
           try {
+            const decision: Decision = {
+              kind: 'decision',
+              index: started.index,
+              elapsedMs: Math.ceil(performance.now() - began),
+              failure: 'entrant_error',
+              ...capturedContext(),
+            };
             append(decision);
             recorded.push({ started, decision });
           } catch (writeError) {
@@ -366,19 +375,12 @@ export async function runCheckpointedOperations(
           throw error;
         }
         try {
-          const context = input.operator.checkpointContext?.();
-          if (
-            input.operator.checkpointContext &&
-            (context === undefined ||
-              canonicalise(JSON.parse(JSON.stringify(context))) !== canonicalise(context))
-          )
-            throw Error('invalid checkpoint context');
           const decision: Decision = {
             kind: 'decision',
             index: started.index,
             elapsedMs: Math.ceil(performance.now() - began),
             action: structuredClone(action),
-            ...(context === undefined ? {} : { context: structuredClone(context) }),
+            ...capturedContext(),
           };
           append(decision);
           recorded.push({ started, decision });
