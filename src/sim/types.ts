@@ -18,6 +18,7 @@ export type VehicleStatus =
   | 'cleaning'
   | 'in_service'
   | 'off_road'
+  | 'pending_delivery'
   | 'sold';
 export type StaffRole = 'driver' | 'valet' | 'cleaner';
 export type VendorKind = 'garage' | 'bodyshop' | 'insurer' | 'supplier';
@@ -54,6 +55,8 @@ export const LEDGER_ACCOUNTS: readonly LedgerAccount[] = [
   { code: 'vendor_payable', name: 'Vendor invoices payable', type: 'liability' },
   { code: 'claims_outstanding', name: 'Outstanding claims', type: 'liability' },
   { code: 'wages_payable', name: 'Wages payable', type: 'liability' },
+  { code: 'loan_principal', name: 'Asset loan principal outstanding', type: 'liability' },
+  { code: 'finance_expense', name: 'Finance origination expense', type: 'expense' },
   { code: 'finance_payable', name: 'Vehicle finance payable', type: 'liability' },
   { code: 'fixed_costs_payable', name: 'Other fixed costs payable', type: 'liability' },
   { code: 'fines_payable', name: 'Unpaid fines', type: 'liability' },
@@ -75,6 +78,32 @@ export interface InsuranceCover {
   readonly useClass: UseClass;
   readonly validFrom: SimMinute;
   readonly validUntil: SimMinute;
+}
+
+export interface CapitalOffer {
+  readonly id: string;
+  readonly vehicleClass: VehicleClass;
+  readonly price: Pence;
+  readonly expiresAt: SimMinute;
+  readonly deliveryMinutes: number;
+  readonly financePrincipal: Pence;
+  readonly financeFee: Pence;
+  readonly financeTermMinutes: number;
+}
+
+export interface Acquisition {
+  readonly id: string;
+  readonly offerId: string;
+  readonly vehicleId: string;
+  readonly terms: 'cash' | 'finance';
+  readonly price: Pence;
+  readonly principal: Pence;
+  readonly financeFee: Pence;
+  readonly principalPaid: Pence;
+  readonly acquiredAt: SimMinute;
+  readonly deliveryAt: SimMinute;
+  readonly deliveredAt: SimMinute | null;
+  readonly principalDueAt: SimMinute | null;
 }
 
 export interface Vehicle {
@@ -396,6 +425,9 @@ export interface World {
   readonly operator: OperatorState;
   readonly ledger: readonly LedgerEntry[];
   readonly vehicles: readonly Vehicle[];
+  readonly capitalBudget: Pence;
+  readonly capitalOffers: readonly CapitalOffer[];
+  readonly acquisitions: readonly Acquisition[];
   readonly quotes: readonly Quote[];
   readonly enquiries: readonly Enquiry[];
   readonly customerCases: readonly CustomerCase[];

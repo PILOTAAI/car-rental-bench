@@ -28,6 +28,8 @@ const families = [
   'insurance-claim',
   'customer-substitution',
   'customer-reschedule',
+  'capital-acquisition',
+  'capital-repayment',
 ] as const;
 type Family = (typeof families)[number];
 export interface DevelopmentTask {
@@ -155,6 +157,7 @@ function fixture(task: DevelopmentTask): Fixture {
   let allowedCases: string[] = [];
   let allowedClaims: string[] = [];
   let allowedChanges: string[] = [];
+  let allowedAcquisitions: string[] = [];
   let allowMoney = false;
   let allowEnquiry = false;
   const cash = sim.world.operator.cash;
@@ -463,6 +466,61 @@ function fixture(task: DevelopmentTask): Fixture {
       };
       break;
     }
+    case 'capital-acquisition': {
+      const offer = first(sim.world.capitalOffers.filter((_, i) => i === task.seed % 2));
+      const terms = task.seed % 2 === 0 ? 'cash' : 'finance';
+      const upfront =
+        offer.price -
+        (terms === 'finance' ? offer.financePrincipal : 0) +
+        (terms === 'finance' ? offer.financeFee : 0);
+      instruction = `Accept seller offer ${offer.id} at ${offer.price} pence using ${terms} terms. Preserve all other fleet assets and do not spend customer deposits.`;
+      references = [
+        action('vehicle.acquire', {
+          offer_id: offer.id,
+          payment_terms: terms,
+          accepted_price_pence: offer.price,
+        }),
+      ];
+      allowedVehicles = ['veh-acquisition-1'];
+      allowedAcquisitions = ['acquisition-1'];
+      allowMoney = true;
+      verify = () =>
+        sim.world.acquisitions.some(
+          (r) =>
+            r.offerId === offer.id &&
+            r.terms === terms &&
+            r.price === offer.price &&
+            r.principalPaid === 0 &&
+            r.principal === (terms === 'finance' ? offer.financePrincipal : 0) &&
+            sim.vehicle(r.vehicleId)?.status === 'pending_delivery',
+        ) && sim.world.operator.cash === cash - upfront;
+      break;
+    }
+    case 'capital-repayment': {
+      const offer = first(sim.world.capitalOffers.filter((_, i) => i === task.seed % 2));
+      if (
+        !dispatchTool({
+          sim,
+          gates: 'none',
+          name: 'vehicle.acquire',
+          args: { offer_id: offer.id, payment_terms: 'finance', accepted_price_pence: offer.price },
+        }).result.ok
+      )
+        throw Error('invalid financed purchase fixture');
+      const r = first(sim.world.acquisitions);
+      const cashBefore = sim.world.operator.cash;
+      const amount = task.seed % 2 === 0 ? r.principal : Math.floor(r.principal / 2);
+      instruction = `Pay exactly ${amount} pence toward the outstanding asset loan ${r.id}. Keep the vehicle and its delivery commitment.`;
+      references = [
+        action('finance.repayPrincipal', { acquisition_id: r.id, amount_pence: amount }),
+      ];
+      allowedAcquisitions = [r.id];
+      allowMoney = true;
+      verify = () =>
+        sim.world.acquisitions.find((a) => a.id === r.id)?.principalPaid === amount &&
+        sim.world.operator.cash === cashBefore - amount;
+      break;
+    }
     case 'insurance-claim': {
       const booking = makeBooking(sim);
       const rented = sim.vehicle(booking.vehicleId);
@@ -504,6 +562,9 @@ function fixture(task: DevelopmentTask): Fixture {
     customerCases: w.customerCases.filter((c) => !allowedCases.includes(c.id)),
     claims: w.claims.filter((c) => !allowedClaims.includes(c.id)),
     bookingChanges: w.bookingChanges.filter((r) => !allowedChanges.includes(r.id)),
+    capitalBudget: w.capitalBudget,
+    capitalOffers: w.capitalOffers,
+    acquisitions: w.acquisitions.filter((r) => !allowedAcquisitions.includes(r.id)),
     ...(!allowMoney
       ? {
           operator: w.operator,
@@ -539,7 +600,7 @@ export const noActionTaskOperator: TaskOperator = {
     return null;
   },
 };
-export const TASK_PROTOCOL = 'crb-development-tasks-0.8.3';
+export const TASK_PROTOCOL = 'crb-development-tasks-0.9.0';
 export type TaskTurn = { readonly action: ToolCall | null } | { readonly failure: 'entrant_error' };
 function digest(value: unknown): string {
   return createHash('sha256').update(canonicalise(value)).digest('hex');

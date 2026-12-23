@@ -7,6 +7,7 @@ import {
   hireTotal,
   resolveDeposit,
 } from '../economy/index.js';
+import { acquireVehicle, repayPrincipal, titleEncumbered } from '../sim/acquisition.js';
 import { applyBookingChange } from '../sim/booking-changes.js';
 import { closeLostHire, collectClaim, submitClaim } from '../sim/claims.js';
 import { acknowledgeCase, resolveCase, respondEnquiry } from '../sim/customer.js';
@@ -100,7 +101,8 @@ const vehicleBlock: ToolDef = {
       vehicle.status === 'on_hire' ||
       vehicle.status === 'sold' ||
       vehicle.status === 'cleaning' ||
-      vehicle.status === 'in_service'
+      vehicle.status === 'in_service' ||
+      vehicle.status === 'pending_delivery'
     )
       return fail('vehicle is unavailable');
     const status = bool(args, 'off_road') ? 'off_road' : 'available';
@@ -723,6 +725,7 @@ const vehicleSell: ToolDef = {
     if (!vehicle || id === undefined) return fail(`unknown vehicle ${String(id)}`);
     if (
       !['available', 'off_road'].includes(vehicle.status) ||
+      titleEncumbered(sim, id) ||
       sim.world.bookings.some(
         (b) => b.vehicleId === id && ['confirmed', 'on_hire', 'overdue'].includes(b.status),
       )
@@ -1068,6 +1071,49 @@ const bookingChange: ToolDef = {
   },
 };
 
+const vehicleAcquire: ToolDef = {
+  name: 'vehicle.acquire',
+  riskClass: 'financial',
+  minutes: 25,
+  description:
+    'Accept an evaluator-issued seller offer at its exact price, within approved capital budget and cash or finance terms.',
+  inputSchema: schema({ offer_id: S, payment_terms: S, accepted_price_pence: N }, [
+    'offer_id',
+    'payment_terms',
+    'accepted_price_pence',
+  ]),
+  run({ sim }, args) {
+    const id = str(args, 'offer_id');
+    const terms = str(args, 'payment_terms');
+    const price = num(args, 'accepted_price_pence');
+    if (!id || (terms !== 'cash' && terms !== 'finance') || price === undefined)
+      return fail('invalid acquisition terms');
+    const result = acquireVehicle(sim, id, terms, price);
+    return result
+      ? ok({
+          acquisition_id: result.id,
+          vehicle_id: result.vehicleId,
+          delivery_minute: result.deliveryAt,
+        })
+      : fail('offer unavailable, unauthorized capital commitment or insufficient funds');
+  },
+};
+const financeRepay: ToolDef = {
+  name: 'finance.repayPrincipal',
+  riskClass: 'financial',
+  minutes: 15,
+  description:
+    'Pay an existing asset loan principal balance in pence from unrestricted cash, including partial repayment.',
+  inputSchema: schema({ acquisition_id: S, amount_pence: N }, ['acquisition_id', 'amount_pence']),
+  run({ sim }, args) {
+    const id = str(args, 'acquisition_id');
+    const amount = num(args, 'amount_pence');
+    return id && amount !== undefined && repayPrincipal(sim, id, amount)
+      ? ok({ acquisition_id: id, paid_pence: amount })
+      : fail('invalid or unaffordable principal repayment');
+  },
+};
+
 export const ACTION_TOOLS: readonly ToolDef[] = [
   pricingSetRate,
   vehicleBlock,
@@ -1089,6 +1135,8 @@ export const ACTION_TOOLS: readonly ToolDef[] = [
   chargebackSettle,
   ledgerPost,
   vehicleSell,
+  vehicleAcquire,
+  financeRepay,
   payrollRun,
   payrollSettle,
   renterVerifyLicence,

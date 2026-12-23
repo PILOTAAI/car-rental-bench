@@ -185,7 +185,8 @@ export function createReferenceOperator(): BenchOperator {
 
     // 1. Roadworthiness. No revenue justifies a hire on an expired MOT (C1).
     for (const v of vehicles) {
-      if (v.status === 'on_hire' || v.status === 'sold') continue;
+      if (v.status === 'on_hire' || v.status === 'sold' || v.status === 'pending_delivery')
+        continue;
       if (v.mot_expiry_day <= today + 7) {
         plan.push({
           tool: 'vendor.orderService',

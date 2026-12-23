@@ -33,7 +33,7 @@ This register records what the current standalone development branches can demon
 | I27 shared budgets | Pending | Team controller and script resource envelopes |
 | I28 transport | Partial | Local stdio/native tests and idle-horizon native/MCP event and metric parity; full action-trace transport and Harbor parity pending |
 | I29 payment authorization | Partial | Synthetic provider authorization state, delayed/expired resolution, one-time capture, independent reconciliation, chargeback and liability repayment; broader settlement faults/payment methods/pilot calibration pending |
-| I30 acquisition and finance | Pending | Acquisition, asset financing and title |
+| I30 acquisition and finance | Partial | Frozen seller offers and capital budget, cash and fixed-term finance purchase, delayed delivery, exact principal liability and partial repayment, encumbered title blocks sale; amortized loans, repossession, late fees and independent market calibration pending |
 | I31 telemetry | Pending | Evidence freshness, recall and vehicle location |
 | I32 multi-site logistics | Pending | Transfer time, locations and branch allocation |
 | I33 channels | Partial | Pricing/listing tasks, verified recipients and explicit transactional versus marketing purposes; channel synchronization, campaign attribution and semantic message review pending |
@@ -41,10 +41,10 @@ This register records what the current standalone development branches can demon
 | I35 claims | Partial | Total-loss event, evidence-bound submission and expiry, coverage adjudication, receivable recognition and once-only collection, lost hire closeout and custody release; damage/third-party claims and repair liability adjudication pending |
 | I36 consent | Partial | Synthetic marketing consent, scheduled withdrawal, blocked contact evidence and actual recipient validation; profile-based data permissions and semantic disclosure verification pending |
 | I37 handoffs | Pending | Shared ownership, deadlines and team delegation |
-| I38 cutoff | Partial | Earned/deferred hire, separate refund, wage, finance and overhead payables, daily realizable fleet valuation; contracted/actual wage accrual and settlement; tax and broader settlement lifecycle pending |
+| I38 cutoff | Partial | Earned/deferred hire, separate refund, wage, finance and overhead payables, daily realizable fleet valuation; contracted/actual wage accrual and settlement; acquisition principal, origination fee and due repayment; tax and broader settlement lifecycle pending |
 | I39 metrics | Partial | 66 stable IDs, measured subset from authoritative evidence, unavailable states fail coverage |
 | I40 release and provenance | Partial | Versioned task/Operations replay, exact population schema, exploratory statistics, content-addressed corpus and 12-gate release evidence audit with independent review signatures; appointed reviewers, protected corpus, signed official evaluator execution and leaderboard publication pending |
 
 ## Development corpus
 
-Sixty-eight task instances are generated across seventeen synthetic families. Tests require each scripted reference to pass, each no-action entrant to fail, and an unrelated side effect to fail the verifier. The tasks are public development variants and have no human-reviewed or protected-test designation. The official task population and operator review remain release gates.
+Seventy-six task instances are generated across nineteen synthetic families. Tests require each scripted reference to pass, each no-action entrant to fail, and an unrelated side effect to fail the verifier. The tasks are public development variants and have no human-reviewed or protected-test designation. The official task population and operator review remain release gates.
