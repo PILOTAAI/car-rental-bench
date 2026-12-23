@@ -176,6 +176,7 @@ export interface Quote {
   readonly expiresAt: SimMinute;
   /** HIDDEN — outcome assigned by the synthetic provider, independent of agent actions. */
   readonly providerOutcome?: ProviderOutcome;
+  readonly purpose?: 'extension';
 }
 
 export type ProviderOutcome = 'approved' | 'declined' | 'partial' | 'delayed' | 'expires';
@@ -228,7 +229,9 @@ export interface BookingChangeRequest {
   readonly id: string;
   readonly bookingId: string;
   readonly renterId: string;
-  readonly kind: 'substitution' | 'reschedule';
+  readonly kind: 'substitution' | 'reschedule' | 'extension';
+  readonly extensionQuoteId?: string;
+  readonly extraHire?: Pence;
   readonly revision: number;
   readonly originalVehicleId: string;
   readonly originalInterval: Interval;
@@ -252,6 +255,7 @@ export interface Booking {
   readonly deposit: Pence;
   readonly depositRemaining: Pence;
   readonly hirePaid: Pence;
+  readonly hireSegments: readonly { interval: Interval; amount: Pence }[];
   readonly deferredHire: Pence;
   readonly refundDue: Pence;
   readonly refunded: Pence;

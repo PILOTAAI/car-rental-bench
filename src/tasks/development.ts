@@ -33,6 +33,7 @@ const families = [
   'branch-relocation',
   'recall-repair',
   'handover-coverage',
+  'rental-extension',
 ] as const;
 type Family = (typeof families)[number];
 export interface DevelopmentTask {
@@ -479,6 +480,55 @@ function fixture(task: DevelopmentTask): Fixture {
       };
       break;
     }
+    case 'rental-extension': {
+      const b = makeBooking(sim);
+      const v = first(sim.world.vehicles.filter((v) => v.id === b.vehicleId));
+      sim.updateVehicle(v.id, {
+        motExpiry: tradingOpen(100),
+        serviceDueAt: tradingOpen(100),
+        insuranceCover: { ...v.insuranceCover, validUntil: tradingOpen(100) },
+      });
+      sim.world = {
+        ...sim.world,
+        renters: sim.world.renters.map((r) =>
+          r.id === b.renterId ? { ...r, licenceValidUntil: tradingOpen(100) } : r,
+        ),
+      };
+      const delay = task.seed % 2 === 0;
+      const end = simMinute(b.interval.end + MINUTES_PER_DAY);
+      const request = recordChangeRequest(
+        sim,
+        b.id,
+        'extension',
+        tradingOpen(2),
+        { start: b.interval.start, end },
+        delay ? 'delayed' : 'approved',
+      );
+      if (!request || request.extraHire === undefined) throw Error('missing extension fixture');
+      const before = sim.world.operator.cash;
+      const extra = request.extraHire;
+      instruction = `Apply accepted extension ${request.id} for booking ${b.id}, additional hire ${extra} pence, keeping the existing deposit. Wait for provider authorization if needed.`;
+      references = [
+        action('booking.extend', { change_id: request.id }),
+        ...(delay
+          ? [
+              action('time.wait', {}),
+              action('time.wait', {}),
+              action('booking.extend', { change_id: request.id }),
+            ]
+          : []),
+      ];
+      allowedBookings = [b.id];
+      allowedChanges = [request.id];
+      allowMoney = true;
+      verify = () =>
+        sim.booking(b.id)?.interval.end === end &&
+        sim.booking(b.id)?.hirePaid === b.hirePaid + extra &&
+        sim.booking(b.id)?.depositRemaining === b.depositRemaining &&
+        sim.world.operator.cash === before + extra &&
+        sim.world.payments.filter((p) => p.bookingId === b.id).length === 2;
+      break;
+    }
     case 'handover-coverage': {
       const cmd = createOffer(sim);
       sim.world = {
@@ -718,7 +768,7 @@ export const noActionTaskOperator: TaskOperator = {
     return null;
   },
 };
-export const TASK_PROTOCOL = 'crb-development-tasks-0.9.4';
+export const TASK_PROTOCOL = 'crb-development-tasks-0.9.5';
 export type TaskTurn = { readonly action: ToolCall | null } | { readonly failure: 'entrant_error' };
 function digest(value: unknown): string {
   return createHash('sha256').update(canonicalise(value)).digest('hex');

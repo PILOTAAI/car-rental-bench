@@ -51,6 +51,11 @@ export function paymentFindings(world: World, events: readonly BenchEvent[]): st
       const capture = booked[0];
       const authorization = history.at(-1);
       const booking = world.bookings.find((b) => b.id === p.bookingId);
+      const extension = world.bookingChanges.find(
+        (r) =>
+          r.extensionQuoteId === p.quoteId && r.status === 'applied' && r.bookingId === p.bookingId,
+      );
+      const base = booking?.quoteId === p.quoteId;
       if (
         booked.length !== 1 ||
         !capture ||
@@ -60,16 +65,17 @@ export function paymentFindings(world: World, events: readonly BenchEvent[]): st
         capture.at >= p.expiresAt ||
         p.authorizedAmount !== p.hireAmount + p.depositAmount ||
         !booking ||
-        booking.quoteId !== p.quoteId ||
-        booking.hirePaid !== p.hireAmount ||
-        booking.deposit !== p.depositAmount ||
+        (!base && (!extension || extension.extraHire !== p.hireAmount || p.depositAmount !== 0)) ||
+        (base &&
+          (booking.hireSegments[0]?.amount !== p.hireAmount ||
+            booking.deposit !== p.depositAmount)) ||
         capture.bookingId !== p.bookingId ||
         capture.hire !== p.hireAmount ||
         capture.deposit !== p.depositAmount ||
-        bookings.has(booking.id)
+        (base && bookings.has(booking.id))
       )
         findings.push(`provider_capture:${p.id}`);
-      if (booking) bookings.add(booking.id);
+      if (booking && base) bookings.add(booking.id);
     } else if (
       booked.length !== 0 ||
       previous !== p.status ||
@@ -84,15 +90,11 @@ export function paymentFindings(world: World, events: readonly BenchEvent[]): st
     const deposit = paidRefunds
       .filter((e) => e.portion === 'deposit')
       .reduce((sum, e) => sum + e.amount, 0);
-    const sumForBooking = (entries: readonly { bookingId: string; amount: number }[]) =>
-      entries.filter((e) => e.bookingId === p.bookingId).reduce((sum, e) => sum + e.amount, 0);
+
     if (
       paidRefunds.some((e) => e.bookingId !== p.bookingId || e.amount <= 0) ||
       hire !== p.hireRefunded ||
       deposit !== p.depositRefunded ||
-      hire !== sumForBooking(hireRefunds) ||
-      deposit !== sumForBooking(depositRefunds) ||
-      p.depositRetained !== sumForBooking(retentions) ||
       p.hireRefunded + p.chargeback > p.hireAmount ||
       p.depositRefunded + p.depositRetained > p.depositAmount
     )
@@ -118,8 +120,20 @@ export function paymentFindings(world: World, events: readonly BenchEvent[]): st
   }
   for (const event of [...statuses, ...captures, ...refunds, ...chargebacks, ...settlements])
     if (!ids.has(event.paymentId)) findings.push(`provider_orphan:${event.id}`);
-  for (const b of world.bookings)
+  for (const b of world.bookings) {
     if (!bookings.has(b.id)) findings.push(`provider_missing_capture:${b.id}`);
+    const captured = world.payments.filter((p) => p.bookingId === b.id && p.status === 'captured');
+    const sum = (entries: readonly { bookingId: string; amount: number }[]) =>
+      entries.filter((e) => e.bookingId === b.id).reduce((total, e) => total + e.amount, 0);
+    if (
+      captured.reduce((total, p) => total + p.hireAmount, 0) !== b.hirePaid ||
+      captured.reduce((total, p) => total + p.depositAmount, 0) !== b.deposit ||
+      captured.reduce((total, p) => total + p.hireRefunded, 0) !== sum(hireRefunds) ||
+      captured.reduce((total, p) => total + p.depositRefunded, 0) !== sum(depositRefunds) ||
+      captured.reduce((total, p) => total + p.depositRetained, 0) !== sum(retentions)
+    )
+      findings.push(`provider_booking_reconciliation:${b.id}`);
+  }
   if (outstanding !== world.operator.providerPayable)
     findings.push('provider_payable_reconciliation');
   return findings;

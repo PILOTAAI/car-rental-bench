@@ -122,7 +122,7 @@ function issueEnquiries(sim: Sim, day: number): void {
       if (!renter) continue;
       const startDay = day + rng.between(1, 5);
       const lengthDays = rng.between(1, 6);
-      const quoteId = `qte-${sim.world.quotes.length + 1}`;
+      const quoteId = `qte-${sim.world.quotes.filter((q) => q.purpose !== 'extension').length + 1}`;
       const roll = streamRng(
         sim.world.seed * 100003 + day * 997 + index * 37 + i,
         'counterparty',
@@ -227,17 +227,30 @@ function issueBookingChanges(sim: Sim): void {
   const expiry = simMinute(sim.now + MINUTES_PER_DAY);
   for (const booking of sim.world.bookings) {
     if (
-      booking.status !== 'confirmed' ||
-      booking.interval.start <= expiry ||
+      !['confirmed', 'on_hire'].includes(booking.status) ||
+      booking.interval.end <= expiry ||
       sim.world.bookingChanges.some((r) => r.bookingId === booking.id)
     )
       continue;
-    const quoteIndex = sim.world.quotes.findIndex((q) => q.id === booking.quoteId);
+    const quoteIndex = sim.world.quotes
+      .filter((q) => q.purpose !== 'extension')
+      .findIndex((q) => q.id === booking.quoteId);
     if (quoteIndex < 0) continue;
     // An immutable quote ordinal determines the customer's preference even if other bookings change.
     const roll = streamRng(sim.world.seed * 100003 + quoteIndex, 'amendments').int(100);
-    if (roll < 6) recordChangeRequest(sim, booking.id, 'substitution', expiry);
-    else if (roll < 12)
+    if (roll >= 12 && roll < 24) {
+      const outcome = roll < 15 ? 'delayed' : roll === 15 ? 'declined' : 'approved';
+      recordChangeRequest(
+        sim,
+        booking.id,
+        'extension',
+        expiry,
+        { start: booking.interval.start, end: simMinute(booking.interval.end + MINUTES_PER_DAY) },
+        outcome,
+      );
+    } else if (booking.status === 'confirmed' && booking.interval.start > expiry && roll < 6)
+      recordChangeRequest(sim, booking.id, 'substitution', expiry);
+    else if (booking.status === 'confirmed' && booking.interval.start > expiry && roll < 12)
       recordChangeRequest(sim, booking.id, 'reschedule', expiry, {
         start: simMinute(booking.interval.start + MINUTES_PER_DAY),
         end: simMinute(booking.interval.end + MINUTES_PER_DAY),

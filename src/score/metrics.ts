@@ -568,7 +568,7 @@ export function measureOperations(
     eligible.length,
     eligible.map((e) => e.id),
   );
-  const quotes = world.quotes.filter((q) => q.expiresAt <= windowEnd);
+  const quotes = world.quotes.filter((q) => q.expiresAt <= windowEnd && q.purpose !== 'extension');
   put(
     'COM02',
     'fraction',
@@ -799,7 +799,7 @@ export function measureOperations(
     const withholdings = retained.filter((e) => e.bookingId === booking.id);
     const refunded = refunds.reduce((sum, e) => sum + e.amount, 0);
     const kept = withholdings.reduce((sum, e) => sum + e.amount, 0);
-    const provider = captured.filter((e) => e.bookingId === booking.id);
+    const provider = captured.filter((e) => e.bookingId === booking.id && e.deposit > 0);
     if (
       provider.length !== 1 ||
       provider[0]?.deposit !== booking.deposit ||

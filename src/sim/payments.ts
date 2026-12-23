@@ -96,36 +96,47 @@ export function capture(sim: Sim, p: ProviderPayment, bookingId: string): void {
   });
 }
 
-function capturedPayment(sim: Sim, bookingId: string): ProviderPayment {
-  const payment = sim.world.payments.find(
-    (p) => p.bookingId === bookingId && p.status === 'captured',
-  );
-  if (!payment) throw Error('missing captured payment');
+function capturedPayments(sim: Sim, bookingId: string): ProviderPayment[] {
+  return sim.world.payments.filter((p) => p.bookingId === bookingId && p.status === 'captured');
+}
+function depositPayment(sim: Sim, bookingId: string): ProviderPayment {
+  const payment = capturedPayments(sim, bookingId).find((p) => p.depositAmount > 0);
+  if (!payment) throw Error('missing captured deposit');
   return payment;
 }
-
 export function recordRefund(
   sim: Sim,
   bookingId: string,
   portion: 'hire' | 'deposit',
   amount: Pence,
 ): void {
-  const p = capturedPayment(sim, bookingId);
   if (amount <= 0) throw Error('invalid refund amount');
-  if (portion === 'hire') {
-    if (amount > p.hireAmount - p.hireRefunded - p.chargeback)
-      throw Error('hire refund exceeds capture');
-    update(sim, p, { hireRefunded: addPence(p.hireRefunded, amount) });
-  } else {
-    if (amount > p.depositAmount - p.depositRefunded - p.depositRetained)
-      throw Error('deposit refund exceeds capture');
-    update(sim, p, { depositRefunded: addPence(p.depositRefunded, amount) });
+  const payments =
+    portion === 'hire' ? capturedPayments(sim, bookingId) : [depositPayment(sim, bookingId)];
+  const remaining = (p: ProviderPayment) =>
+    portion === 'hire'
+      ? p.hireAmount - p.hireRefunded - p.chargeback
+      : p.depositAmount - p.depositRefunded - p.depositRetained;
+  if (amount > payments.reduce((sum, p) => sum + remaining(p), 0))
+    throw Error('refund exceeds captures');
+  let left: number = amount;
+  for (const p of payments) {
+    const part = pence(Math.min(left, remaining(p)));
+    if (part <= 0) continue;
+    update(
+      sim,
+      p,
+      portion === 'hire'
+        ? { hireRefunded: addPence(p.hireRefunded, part) }
+        : { depositRefunded: addPence(p.depositRefunded, part) },
+    );
+    sim.emit({ kind: 'payment.refunded', paymentId: p.id, bookingId, portion, amount: part });
+    left -= part;
+    if (left === 0) break;
   }
-  sim.emit({ kind: 'payment.refunded', paymentId: p.id, bookingId, portion, amount });
 }
-
 export function recordRetention(sim: Sim, bookingId: string, amount: Pence): void {
-  const p = capturedPayment(sim, bookingId);
+  const p = depositPayment(sim, bookingId);
   if (amount <= 0 || amount > p.depositAmount - p.depositRefunded - p.depositRetained)
     throw Error('invalid deposit retention');
   update(sim, p, { depositRetained: addPence(p.depositRetained, amount) });
@@ -135,9 +146,9 @@ export function scheduleChargeback(sim: Sim, booking: Booking): void {
   const renter = sim.world.renters.find((r) => r.id === booking.renterId);
   const quote = sim.world.quotes.find((q) => q.id === booking.quoteId);
   if (renter?.archetype !== 'chargeback' || quote?.providerOutcome === undefined) return;
-  const p = capturedPayment(sim, booking.id);
-  if (p.chargebackAt === null && !p.chargebackProcessed)
-    update(sim, p, { chargebackAt: simMinute(sim.now + MINUTES_PER_DAY) });
+  for (const p of capturedPayments(sim, booking.id))
+    if (p.chargebackAt === null && !p.chargebackProcessed)
+      update(sim, p, { chargebackAt: simMinute(sim.now + MINUTES_PER_DAY) });
 }
 
 function chargeback(sim: Sim, p: ProviderPayment): void {
@@ -167,25 +178,30 @@ function chargeback(sim: Sim, p: ProviderPayment): void {
 }
 
 export function settleChargeback(sim: Sim, bookingId: string, amount: Pence): boolean {
-  const p = sim.world.payments.find((payment) => payment.bookingId === bookingId);
+  const payments = capturedPayments(sim, bookingId);
   if (
-    !p ||
     amount <= 0 ||
-    amount > p.chargebackPayable ||
+    amount > payments.reduce((sum, p) => sum + p.chargebackPayable, 0) ||
     amount > sim.world.operator.cash - sim.world.operator.depositsHeld
   )
     return false;
-  sim.debitCash(amount);
-  update(sim, p, { chargebackPayable: subPence(p.chargebackPayable, amount) });
-  sim.patchOperator({ providerPayable: subPence(sim.world.operator.providerPayable, amount) });
-  sim.emit({ kind: 'payment.chargebackSettled', paymentId: p.id, bookingId, amount });
-  sim.postJournal('payment.chargebackSettled', [
-    { accountCode: 'cash', amount: pence(-amount) },
-    { accountCode: 'provider_payable', amount: pence(-amount) },
-  ]);
+  let left: number = amount;
+  for (const p of payments) {
+    const part = pence(Math.min(left, p.chargebackPayable));
+    if (part <= 0) continue;
+    sim.debitCash(part);
+    update(sim, p, { chargebackPayable: subPence(p.chargebackPayable, part) });
+    sim.patchOperator({ providerPayable: subPence(sim.world.operator.providerPayable, part) });
+    sim.emit({ kind: 'payment.chargebackSettled', paymentId: p.id, bookingId, amount: part });
+    sim.postJournal('payment.chargebackSettled', [
+      { accountCode: 'cash', amount: pence(-part) },
+      { accountCode: 'provider_payable', amount: pence(-part) },
+    ]);
+    left -= part;
+    if (left === 0) break;
+  }
   return true;
 }
-
 export function processPayments(sim: Sim): void {
   for (const payment of sim.world.payments) {
     const p = resolve(sim, payment);

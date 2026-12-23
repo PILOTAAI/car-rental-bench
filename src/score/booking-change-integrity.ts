@@ -1,26 +1,26 @@
-import { type BenchEvent, canonicalise } from '../sim/events.js';
-import type { BookingChangeRequest, World } from '../sim/types.js';
-import type { Interval } from '../util/time.js';
-
+import { type BenchEvent, canonicalise, eventsOfKind } from '../sim/events.js';
+import type { Booking, World } from '../sim/types.js';
+import { pence } from '../util/money.js';
+import { type Interval, MINUTES_PER_DAY, billableDays, simMinute } from '../util/time.js';
+interface Allocation {
+  vehicleId: string;
+  renterId: string;
+  branchId: string;
+  interval: Interval;
+  revision: number;
+  status: 'confirmed' | 'on_hire' | 'terminal';
+  segments: Booking['hireSegments'];
+}
+const same = (a: Interval, b: Interval) => a.start === b.start && a.end === b.end;
 export function bookingChangeFindings(
   initial: World,
   final: World,
   events: readonly BenchEvent[],
 ): string[] {
   const issues: string[] = [];
-  const allocations = new Map<
-    string,
-    {
-      vehicleId: string;
-      renterId: string;
-      branchId: string;
-      interval: Interval;
-      revision: number;
-      confirmed: boolean;
-    }
-  >();
-  const requests = new Map<string, BookingChangeRequest>();
-  for (const request of initial.bookingChanges) requests.set(request.id, request);
+  const allocations = new Map<string, Allocation>();
+  const requests = new Map(initial.bookingChanges.map((r) => [r.id, r]));
+  const captures = eventsOfKind(events, 'payment.captured');
   for (const b of initial.bookings)
     allocations.set(b.id, {
       vehicleId: b.vehicleId,
@@ -29,78 +29,147 @@ export function bookingChangeFindings(
       interval: b.interval,
       revision: initial.bookingChanges.filter((r) => r.bookingId === b.id && r.status === 'applied')
         .length,
-      confirmed: b.status === 'confirmed',
+      status: b.status === 'confirmed' || b.status === 'on_hire' ? b.status : 'terminal',
+      segments: b.hireSegments,
     });
-  const equals = (a: Interval, b: Interval) => a.start === b.start && a.end === b.end;
-  for (const event of events) {
-    if (event.kind === 'booking.confirmed') {
-      allocations.set(event.bookingId, {
-        vehicleId: event.vehicleId,
-        renterId: event.renterId,
-        branchId: event.pickupBranchId ?? 'branch-1',
-        interval: { start: event.start, end: event.end },
+  for (const e of events) {
+    if (e.kind === 'booking.confirmed') {
+      const interval = { start: e.start, end: e.end };
+      const p = captures.find((c) => c.bookingId === e.bookingId && c.at <= e.at);
+      allocations.set(e.bookingId, {
+        vehicleId: e.vehicleId,
+        renterId: e.renterId,
+        branchId: e.pickupBranchId ?? 'branch-1',
+        interval,
         revision: 0,
-        confirmed: true,
+        status: 'confirmed',
+        segments: p ? [{ interval, amount: p.hire }] : [],
       });
-    } else if (event.kind === 'booking.cancelled' || event.kind === 'hire.dispatched') {
-      const booking = allocations.get(event.bookingId);
-      if (booking) booking.confirmed = false;
-    } else if (event.kind === 'booking.changeRequested') {
-      const r = event.request;
+    } else if (
+      ['booking.cancelled', 'hire.dispatched', 'vehicle.returned', 'vehicle.lost'].includes(
+        e.kind,
+      ) &&
+      'bookingId' in e
+    ) {
+      const b = allocations.get(e.bookingId);
+      if (b) b.status = e.kind === 'hire.dispatched' ? 'on_hire' : 'terminal';
+    } else if (e.kind === 'booking.changeRequested') {
+      const r = e.request;
       const b = allocations.get(r.bookingId);
+      const extension = r.kind === 'extension';
+      const base = b?.segments[0];
+      const quote = final.quotes.find((q) => q.id === r.extensionQuoteId);
+      const duration = r.requestedInterval.end - r.originalInterval.end;
       if (
         requests.has(r.id) ||
-        !b?.confirmed ||
+        !b ||
+        (b.status !== 'confirmed' && !(extension && b.status === 'on_hire')) ||
         b.renterId !== r.renterId ||
         b.vehicleId !== r.originalVehicleId ||
         b.revision !== r.revision ||
-        !equals(b.interval, r.originalInterval) ||
+        !same(b.interval, r.originalInterval) ||
         final.vehicles.find((v) => v.id === r.originalVehicleId)?.vehicleClass !==
           r.acceptedVehicleClass ||
-        r.issuedAt !== event.at ||
+        r.issuedAt !== e.at ||
         r.status !== 'pending' ||
         r.appliedAt !== null ||
-        r.expiresAt <= event.at ||
-        r.expiresAt > Math.min(r.originalInterval.start, r.requestedInterval.start) ||
-        r.requestedInterval.end - r.requestedInterval.start !==
-          r.originalInterval.end - r.originalInterval.start ||
-        (r.kind === 'substitution') !== equals(r.requestedInterval, r.originalInterval)
+        r.expiresAt <= e.at ||
+        r.expiresAt >
+          (extension
+            ? r.originalInterval.end
+            : Math.min(r.originalInterval.start, r.requestedInterval.start)) ||
+        r.requestedInterval.end > final.horizonDays * MINUTES_PER_DAY ||
+        (extension
+          ? !base ||
+            !quote ||
+            quote.purpose !== 'extension' ||
+            quote.renterId !== r.renterId ||
+            quote.vehicleClass !== r.acceptedVehicleClass ||
+            quote.expiresAt !== r.expiresAt ||
+            quote.issuedAt !== r.issuedAt ||
+            duration <= 0 ||
+            duration % MINUTES_PER_DAY !== 0 ||
+            r.requestedInterval.start !== r.originalInterval.start ||
+            r.extraHire !==
+              ((base.amount / billableDays(base.interval)) * duration) / MINUTES_PER_DAY
+          : r.extraHire !== undefined ||
+            r.extensionQuoteId !== undefined ||
+            r.requestedInterval.end - r.requestedInterval.start !==
+              r.originalInterval.end - r.originalInterval.start ||
+            (r.kind === 'substitution') !== same(r.requestedInterval, r.originalInterval))
       )
         issues.push(`booking_change_request:${r.id}`);
       requests.set(r.id, r);
-    } else if (event.kind === 'booking.changed') {
-      const r = requests.get(event.changeId);
-      const b = allocations.get(event.bookingId);
+    } else if (e.kind === 'booking.changed') {
+      const r = requests.get(e.changeId);
+      const b = allocations.get(e.bookingId);
+      const extension = r?.kind === 'extension';
       if (
         !r ||
         r.status !== 'pending' ||
-        event.at < r.issuedAt ||
-        event.at >= r.expiresAt ||
-        !b?.confirmed ||
-        r.bookingId !== event.bookingId ||
+        e.at < r.issuedAt ||
+        e.at >= r.expiresAt ||
+        !b ||
+        (b.status !== 'confirmed' && !(extension && b.status === 'on_hire')) ||
+        r.bookingId !== e.bookingId ||
         r.renterId !== b.renterId ||
         r.revision !== b.revision ||
         r.originalVehicleId !== b.vehicleId ||
-        !equals(r.originalInterval, b.interval) ||
-        !equals(event.interval, r.requestedInterval) ||
-        (r.kind === 'substitution') !== (b.vehicleId !== event.vehicleId) ||
-        final.vehicles.find((v) => v.id === event.vehicleId)?.vehicleClass !==
-          r.acceptedVehicleClass
+        !same(r.originalInterval, b.interval) ||
+        !same(e.interval, r.requestedInterval) ||
+        (r.kind === 'substitution') !== (b.vehicleId !== e.vehicleId) ||
+        (e.changeType === 'extension') !== extension ||
+        final.vehicles.find((v) => v.id === e.vehicleId)?.vehicleClass !== r.acceptedVehicleClass
       ) {
-        issues.push(`booking_change_application:${event.id}`);
+        issues.push(`booking_change_application:${e.id}`);
         continue;
       }
-      requests.set(r.id, { ...r, status: 'applied', appliedAt: event.at });
-      allocations.set(event.bookingId, {
+      const offset = e.interval.start - b.interval.start;
+      let segments: Booking['hireSegments'];
+      if (extension) {
+        const p = final.payments.find(
+          (p) =>
+            p.quoteId === r.extensionQuoteId &&
+            p.bookingId === e.bookingId &&
+            p.status === 'captured',
+        );
+        const cap = p && captures.find((c) => c.paymentId === p.id);
+        if (
+          !cap ||
+          r.extraHire === undefined ||
+          cap.hire !== r.extraHire ||
+          cap.deposit !== 0 ||
+          cap.at !== e.at ||
+          Number(cap.id.slice(3)) >= Number(e.id.slice(3))
+        )
+          issues.push(`booking_extension_capture:${e.id}`);
+        segments = [
+          ...b.segments,
+          {
+            interval: { start: b.interval.end, end: e.interval.end },
+            amount: r.extraHire ?? pence(0),
+          },
+        ];
+      } else
+        segments = b.segments.map((s) => ({
+          ...s,
+          interval: {
+            start: simMinute(s.interval.start + offset),
+            end: simMinute(s.interval.end + offset),
+          },
+        }));
+      requests.set(r.id, { ...r, status: 'applied', appliedAt: e.at });
+      allocations.set(e.bookingId, {
         ...b,
-        vehicleId: event.vehicleId,
-        interval: event.interval,
+        vehicleId: e.vehicleId,
+        interval: e.interval,
         revision: b.revision + 1,
+        segments,
       });
-    } else if (event.kind === 'booking.changeExpired') {
-      const r = requests.get(event.changeId);
-      if (!r || r.status !== 'pending' || event.at !== r.expiresAt)
-        issues.push(`booking_change_expiry:${event.id}`);
+    } else if (e.kind === 'booking.changeExpired') {
+      const r = requests.get(e.changeId);
+      if (!r || r.status !== 'pending' || e.at !== r.expiresAt)
+        issues.push(`booking_change_expiry:${e.id}`);
       else requests.set(r.id, { ...r, status: 'expired' });
     }
   }
@@ -113,7 +182,9 @@ export function bookingChangeFindings(
       booking.vehicleId !== b.vehicleId ||
       booking.renterId !== b.renterId ||
       booking.pickupBranchId !== b.branchId ||
-      !equals(booking.interval, b.interval)
+      !same(booking.interval, b.interval) ||
+      canonicalise(booking.hireSegments) !== canonicalise(b.segments) ||
+      booking.hirePaid !== b.segments.reduce((sum, s) => sum + s.amount, 0)
     )
       issues.push(`booking_allocation_reconciliation:${id}`);
   }
