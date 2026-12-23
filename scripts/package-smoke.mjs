@@ -197,6 +197,11 @@ try {
   assert.equal(privateProviderResult.estimatedMicroUsd,11);
   assert.equal(readFileSync(join(consumer,'private-provider-journal.jsonl'),'utf8').trim().split('\n').length,2);
   assert.equal(JSON.parse(run(bin,['private-provider-verify','--manifest','private-candidate.json','--evidence-dir','private-artifacts','--bundle','private-provider-population.json'],consumer)).verified,true);
+  const checkpointPause=JSON.parse(run(bin,['checkpoint-run','--days','2','--seed','42','--journal','checkpoint-first.jsonl','--pause-after-turns','3','--output','checkpoint-unused.json'],consumer));
+  assert.equal(checkpointPause.paused,true);assert.equal(checkpointPause.committedTurns,3);
+  const checkpointResult=JSON.parse(run(bin,['checkpoint-run','--days','2','--seed','42','--resume-from','checkpoint-first.jsonl','--journal','checkpoint-second.jsonl','--output','checkpoint-complete.json'],consumer));
+  assert.equal(checkpointResult.replayedTurns,3);
+  assert.equal(JSON.parse(run(bin,['checkpoint-verify','--journal','checkpoint-second.jsonl','--bundle','checkpoint-complete.json'],consumer)).verified,true);
   const familyPlan = JSON.parse(run(bin, ['provider-family-plan'], consumer));
   assert.equal(familyPlan.tasks.length, 40);
   assert.equal(new Set(familyPlan.tasks.map(task => task.family)).size, 40);
