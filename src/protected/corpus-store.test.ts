@@ -1,15 +1,20 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { type CorpusManifest, OFFICIAL_PROTOCOL } from '../release/corpus.js';
 import { configForDays } from '../sim/config.js';
+import { canonicalise } from '../sim/events.js';
 import type { ProtectedScenario, ProtectedVerifier } from './cases.js';
 import {
+  createPrivateReviewPacket,
   privateArtifactStore,
   runCandidatePopulation,
   stageCandidateCase,
+  stagePublicDevelopmentPopulation,
   validateCandidateCorpus,
+  verifyPrivateReviewPacket,
 } from './corpus-store.js';
 
 describe('protected corpus authoring and population', () => {
@@ -72,6 +77,34 @@ describe('protected corpus authoring and population', () => {
       const store = privateArtifactStore(root);
       expect(task.reviews).toEqual([]);
       expect((await validateCandidateCorpus(manifest, store)).valid).toBe(true);
+      const packet = await createPrivateReviewPacket(manifest, store);
+      expect(packet.entries.map((entry) => entry.taskId)).toEqual([task.id]);
+      expect(packet.officialQualified).toBe(false);
+      expect((await verifyPrivateReviewPacket(packet)).valid).toBe(true);
+      const altered = structuredClone(packet);
+      altered.artifacts[task.positiveTraceDigest] = Buffer.from('[]').toString('base64');
+      expect((await verifyPrivateReviewPacket(altered)).valid).toBe(false);
+      const forged = structuredClone(packet);
+      const entry = forged.entries[0];
+      if (!entry) throw Error('missing entry');
+      entry.payload += ' ';
+      const { digest: _, ...changed } = forged;
+      forged.digest = createHash('sha256').update(canonicalise(changed)).digest('hex');
+      expect((await verifyPrivateReviewPacket(forged)).valid).toBe(false);
+      const combined = await stagePublicDevelopmentPopulation(
+        root,
+        manifest,
+        'b'.repeat(40),
+        '2026-12-23T12:00:00Z',
+      );
+      expect(combined.tasks.filter((t) => t.split === 'development')).toHaveLength(40);
+      expect(combined.sourceCommit).toBe('b'.repeat(40));
+      const fullPacket = await createPrivateReviewPacket(combined, store);
+      expect(fullPacket.entries).toHaveLength(41);
+      expect((await verifyPrivateReviewPacket(fullPacket)).valid).toBe(true);
+      await expect(
+        stagePublicDevelopmentPopulation(root, combined, 'b'.repeat(40), combined.frozenAt),
+      ).rejects.toThrow();
       let instances = 0;
       const result = await runCandidatePopulation(
         manifest,
@@ -96,8 +129,9 @@ describe('protected corpus authoring and population', () => {
       expect(instances).toBe(3);
       writeFileSync(join(root, task.positiveTraceDigest), '[]');
       expect((await validateCandidateCorpus(manifest, store)).valid).toBe(false);
+      await expect(createPrivateReviewPacket(manifest, store)).rejects.toThrow('preflight');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
-  });
+  }, 60_000);
 });

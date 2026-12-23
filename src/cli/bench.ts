@@ -24,16 +24,20 @@ import {
 import { providerFamilyTasks, verifyProviderFamilyPopulation } from '../pilot/provider-family.js';
 import {
   type CandidatePopulation,
+  type PrivateReviewPacket,
   type ReviewedPopulation,
   type StageInput,
+  createPrivateReviewPacket,
   privateArtifactStore,
   runCandidateAuthorBaseline,
   runCandidatePopulation,
   runReviewedProtectedPopulation,
   stageCandidateCase,
+  stagePublicDevelopmentPopulation,
   validateCandidateCorpus,
   validateReviewedCorpus,
   verifyCandidatePopulation,
+  verifyPrivateReviewPacket,
   verifyReviewedPopulation,
 } from '../protected/corpus-store.js';
 import { RemoteEntrant, type RemoteEntrantManifest } from '../protected/remote-entrant.js';
@@ -202,6 +206,41 @@ async function main() {
       mode: 0o600,
     });
     print({ staged: true, reviewStatus: 'internal_unreviewed', officialQualified: false });
+    return;
+  }
+  if (command === 'private-development-freeze') {
+    const combined = await stagePublicDevelopmentPopulation(
+      option('evidence-dir'),
+      json(option('manifest')) as CorpusManifest,
+      option('source-commit'),
+      option('frozen-at'),
+    );
+    writeFileSync(option('output'), `${JSON.stringify(combined)}\n`, { flag: 'wx', mode: 0o600 });
+    print({
+      developmentCases: combined.tasks.filter((t) => t.split === 'development').length,
+      protectedCases: combined.tasks.filter((t) => t.split === 'protected').length,
+      officialQualified: false,
+    });
+    return;
+  }
+  if (command === 'private-review-packet') {
+    const packet = await createPrivateReviewPacket(
+      json(option('manifest')) as CorpusManifest,
+      privateArtifactStore(option('evidence-dir')),
+    );
+    writeFileSync(option('output'), `${JSON.stringify(packet)}\n`, { flag: 'wx', mode: 0o600 });
+    print({
+      candidateCases: packet.manifest.tasks.filter((t) => t.split === 'protected').length,
+      reviewCases: packet.entries.length,
+      digest: packet.digest,
+      officialQualified: false,
+    });
+    return;
+  }
+  if (command === 'private-review-packet-verify') {
+    const result = await verifyPrivateReviewPacket(json(option('packet')) as PrivateReviewPacket);
+    print(result);
+    if (!result.valid) process.exitCode = 1;
     return;
   }
   if (command === 'private-corpus-check' || command === 'private-reviewed-check') {
@@ -909,7 +948,7 @@ async function main() {
     return;
   }
   throw Error(
-    'Use run, provider-task, provider-usage-verify, provider-family-plan, provider-family-verify, cloudflare-cost-verify, human-task, human-workload-verify, human-family-plan, human-family-verify, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, team-operations-run, team-operations-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
+    'Use run, provider-task, provider-usage-verify, provider-family-plan, provider-family-verify, cloudflare-cost-verify, human-task, human-workload-verify, human-family-plan, human-family-verify, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, team-operations-run, team-operations-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, private-development-freeze, private-review-packet, private-review-packet-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
   );
 }
 main().catch((error: unknown) => {
