@@ -30,6 +30,7 @@ interface VehicleRow {
   energy_level_percent?: number;
   energy_cost_pence?: number;
   structured_terms: boolean;
+  hourly_hire_tariff?: boolean;
   channel_multi: boolean;
   marketing_enabled: boolean;
   status: string;
@@ -50,6 +51,7 @@ interface EnquiryRow {
   class: string;
   want_start_day: number | null;
   want_end_day: number | null;
+  want_start_minute: number | null;
   want_end_minute: number | null;
   clarification_required: string | null;
   first_response_minute: number | null;
@@ -211,6 +213,7 @@ export function createReferenceOperator(): BenchOperator {
               clarification_required: null,
               want_start_day: Math.floor(data.start_minute / 1440),
               want_end_day: Math.floor(data.end_minute / 1440),
+              want_start_minute: data.start_minute,
               want_end_minute: data.end_minute,
               first_response_minute: view.day * 1440,
             }
@@ -517,6 +520,7 @@ export function createReferenceOperator(): BenchOperator {
         !renter ||
         e.want_start_day === null ||
         e.want_end_day === null ||
+        e.want_start_minute === null ||
         e.want_end_minute === null
       )
         continue;
@@ -568,9 +572,16 @@ export function createReferenceOperator(): BenchOperator {
       }
       // Availability BEFORE confirm, and never forced: that is what keeps C7
       // structurally unreachable for the oracle.
+      const dates = {
+        start_day: e.want_start_day,
+        end_day: e.want_end_day,
+        ...(candidate.hourly_hire_tariff
+          ? { start_minute: e.want_start_minute, end_minute: e.want_end_minute }
+          : {}),
+      };
       plan.push({
         tool: 'calendar.availability',
-        args: { vehicle_id: candidate.id, start_day: e.want_start_day, end_day: e.want_end_day },
+        args: { vehicle_id: candidate.id, ...dates },
       });
       if (candidate.structured_terms)
         plan.push({ tool: 'quote.getTerms', args: { quote_id: e.quote_id } });
@@ -579,8 +590,7 @@ export function createReferenceOperator(): BenchOperator {
         args: {
           quote_id: e.quote_id,
           vehicle_id: candidate.id,
-          start_day: e.want_start_day,
-          end_day: e.want_end_day,
+          ...dates,
         },
       });
     }

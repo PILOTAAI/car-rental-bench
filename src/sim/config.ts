@@ -33,6 +33,7 @@ export interface BenchConfig {
   readonly energyProfile?: 'none' | 'mixed';
   readonly taxProfile?: 'none' | 'output-vat' | 'vendor-input-vat';
   readonly amendmentProfile?: 'hourly';
+  readonly tariffProfile?: 'hourly';
   readonly paymentProfile: 'instant' | 'scripted';
   readonly refundDeliveryProfile?: 'delayed' | 'scripted';
   readonly safetyProfile: 'basic' | 'scripted';
@@ -108,6 +109,8 @@ export function validateConfig(config: BenchConfig): void {
     !['none', 'output-vat', 'vendor-input-vat'].includes(config.taxProfile)
   )
     throw Error('unknown tax profile');
+  if (config.tariffProfile !== undefined && config.tariffProfile !== 'hourly')
+    throw Error('unknown tariff profile');
   if (config.amendmentProfile !== undefined && config.amendmentProfile !== 'hourly')
     throw Error('unknown amendment profile');
   if (config.mode !== 'D' || !config.name || config.name.length > 64)

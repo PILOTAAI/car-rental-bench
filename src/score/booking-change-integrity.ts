@@ -11,6 +11,7 @@ interface Allocation {
   status: 'confirmed' | 'on_hire' | 'terminal';
   segments: Booking['hireSegments'];
   shorteningCredit: number;
+  tariffDailyRate?: number;
 }
 const same = (a: Interval, b: Interval) => a.start === b.start && a.end === b.end;
 function cutSegments(segments: Booking['hireSegments'], end: number, hourly = false) {
@@ -42,6 +43,8 @@ export function bookingChangeFindings(
 ): string[] {
   const issues: string[] = [];
   const hourly = initial.amendmentProfile === 'hourly';
+  if (initial.tariffProfile !== final.tariffProfile) issues.push('booking_tariff_profile_changed');
+  const hourlyTariff = initial.tariffProfile === 'hourly';
   if (initial.amendmentProfile !== final.amendmentProfile)
     issues.push('booking_amendment_profile_changed');
   const amendmentMinutes = hourly ? 60 : MINUTES_PER_DAY;
@@ -59,11 +62,30 @@ export function bookingChangeFindings(
       status: b.status === 'confirmed' || b.status === 'on_hire' ? b.status : 'terminal',
       segments: b.hireSegments,
       shorteningCredit: b.shorteningCredit ?? 0,
+      ...(b.tariffDailyRate === undefined ? {} : { tariffDailyRate: b.tariffDailyRate }),
     });
   for (const e of events) {
     if (e.kind === 'booking.confirmed') {
       const interval = { start: e.start, end: e.end };
       const p = captures.find((c) => c.bookingId === e.bookingId && c.at <= e.at);
+      const q = hourlyTariff ? final.quotes.find((q) => q.id === e.quoteId) : undefined;
+      const tariffDailyRate = q === undefined ? undefined : q.ratePerDay + e.ageSurchargePerDay;
+      if (hourlyTariff) {
+        const duration = e.end - e.start;
+        const hire =
+          tariffDailyRate === undefined
+            ? undefined
+            : Math.round((tariffDailyRate * Math.ceil(duration / 60)) / 24);
+        if (
+          duration <= 0 ||
+          e.ageSurchargePerDay !== (e.renterAgeBand === '21-24' ? 1000 : 0) ||
+          hire === undefined ||
+          !p ||
+          p.hire !== hire ||
+          p.deposit !== (duration < MINUTES_PER_DAY ? 0 : Math.round(hire * 0.3))
+        )
+          issues.push(`booking_hourly_tariff:${e.id}`);
+      }
       allocations.set(e.bookingId, {
         vehicleId: e.vehicleId,
         renterId: e.renterId,
@@ -73,6 +95,7 @@ export function bookingChangeFindings(
         status: 'confirmed',
         segments: p ? [{ interval, amount: p.hire }] : [],
         shorteningCredit: 0,
+        ...(tariffDailyRate === undefined ? {} : { tariffDailyRate }),
       });
     } else if (
       ['booking.cancelled', 'hire.dispatched', 'vehicle.returned', 'vehicle.lost'].includes(
@@ -130,12 +153,14 @@ export function bookingChangeFindings(
             duration % amendmentMinutes !== 0 ||
             r.requestedInterval.start !== r.originalInterval.start ||
             r.extraHire !==
-              (hourly
-                ? Math.round(
-                    (originalBasis.gross * duration) /
-                      (Math.ceil(originalBasis.minutes / MINUTES_PER_DAY) * MINUTES_PER_DAY),
-                  )
-                : ((base.amount / billableDays(base.interval)) * duration) / MINUTES_PER_DAY) ||
+              (b?.tariffDailyRate !== undefined
+                ? Math.round((b.tariffDailyRate * Math.ceil(duration / 60)) / 24)
+                : hourly
+                  ? Math.round(
+                      (originalBasis.gross * duration) /
+                        (Math.ceil(originalBasis.minutes / MINUTES_PER_DAY) * MINUTES_PER_DAY),
+                    )
+                  : ((base.amount / billableDays(base.interval)) * duration) / MINUTES_PER_DAY) ||
             r.extraHire === undefined ||
             r.extraHire <= 0
           : shortening
@@ -262,6 +287,7 @@ export function bookingChangeFindings(
       !booking ||
       booking.vehicleId !== b.vehicleId ||
       booking.renterId !== b.renterId ||
+      booking.tariffDailyRate !== b.tariffDailyRate ||
       booking.pickupBranchId !== b.branchId ||
       !same(booking.interval, b.interval) ||
       canonicalise(booking.hireSegments) !== canonicalise(b.segments) ||

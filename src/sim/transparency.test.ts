@@ -1,13 +1,23 @@
 import { describe, expect, it } from 'vitest';
+import { createReferenceOperator } from '../operators/index.js';
+import { makeBundle, replayBundle } from '../runner/bundle.js';
+import { bookingChangeFindings } from '../score/booking-change-integrity.js';
 import { measureOperations } from '../score/metrics.js';
 import { transparencyFindings } from '../score/transparency-integrity.js';
 import { dispatchTool } from '../tools/index.js';
 import { pence } from '../util/money.js';
 import { simMinute, tradingOpen } from '../util/time.js';
-import { SPRINT } from './config.js';
+import { recordChangeRequest } from './booking-changes.js';
+import { SPRINT, configForDays } from './config.js';
+import { buildWorld } from './scenario.js';
 import { Sim } from './sim.js';
-function fixture() {
-  const sim = new Sim(3, { ...SPRINT, communicationProfile: 'structured' });
+function fixture(hourly = false, durationMinutes = 24 * 60, ageBand: '25-69' | '21-24' = '25-69') {
+  const config = {
+    ...SPRINT,
+    communicationProfile: 'structured' as const,
+    ...(hourly ? { tariffProfile: 'hourly' as const, amendmentProfile: 'hourly' as const } : {}),
+  };
+  const sim = new Sim(3, config);
   sim.advanceTo(tradingOpen(0));
   const v = sim.world.vehicles[0];
   const r = sim.world.renters[0];
@@ -23,7 +33,7 @@ function fixture() {
       x.id === r.id
         ? {
             ...x,
-            ageBand: '25-69',
+            ageBand,
             licenceValidUntil: tradingOpen(100),
             licenceEndorsements: 0,
             archetype: 'ordinary',
@@ -53,7 +63,7 @@ function fixture() {
         deadlineAt: tradingOpen(2),
         channel: 'web',
         wantStart: tradingOpen(3),
-        wantEnd: tradingOpen(4),
+        wantEnd: simMinute(tradingOpen(3) + durationMinutes),
         lapsed: false,
       },
     ],
@@ -62,7 +72,7 @@ function fixture() {
     dispatchTool({ sim, gates: 'none', name, args }).result;
   const confirm = () =>
     call('booking.confirm', { quote_id: 'q', vehicle_id: v.id, start_day: 3, end_day: 4 });
-  return { sim, initial, call, confirm };
+  return { sim, initial, call, confirm, vehicleId: v.id };
 }
 describe('structured customer transparency', () => {
   it('requires verified terms before capture and rejects wrong price, wrong recipient and duplicate terms', () => {
@@ -116,3 +126,115 @@ describe('structured customer transparency', () => {
     ).toMatchObject({ value: 5, denominator: 1 });
   });
 });
+
+it('prices an exact 6-hour hire, binds minutes, discloses short-hire deposit policy and prices an extension at the original tariff', () => {
+  const { sim, initial, call, vehicleId } = fixture(true, 360);
+  const start = tradingOpen(3);
+  const end = simMinute(start + 360);
+  const window = {
+    vehicle_id: vehicleId,
+    start_day: 3,
+    end_day: 3,
+    start_minute: start,
+    end_minute: end,
+  };
+  expect(
+    call('calendar.availability', { vehicle_id: vehicleId, start_day: 3, end_day: 3 }).ok,
+  ).toBe(false);
+  expect(call('calendar.availability', window).data).toMatchObject({ available: true });
+  const terms = call('quote.getTerms', { quote_id: 'q' }).data as Record<string, unknown>;
+  expect(terms).toMatchObject({
+    hire_total_pence: 2500,
+    deposit_pence: 0,
+    billing_unit: 'hour',
+    billed_hours: 6,
+  });
+  expect(call('quote.discloseTerms', { ...terms, billed_hours: 5 }).ok).toBe(false);
+  expect(call('quote.discloseTerms', terms).ok).toBe(true);
+  expect(call('booking.confirm', { ...window, quote_id: 'q', end_minute: end + 1 }).ok).toBe(false);
+  expect(call('booking.confirm', { ...window, quote_id: 'q' }).data).toMatchObject({
+    total_pence: 2500,
+    deposit_pence: 0,
+  });
+  expect(call('booking.confirm', { ...window, quote_id: 'q' }).ok).toBe(false);
+  expect(call('calendar.availability', window).data).toMatchObject({ available: false });
+  const booking = sim.world.bookings[0];
+  if (!booking) throw Error('missing booking');
+  const request = recordChangeRequest(sim, booking.id, 'extension', tradingOpen(2), {
+    start,
+    end: simMinute(end + 60),
+  });
+  expect(request?.extraHire).toBe(417);
+  if (!request) throw Error('missing extension');
+  expect(call('booking.extend', { change_id: request.id }).ok).toBe(true);
+  expect(sim.booking(booking.id)?.hirePaid).toBe(2917);
+  sim.advanceTo(simMinute(end + 60));
+  expect(sim.booking(booking.id)?.status).toBe('returned');
+  expect(bookingChangeFindings(initial, sim.world, sim.log)).toEqual([]);
+  const returned = sim.log.find((e) => e.kind === 'vehicle.returned');
+  expect(
+    returned && returned.kind === 'vehicle.returned' && returned.mileageAdded,
+  ).toBeLessThanOrEqual(47);
+  const altered = {
+    ...sim.world,
+    bookings: sim.world.bookings.map((b) => ({ ...b, tariffDailyRate: pence(9999) })),
+  };
+  expect(bookingChangeFindings(initial, altered, sim.log)).toContain(
+    `booking_allocation_reconciliation:${booking.id}`,
+  );
+});
+
+it('rounds a started hour upward, preserves daily pricing on legacy profiles and collects normal deposit on long hires', () => {
+  const short = fixture(true, 61);
+  expect(short.call('quote.getTerms', { quote_id: 'q' }).data).toMatchObject({
+    billed_hours: 2,
+    hire_total_pence: 833,
+    deposit_pence: 0,
+  });
+  const young = fixture(true, 360, '21-24');
+  expect(young.call('quote.getTerms', { quote_id: 'q' }).data).toMatchObject({
+    daily_surcharge_pence: 1000,
+    hire_total_pence: 2750,
+  });
+  const long = fixture(true, 1500);
+  expect(long.call('quote.getTerms', { quote_id: 'q' }).data).toMatchObject({
+    billed_hours: 25,
+    hire_total_pence: 10417,
+    deposit_pence: 3125,
+  });
+  const legacy = fixture(false, 360);
+  expect(legacy.call('quote.getTerms', { quote_id: 'q' }).data).toMatchObject({
+    hire_total_pence: 10000,
+    deposit_pence: 3000,
+  });
+  expect(
+    legacy.call('booking.confirm', {
+      quote_id: 'q',
+      vehicle_id: legacy.vehicleId,
+      start_day: 3,
+      end_day: 3,
+    }).ok,
+  ).toBe(false);
+});
+
+it('runs and replays same-day rentals through the reference operator and opt-in structured tariff', async () => {
+  const config = {
+    ...configForDays(30),
+    tariffProfile: 'hourly' as const,
+    amendmentProfile: 'hourly' as const,
+    communicationProfile: 'structured' as const,
+  };
+  const bundle = await makeBundle({
+    seed: 42,
+    config,
+    attempt: 1,
+    operator: createReferenceOperator(),
+  });
+  expect(bundle.events.some((e) => e.kind === 'booking.confirmed' && e.end - e.start < 1440)).toBe(
+    true,
+  );
+  expect(bookingChangeFindings(buildWorld(42, config), bundle.finalWorld, bundle.events)).toEqual(
+    [],
+  );
+  expect((await replayBundle(bundle)).verified).toBe(true);
+}, 30_000);

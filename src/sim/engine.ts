@@ -247,7 +247,10 @@ function issueEnquiries(sim: Sim, day: number): void {
           ? { clarification: { field: 'rental_dates' as const, resolvedAt: null } }
           : {}),
         wantStart: tradingOpen(startDay),
-        wantEnd: tradingOpen(startDay + lengthDays),
+        wantEnd:
+          sim.config.tariffProfile === 'hourly' && (day + index + i) % 3 === 0
+            ? simMinute(tradingOpen(startDay) + (4 + lengthDays) * 60)
+            : tradingOpen(startDay + lengthDays),
         lapsed: false,
       };
       sim.world = { ...sim.world, enquiries: [...sim.world.enquiries, enquiry] };

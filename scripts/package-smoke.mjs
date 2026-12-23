@@ -75,11 +75,12 @@ try {
   );
   assert.equal(JSON.parse(run(bin, ['replay', '--bundle', 'run.json'], consumer)).verified, true);
   run(bin,['run','--seed','2','--days','1','--entrant','trivial','--output','calibration-run-2.json'],consumer);
-  run(bin,['run','--seed','7','--days','1','--tax-profile','vendor-input-vat','--amendment-profile','hourly','--refund-delivery-profile','delayed','--entrant','trivial','--output','vendor-tax-profile.json'],consumer);
+  run(bin,['run','--seed','7','--days','1','--tax-profile','vendor-input-vat','--amendment-profile','hourly','--refund-delivery-profile','delayed','--tariff-profile','hourly','--entrant','trivial','--output','vendor-tax-profile.json'],consumer);
   const vendorTaxProfile=JSON.parse(readFileSync(join(consumer,'vendor-tax-profile.json'),'utf8'));
   assert.equal(vendorTaxProfile.finalWorld.taxProfile,'vendor-input-vat');
   assert.equal(vendorTaxProfile.finalWorld.amendmentProfile,'hourly');
   assert.equal(vendorTaxProfile.finalWorld.refundDeliveryProfile,'delayed');
+  assert.equal(vendorTaxProfile.finalWorld.tariffProfile,'hourly');
   assert.equal(JSON.parse(run(bin,['replay','--bundle','vendor-tax-profile.json'],consumer)).verified,true);
   const calibrationFirst=JSON.parse(readFileSync(join(consumer,'run.json'),'utf8'));
   const calibrationMetric=calibrationFirst.report.metrics.find(metric=>metric.metricId==='FL01');

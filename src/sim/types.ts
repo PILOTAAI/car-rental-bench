@@ -271,6 +271,7 @@ export interface Booking {
   readonly interval: Interval;
   readonly useClass: UseClass;
   readonly ratePerDay: Pence;
+  readonly tariffDailyRate?: Pence;
   readonly deposit: Pence;
   readonly depositRemaining: Pence;
   readonly hirePaid: Pence;
@@ -560,6 +561,8 @@ export interface QuoteTerms {
   readonly end_minute: number;
   readonly daily_rate_pence: number;
   readonly daily_surcharge_pence: number;
+  readonly billing_unit?: 'hour';
+  readonly billed_hours?: number;
   readonly hire_total_pence: number;
   readonly deposit_pence: number;
   readonly currency: 'GBP';
@@ -680,6 +683,7 @@ export interface World {
   readonly marketProfile?: 'bounded';
   readonly taxProfile: 'none' | 'output-vat' | 'vendor-input-vat';
   readonly amendmentProfile?: 'hourly';
+  readonly tariffProfile?: 'hourly';
   readonly vatReturns: readonly VatReturn[];
   readonly seed: number;
   readonly analyticsProfile: 'basic' | 'scripted';

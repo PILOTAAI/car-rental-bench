@@ -1170,6 +1170,9 @@ async function main() {
       const energyProfile = option('energy-profile', 'none');
       if (energyProfile !== 'none' && energyProfile !== 'mixed')
         throw Error('unknown energy profile');
+      const tariffProfile = option('tariff-profile', 'daily');
+      if (tariffProfile !== 'daily' && tariffProfile !== 'hourly')
+        throw Error('unknown tariff profile');
       const amendmentProfile = option('amendment-profile', 'daily');
       if (amendmentProfile !== 'daily' && amendmentProfile !== 'hourly')
         throw Error('unknown amendment profile');
@@ -1226,6 +1229,7 @@ async function main() {
           ...(energyProfile === 'mixed' ? { energyProfile } : {}),
           ...(taxProfile !== 'none' ? { taxProfile } : {}),
           ...(amendmentProfile === 'hourly' ? { amendmentProfile } : {}),
+          ...(tariffProfile === 'hourly' ? { tariffProfile } : {}),
           ...(refundDeliveryProfile !== 'instant' ? { refundDeliveryProfile } : {}),
           paymentProfile,
           branchCount: Number(option('branches', '1')),
