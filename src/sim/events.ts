@@ -167,6 +167,33 @@ export interface VehicleReadyEvent extends EventBase {
   readonly condition: number;
 }
 
+export interface VendorOrderEvent extends EventBase {
+  readonly kind: 'vendor.ordered';
+  readonly orderId: string;
+  readonly vehicleId: string;
+  readonly vendorId: string;
+  readonly serviceKind: 'service' | 'mot';
+  readonly cost: Pence;
+  readonly paymentTerms: 'prepaid' | 'invoice';
+  readonly promisedAt: SimMinute;
+}
+export interface VendorCompletedEvent extends EventBase {
+  readonly kind: 'vendor.completed';
+  readonly orderId: string;
+  readonly vehicleId: string;
+  readonly vendorId: string;
+  readonly serviceKind: 'service' | 'mot';
+  readonly cost: Pence;
+  readonly previousDueAt: SimMinute;
+  readonly newDueAt: SimMinute;
+  readonly invoiceDueAt: SimMinute | null;
+}
+export interface VendorPaidEvent extends EventBase {
+  readonly kind: 'vendor.invoicePaid';
+  readonly orderId: string;
+  readonly amount: Pence;
+}
+
 export interface VehicleReturnedEvent extends EventBase {
   readonly kind: 'vehicle.returned';
   readonly bookingId: string;
@@ -352,6 +379,9 @@ export type BenchEvent =
   | HirePickupMissedEvent
   | VehicleStatusChangedEvent
   | VehicleReadyEvent
+  | VendorOrderEvent
+  | VendorCompletedEvent
+  | VendorPaidEvent
   | VehicleReturnedEvent
   | InspectionRecordedEvent
   | DepositTakenEvent

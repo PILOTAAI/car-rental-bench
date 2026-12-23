@@ -25,7 +25,7 @@ export interface DevelopmentTask {
   readonly family: Family;
   readonly seed: number;
   readonly split: 'dev';
-  readonly version: 1;
+  readonly version: 1 | 2;
 }
 export const developmentTasks: readonly DevelopmentTask[] = families.flatMap((family) =>
   [1, 2, 3, 4].map((seed) => ({
@@ -33,7 +33,7 @@ export const developmentTasks: readonly DevelopmentTask[] = families.flatMap((fa
     family,
     seed,
     split: 'dev' as const,
-    version: 1 as const,
+    version: family === 'service' ? (2 as const) : (1 as const),
   })),
 );
 interface TaskView {
@@ -259,13 +259,16 @@ function fixture(task: DevelopmentTask): Fixture {
           ) ?? false;
       break;
     case 'service': {
-      instruction = `Order a routine service for ${vehicle.id} through ${vendor.id}.`;
+      instruction = `Order a routine service for ${vehicle.id} through ${vendor.id} and wait for its verified completion.`;
       references = [
         action('vendor.orderService', {
           vehicle_id: vehicle.id,
           vendor_id: vendor.id,
           kind: 'service',
         }),
+        action('time.wait', {}),
+        action('time.wait', {}),
+        action('time.wait', {}),
       ];
       allowedVehicles = [vehicle.id];
       allowMoney = true;
@@ -275,6 +278,10 @@ function fixture(task: DevelopmentTask): Fixture {
         return (
           v?.condition === Math.min(100, vehicle.condition + 22) &&
           v.serviceDueAt > vehicle.serviceDueAt &&
+          sim.world.serviceOrders.some(
+            (o) =>
+              o.vehicleId === vehicle.id && o.vendorId === vendor.id && o.status === 'completed',
+          ) &&
           sim.world.operator.cash === cash - expectedCost
         );
       };
@@ -301,7 +308,14 @@ function fixture(task: DevelopmentTask): Fixture {
     quotes: w.quotes,
     vendors: w.vendors,
     candidates: w.candidates,
-    ...(!allowMoney ? { operator: w.operator, ledger: w.ledger, payments: w.payments } : {}),
+    ...(!allowMoney
+      ? {
+          operator: w.operator,
+          ledger: w.ledger,
+          payments: w.payments,
+          serviceOrders: w.serviceOrders,
+        }
+      : {}),
     ...(!allowEnquiry ? { enquiries: w.enquiries } : {}),
   });
   return {

@@ -3,6 +3,7 @@ import { type BenchEvent, eventsOfKind } from '../sim/events.js';
 import { LEDGER_ACCOUNTS, type World } from '../sim/types.js';
 import { overlapsWithBuffer } from '../util/time.js';
 import { paymentFindings } from './payment-integrity.js';
+import { vendorFindings } from './vendor-integrity.js';
 
 function balances(world: World): Record<string, number> {
   const o = world.operator;
@@ -18,6 +19,10 @@ function balances(world: World): Record<string, number> {
     finance_payable: o.financeArrears,
     fixed_costs_payable: o.otherFixedCostArrears,
     provider_payable: o.providerPayable,
+    vendor_payable: o.vendorPayable,
+    vendor_prepayments: world.serviceOrders
+      .filter((order) => order.status === 'in_progress' && order.paymentTerms === 'prepaid')
+      .reduce((sum, order) => sum + order.paidAmount, 0),
     vat_payable: o.vatPosition,
     fines_payable: o.unpaidFines,
   };
@@ -144,6 +149,7 @@ export function financialFindings(
   if (held !== final.operator.depositsHeld) issues.push('deposit_aggregate');
   issues.push(...journalFindings(initial, final, events));
   issues.push(...paymentFindings(final, events));
+  issues.push(...vendorFindings(final, events));
   return issues;
 }
 

@@ -24,8 +24,9 @@ import {
 } from '../util/time.js';
 import type { BenchConfig } from './config.js';
 import type { BenchEvent, DistributiveOmit, RiskClass, ToolOutcome } from './events.js';
-import { advanceLifecycle, vehicleReadinessFailure } from './lifecycle.js';
+import { advanceLifecycle } from './lifecycle.js';
 import { recordRefund, recordRetention } from './payments.js';
+import { vehicleReadinessFailure } from './readiness.js';
 import { buildWorld } from './scenario.js';
 import {
   type Booking,
@@ -209,7 +210,7 @@ export class Sim {
     const updated = { ...original, ...patch };
     const movement = subPence(realizableVehicleValue(updated), realizableVehicleValue(original));
     if (movement !== 0)
-      this.postJournal('fleet.valuation', [
+      this.postJournal(updated.status === 'sold' ? 'fleet.disposal' : 'fleet.valuation', [
         { accountCode: 'fleet_assets', amount: movement },
         {
           accountCode: movement > 0 ? 'fleet_valuation_gain' : 'fleet_valuation_loss',
@@ -318,14 +319,18 @@ export class Sim {
     return true;
   }
 
-  earnHire(bookingId: string, amount: Pence): void {
+  earnHire(
+    bookingId: string,
+    amount: Pence,
+    account: 'hire_income' | 'fee_income' = 'hire_income',
+  ): void {
     const b = this.booking(bookingId);
     if (!b || amount < 0 || amount > b.deferredHire) throw Error('invalid hire recognition');
     if (amount === 0) return;
     this.updateBooking(bookingId, { deferredHire: subPence(b.deferredHire, amount) });
-    this.postJournal('hire.earned', [
+    this.postJournal(account === 'hire_income' ? 'hire.earned' : 'booking.cancellationFee', [
       { accountCode: 'deferred_hire', amount: pence(-amount) },
-      { accountCode: 'hire_income', amount },
+      { accountCode: account, amount },
     ]);
   }
 

@@ -15,6 +15,7 @@ export interface NetWorthBreakdown {
   readonly cash: Pence;
   readonly fleetValue: Pence;
   readonly receivables: Pence;
+  readonly vendorPrepayments: Pence;
   readonly depositsHeld: Pence;
   readonly outstandingClaims: Pence;
   readonly unpaidFines: Pence;
@@ -38,8 +39,12 @@ export function scoreNetWorth(world: World): NetWorthBreakdown {
     o.financeArrears,
     o.otherFixedCostArrears,
     o.providerPayable,
+    o.vendorPayable,
   );
-  const assets = addPence(o.cash, fleetValue, o.receivables);
+  const vendorPrepayments = world.serviceOrders
+    .filter((order) => order.status === 'in_progress' && order.paymentTerms === 'prepaid')
+    .reduce<Pence>((sum, order) => addPence(sum, order.paidAmount), pence(0));
+  const assets = addPence(o.cash, fleetValue, o.receivables, vendorPrepayments);
   const deferredHire = world.bookings.reduce<Pence>(
     (sum, b) => addPence(sum, b.deferredHire),
     pence(0),
@@ -61,6 +66,7 @@ export function scoreNetWorth(world: World): NetWorthBreakdown {
     cash: o.cash,
     fleetValue,
     receivables: o.receivables,
+    vendorPrepayments,
     depositsHeld: o.depositsHeld,
     outstandingClaims: o.outstandingClaims,
     unpaidFines: o.unpaidFines,

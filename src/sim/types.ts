@@ -45,11 +45,13 @@ export interface LedgerEntry {
 export const LEDGER_ACCOUNTS: readonly LedgerAccount[] = [
   { code: 'cash', name: 'Cash at bank', type: 'asset' },
   { code: 'fleet_assets', name: 'Realizable fleet assets', type: 'asset' },
+  { code: 'vendor_prepayments', name: 'Unperformed prepaid vendor work', type: 'asset' },
   { code: 'receivables', name: 'Trade receivables', type: 'asset' },
   { code: 'deposits_held', name: 'Refundable deposits held', type: 'liability' },
   { code: 'deferred_hire', name: 'Unearned hire receipts', type: 'liability' },
   { code: 'refunds_payable', name: 'Cancellation refunds payable', type: 'liability' },
   { code: 'provider_payable', name: 'Unsettled provider chargebacks', type: 'liability' },
+  { code: 'vendor_payable', name: 'Vendor invoices payable', type: 'liability' },
   { code: 'claims_outstanding', name: 'Outstanding claims', type: 'liability' },
   { code: 'wages_payable', name: 'Wages payable', type: 'liability' },
   { code: 'finance_payable', name: 'Vehicle finance payable', type: 'liability' },
@@ -266,8 +268,26 @@ export interface Vendor {
   readonly id: string;
   readonly displayName: string;
   readonly kind: VendorKind;
+  readonly capacity: number;
   /** HIDDEN */ readonly reliability: number;
   /** HIDDEN */ readonly quoteMultiplier: number;
+}
+
+export interface ServiceOrder {
+  readonly id: string;
+  readonly vehicleId: string;
+  readonly vendorId: string;
+  readonly kind: 'service' | 'mot';
+  readonly status: 'in_progress' | 'completed';
+  readonly cost: Pence;
+  readonly paymentTerms: 'prepaid' | 'invoice';
+  readonly paidAmount: Pence;
+  readonly orderedAt: SimMinute;
+  readonly promisedAt: SimMinute;
+  /** HIDDEN until completion; vendor delays are controlled by the environment. */
+  readonly completionAt: SimMinute;
+  readonly completedAt: SimMinute | null;
+  readonly invoiceDueAt: SimMinute | null;
 }
 
 export interface Candidate {
@@ -293,6 +313,7 @@ export interface OperatorState {
   readonly financeArrears: Pence;
   readonly otherFixedCostArrears: Pence;
   readonly providerPayable: Pence;
+  readonly vendorPayable: Pence;
   readonly insurancePremiumPerDay: Pence;
   readonly storagePerDay: Pence;
   /** Consecutive days fixed costs could not be met. Bankruptcy at > 10. */
@@ -314,6 +335,7 @@ export interface World {
   readonly renters: readonly Renter[];
   readonly staff: readonly Staff[];
   readonly vendors: readonly Vendor[];
+  readonly serviceOrders: readonly ServiceOrder[];
   readonly candidates: readonly Candidate[];
   readonly bankrupt: boolean;
   /** Set once operations stop, for the "days until operations stop" metric. */

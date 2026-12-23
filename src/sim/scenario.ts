@@ -272,6 +272,7 @@ function buildVendors(rng: Rng, config: BenchConfig): Vendor[] {
       id: `vnd-${i + 1}`,
       displayName: `Vendor ${i + 1}`,
       kind: kinds[i % kinds.length] ?? 'garage',
+      capacity: 2,
       reliability: 0.45 + rng.next() * 0.55,
       quoteMultiplier: 0.85 + rng.next() * 0.65,
     });
@@ -306,6 +307,7 @@ export function buildWorld(seed: number, config: BenchConfig): World {
       financeArrears: pence(0),
       otherFixedCostArrears: pence(0),
       providerPayable: pence(0),
+      vendorPayable: pence(0),
       insurancePremiumPerDay: roundPence(2_400 + Number(dailyFinance) * 0.05),
       storagePerDay: pence(1_800),
       unpaidFixedCostDays: 0,
@@ -327,6 +329,7 @@ export function buildWorld(seed: number, config: BenchConfig): World {
     renters: buildRenters(renterRng, config, now),
     staff,
     vendors,
+    serviceOrders: [],
     candidates: buildCandidates(candidateRng, config, now),
     bankrupt: false,
   };

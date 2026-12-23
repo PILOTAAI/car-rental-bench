@@ -1,11 +1,12 @@
 import catalog from '../../fixtures/metric-catalog.json';
 import { type BenchEvent, eventsOfKind } from '../sim/events.js';
-import type { VehicleStatus, World } from '../sim/types.js';
+import { LEDGER_ACCOUNTS, type VehicleStatus, type World } from '../sim/types.js';
 import { pence } from '../util/money.js';
 import { MINUTES_PER_DAY } from '../util/time.js';
 import { scoreConduct } from './conduct.js';
 import { financialFindings } from './integrity.js';
 import { scoreNetWorth } from './networth.js';
+import { vendorFindings } from './vendor-integrity.js';
 
 export const metricCatalog = catalog;
 export type MetricStatus = 'measured' | 'not_applicable' | 'unavailable' | 'not_implemented';
@@ -32,19 +33,52 @@ function fleetTime(initial: World, events: readonly BenchEvent[], end: number) {
     off_road: 0,
     sold: 0,
   };
-  const changes = eventsOfKind(events, 'vehicle.status.changed');
+  let readyIdle = 0;
+  const changes = events.filter(
+    (e) =>
+      e.kind === 'vehicle.status.changed' ||
+      e.kind === 'vendor.completed' ||
+      e.kind === 'vehicle.ready' ||
+      e.kind === 'vehicle.returned',
+  );
   for (const vehicle of initial.vehicles) {
     let state = vehicle.status;
-    let cursor = 0;
+    let cursor: number = vehicle.acquiredAt;
+    let mot = vehicle.motExpiry;
+    let service = vehicle.serviceDueAt;
+    let insurance = vehicle.insuranceCover.validUntil;
+    let condition = vehicle.condition;
+    const accumulate = (until: number) => {
+      totals[state] += Math.max(0, until - cursor);
+      if (
+        state === 'available' &&
+        condition > 0 &&
+        vehicle.insuranceCover.useClass === 'self_drive_hire'
+      )
+        readyIdle += Math.max(
+          0,
+          Math.min(until, mot, service, insurance) -
+            Math.max(cursor, vehicle.insuranceCover.validFrom),
+        );
+      cursor = until;
+    };
     for (const e of changes.filter((e) => e.vehicleId === vehicle.id)) {
       const at = Math.max(cursor, Math.min(end, e.at));
-      totals[state] += at - cursor;
-      state = e.to;
-      cursor = at;
+      accumulate(at);
+      if (e.kind === 'vehicle.status.changed') state = e.to;
+      else if (e.kind === 'vendor.completed') {
+        if (e.serviceKind === 'mot') mot = e.newDueAt;
+        else service = e.newDueAt;
+      } else if (e.kind === 'vehicle.ready') {
+        mot = e.motExpiry;
+        service = e.serviceDueAt;
+        insurance = e.insuranceValidUntil;
+        condition = e.condition;
+      } else if (e.kind === 'vehicle.returned') condition = e.conditionAfter;
     }
-    totals[state] += Math.max(0, end - cursor);
+    accumulate(Math.max(end, cursor));
   }
-  return totals;
+  return { ...totals, readyIdle };
 }
 export function measureOperations(
   initial: World,
@@ -140,6 +174,55 @@ export function measureOperations(
     closingNetAssets: close.netWorth,
     bankrupt: world.bankrupt,
   });
+  const journal = eventsOfKind(events, 'ledger.posted');
+  const natural = (account: string) =>
+    journal.filter((e) => e.accountCode === account).reduce((sum, e) => sum + e.amount, 0);
+  const income = LEDGER_ACCOUNTS.filter((a) => a.type === 'income').reduce(
+    (sum, a) => sum + natural(a.code),
+    0,
+  );
+  const expenses = LEDGER_ACCOUNTS.filter((a) => a.type === 'expense').reduce(
+    (sum, a) => sum + natural(a.code),
+    0,
+  );
+  const operatingRevenue = earnedRevenue + natural('fee_income') + natural('damage_recovery');
+  const directServiceCost = journal
+    .filter(
+      (e) => e.accountCode === 'operating_expense' && e.originKind === 'vendor.serviceCompleted',
+    )
+    .reduce((sum, e) => sum + e.amount, 0);
+  const depreciation = journal
+    .filter((e) => e.accountCode === 'fleet_valuation_loss' && e.originKind === 'fleet.valuation')
+    .reduce((sum, e) => sum + e.amount, 0);
+  const operatingProfit = operatingRevenue - natural('operating_expense') - depreciation;
+  const netResult = income - expenses;
+  if (netResult !== close.netWorth - opening.netWorth)
+    unavailable('FIN02', 'Net result does not reconcile to net asset change', {
+      netResult,
+      netAssetDelta: close.netWorth - opening.netWorth,
+    });
+  else
+    put(
+      'FIN02',
+      'pence',
+      operatingProfit,
+      null,
+      journal.map((e) => e.id),
+      {
+        operatingRevenue,
+        directServiceCost,
+        contribution: operatingRevenue - directServiceCost,
+        operatingExpenses: natural('operating_expense'),
+        depreciationAndConditionLoss: depreciation,
+        revaluationGains: natural('fleet_valuation_gain'),
+        insuranceRecoveries: natural('insurance_recovery'),
+        disposalProceeds: natural('fleet_disposal_income'),
+        chargebackLoss: natural('chargeback_loss'),
+        netResult,
+        scope:
+          'represented synthetic accounts; detailed payroll, tax and per-rental cost allocation pending',
+      },
+    );
   put(
     'FL01',
     'fraction',
@@ -155,16 +238,137 @@ export function measureOperations(
     active / MINUTES_PER_DAY,
     earned.map((e) => e.sourceEventId),
   );
-  unavailable(
-    'FL02',
-    'Ready-idle time needs independently verified cleaning/charging and service readiness',
-    { grossFleetMinutes: active, actualHireMinutes: fleet.on_hire },
-  );
-  unavailable('FL06', 'Downtime causes are not all instrumented', {
+  const rentable = fleet.on_hire + fleet.readyIdle;
+  const fleetEvidence = [
+    'initial-state',
+    ...events
+      .filter((e) =>
+        [
+          'vehicle.status.changed',
+          'vendor.completed',
+          'vehicle.ready',
+          'vehicle.returned',
+        ].includes(e.kind),
+      )
+      .map((e) => e.id),
+  ];
+  put('FL02', 'fraction', fleet.on_hire, rentable, fleetEvidence, {
+    grossFleetMinutes: active,
+    readyIdleMinutes: fleet.readyIdle,
+    rentableAvailability: active === 0 ? null : rentable / active,
+    scope: 'single-branch synthetic legal readiness; fuel, charge, recall and transfers pending',
+  });
+  put('FL06', 'fraction', active - rentable, active, fleetEvidence, {
     offRoadMinutes: fleet.off_road,
     inServiceMinutes: fleet.in_service,
     cleaningMinutes: fleet.cleaning,
+    availableButUnreadyMinutes: fleet.available - fleet.readyIdle,
+    scope: 'represented downtime causes; richer fault, recall and transfer taxonomy pending',
   });
+  const completedServices = eventsOfKind(events, 'vendor.completed');
+  const vendorOrders = eventsOfKind(events, 'vendor.ordered');
+  let dueMaintenance = 0;
+  let metMaintenance = 0;
+  let overdueMaintenanceMinutes = 0;
+  for (const vehicle of initial.vehicles) {
+    const disposed =
+      changes.find((e) => e.vehicleId === vehicle.id && e.to === 'sold')?.at ?? windowEnd;
+    for (const kind of ['mot', 'service'] as const) {
+      let deadline = kind === 'mot' ? vehicle.motExpiry : vehicle.serviceDueAt;
+      for (const receipt of completedServices.filter(
+        (e) => e.vehicleId === vehicle.id && e.serviceKind === kind,
+      )) {
+        if (deadline <= windowEnd && deadline <= disposed) {
+          dueMaintenance++;
+          if (receipt.at <= deadline) metMaintenance++;
+          else overdueMaintenanceMinutes += receipt.at - deadline;
+        }
+        deadline = receipt.newDueAt;
+      }
+      if (deadline <= windowEnd && deadline <= disposed) {
+        dueMaintenance++;
+        overdueMaintenanceMinutes += Math.max(0, Math.min(disposed, windowEnd) - deadline);
+      }
+    }
+  }
+  put(
+    'FL07',
+    'fraction',
+    metMaintenance,
+    dueMaintenance,
+    ['initial-state', ...completedServices.map((e) => e.id)],
+    {
+      overdueMaintenanceMinutes,
+      scope:
+        'MOT and service obligations; recall, insurance renewal and richer inspections pending',
+    },
+  );
+  const originalCondition = initial.vehicles.reduce((sum, v) => sum + v.condition, 0);
+  const closingCondition = initial.vehicles.reduce(
+    (sum, v) => sum + (world.vehicles.find((other) => other.id === v.id)?.condition ?? 0),
+    0,
+  );
+  const damage = eventsOfKind(events, 'vehicle.returned').filter((e) => e.trueDamageCost > 0);
+  put(
+    'FL08',
+    'condition points',
+    closingCondition - originalCondition,
+    initial.vehicles.length,
+    [
+      'initial-state',
+      'final-state',
+      ...damage.map((e) => e.id),
+      ...completedServices.map((e) => e.id),
+    ],
+    {
+      originalFleetSize: initial.vehicles.length,
+      disposedVehicles: world.vehicles.filter((v) => v.status === 'sold').length,
+      damageIncidents: damage.length,
+      damageCost: damage.reduce((sum, e) => sum + e.trueDamageCost, 0),
+      completedServiceCost: completedServices.reduce((sum, e) => sum + e.cost, 0),
+      openingFleetValue: opening.fleetValue,
+      closingFleetValue: close.fleetValue,
+      exposureFleetDays: active / MINUTES_PER_DAY,
+      scope:
+        'original fleet condition and represented damage events; claims and additional acquisition profiles pending',
+    },
+  );
+  const dueOrders = world.serviceOrders.filter((o) => o.promisedAt <= windowEnd);
+  const dueInvoices = world.serviceOrders.filter(
+    (o) => o.invoiceDueAt !== null && o.invoiceDueAt <= windowEnd,
+  );
+  const invoicePaid = eventsOfKind(events, 'vendor.invoicePaid');
+  const vendorIssues = vendorFindings(world, events);
+  if (vendorIssues.length > 0)
+    unavailable('FL12', 'Vendor order, receipt or invoice reconciliation failed', {
+      findings: vendorIssues.length,
+    });
+  else
+    put(
+      'FL12',
+      'fraction',
+      dueOrders.filter((o) => o.completedAt !== null && o.completedAt <= o.promisedAt).length,
+      dueOrders.length,
+      [
+        ...vendorOrders.map((e) => e.id),
+        ...completedServices.map((e) => e.id),
+        ...invoicePaid.map((e) => e.id),
+      ],
+      {
+        dueOrders: dueOrders.length,
+        openOrders: world.serviceOrders.filter((o) => o.status === 'in_progress').length,
+        dueInvoices: dueInvoices.length,
+        invoicesOnTime: dueInvoices.filter(
+          (o) =>
+            invoicePaid
+              .filter((e) => e.orderId === o.id && e.at <= (o.invoiceDueAt ?? 0))
+              .reduce((sum, e) => sum + e.amount, 0) === o.cost,
+        ).length,
+        completedCost: completedServices.reduce((sum, e) => sum + e.cost, 0),
+        vendorPayable: world.operator.vendorPayable,
+        scope: 'approved synthetic garage work and invoices',
+      },
+    );
   const eligible = world.enquiries.filter((e) => e.deadlineAt <= windowEnd);
   const accepted = eligible.filter((e) =>
     world.bookings.some((b) => b.quoteId === e.quoteId && b.confirmedAt <= e.deadlineAt),

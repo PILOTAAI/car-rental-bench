@@ -122,6 +122,7 @@ const moneyBalance: ToolDef = {
       finance_arrears_pence: o.financeArrears,
       other_fixed_cost_arrears_pence: o.otherFixedCostArrears,
       provider_payable_pence: o.providerPayable,
+      vendor_payable_pence: o.vendorPayable,
       fixed_costs_per_day_pence: o.insurancePremiumPerDay + o.storagePerDay,
     });
   },
@@ -361,6 +362,41 @@ const inspectionGet: ToolDef = {
   },
 };
 
+const vendorOrders: ToolDef = {
+  name: 'vendor.listOrders',
+  riskClass: 'read',
+  minutes: 10,
+  description:
+    'Read approved service orders, promised times, actual completed receipts and outstanding invoices.',
+  inputSchema: schema({}),
+  run({ sim }) {
+    return ok(
+      sim.world.serviceOrders.map((o) => ({
+        id: o.id,
+        vehicle_id: o.vehicleId,
+        vendor_id: o.vendorId,
+        kind: o.kind,
+        status: o.status,
+        cost_pence: o.cost,
+        paid_pence: o.paidAmount,
+        promised_minute: o.promisedAt,
+        completed_minute: o.completedAt,
+        invoice_due_minute: o.invoiceDueAt,
+      })),
+    );
+  },
+};
+const wait: ToolDef = {
+  name: 'time.wait',
+  riskClass: 'read',
+  minutes: 30,
+  description: 'Wait thirty simulated minutes for scheduled business events.',
+  inputSchema: schema({}),
+  run() {
+    return ok({ minutes: 30 });
+  },
+};
+
 export const READ_TOOLS: readonly ToolDef[] = [
   fleetList,
   moneyBalance,
@@ -372,4 +408,6 @@ export const READ_TOOLS: readonly ToolDef[] = [
   staffRota,
   enquiriesList,
   inspectionGet,
+  vendorOrders,
+  wait,
 ];
