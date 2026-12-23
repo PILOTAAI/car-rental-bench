@@ -54,7 +54,8 @@ export function unitEconomics(
       ['vendor.serviceCompleted', 'fleet.transfer'].includes(e.originKind);
     const revenue = ['hire_income', 'fee_income', 'damage_recovery'].includes(e.accountCode);
     const depreciation =
-      e.accountCode === 'fleet_valuation_loss' && e.originKind === 'fleet.valuation';
+      e.accountCode === 'fleet_valuation_loss' &&
+      ['fleet.valuation', 'fleet.depreciation'].includes(e.originKind);
     const finance = e.accountCode === 'finance_expense';
     if (e.accountCode === 'operating_expense' && !direct) {
       shared += e.amount;

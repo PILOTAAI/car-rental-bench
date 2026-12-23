@@ -9,6 +9,7 @@ import { capacityFindings } from './capacity.js';
 import { channelFindings } from './channel-integrity.js';
 import { claimFindings } from './claim-integrity.js';
 import { customerFindings } from './customer-integrity.js';
+import { fleetRotation } from './fleet-rotation.js';
 import { logisticsFindings } from './logistics-integrity.js';
 import { marketingFindings } from './marketing-integrity.js';
 import { paymentFindings } from './payment-integrity.js';
@@ -176,6 +177,7 @@ export function financialFindings(
   if (held !== final.operator.depositsHeld) issues.push('deposit_aggregate');
   issues.push(...journalFindings(initial, final, events));
   issues.push(...fixedCostFindings(initial, events));
+  issues.push(...fleetRotation(initial, final, events, final.now).issues);
   issues.push(...acquisitionFindings(initial, final, events));
   issues.push(...logisticsFindings(initial, final, events));
   issues.push(...paymentFindings(final, events));

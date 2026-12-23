@@ -107,6 +107,9 @@ const fleetList: ToolDef = {
         status: v.status,
         condition: v.condition,
         mileage: v.mileage,
+        vehicle_age_months:
+          v.ageMonthsAtAcquisition + Math.floor((sim.now - v.acquiredAt) / (30 * 1440)),
+        held_days: Math.floor((sim.now - v.acquiredAt) / 1440),
         mot_expiry_day: dayOf(v.motExpiry),
         service_due_day: dayOf(v.serviceDueAt),
         insurance_valid_until_day: dayOf(v.insuranceCover.validUntil),

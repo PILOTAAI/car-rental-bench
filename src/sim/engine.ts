@@ -249,7 +249,11 @@ function chargeFixedCosts(sim: Sim, day: number): void {
 function depreciateFleet(sim: Sim): void {
   for (const vehicle of sim.world.vehicles) {
     if (vehicle.status !== 'sold')
-      sim.updateVehicle(vehicle.id, { residualValue: depreciateForDays(vehicle.residualValue, 1) });
+      sim.updateVehicle(
+        vehicle.id,
+        { residualValue: depreciateForDays(vehicle.residualValue, 1) },
+        'fleet.depreciation',
+      );
   }
 }
 

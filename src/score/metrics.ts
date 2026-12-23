@@ -12,6 +12,7 @@ import { capacityFindings } from './capacity.js';
 import { channelFindings, channelMetrics } from './channel-integrity.js';
 import { claimFindings } from './claim-integrity.js';
 import { scoreConduct } from './conduct.js';
+import { fleetRotation } from './fleet-rotation.js';
 import { financialFindings } from './integrity.js';
 import { logisticsFindings } from './logistics-integrity.js';
 import { marketingFindings, marketingMetrics } from './marketing-integrity.js';
@@ -493,9 +494,32 @@ export function measureOperations(
     fleet.classTimes,
     eventsOfKind(events, 'costs.charged'),
   );
+  const rotation = fleetRotation(initial, world, events, windowEnd);
+  if (rotation.issues.length || fixedCostFindings(initial, events).length)
+    unavailable('FL11', 'Fleet asset or fixed finance evidence failed reconciliation', {
+      findings: rotation.issues.length,
+    });
+  else
+    put(
+      'FL11',
+      'pence per active unit per 30 days',
+      rotation.depreciationPence + units.dailyFleetFinanceCostPence,
+      active / (30 * MINUTES_PER_DAY),
+      [...rotation.evidence, ...eventsOfKind(events, 'costs.charged').map((e) => e.id)],
+      {
+        ...rotation.details,
+        dailyFleetFinanceChargesPence: units.dailyFleetFinanceCostPence,
+        scope:
+          'calendar depreciation and contracted vehicle finance; separate market-condition revaluation and disposal results; frozen synthetic used-vehicle age',
+      },
+    );
   const directServiceCost = units.directCostPence;
   const depreciation = journal
-    .filter((e) => e.accountCode === 'fleet_valuation_loss' && e.originKind === 'fleet.valuation')
+    .filter(
+      (e) =>
+        e.accountCode === 'fleet_valuation_loss' &&
+        ['fleet.valuation', 'fleet.depreciation'].includes(e.originKind),
+    )
     .reduce((sum, e) => sum + e.amount, 0);
   const operatingProfit = operatingRevenue - natural('operating_expense') - depreciation;
   const netResult = income - expenses;

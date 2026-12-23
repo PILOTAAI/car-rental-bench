@@ -777,10 +777,15 @@ const vehicleSell: ToolDef = {
       return fail('vehicle has active obligations or is unavailable');
     const proceeds = scalePence(vehicle.residualValue, conditionFactor(vehicle.condition) * 0.92);
     sim.creditCash(proceeds, 'investing');
-    sim.postJournal('vehicle.sell', [
-      { accountCode: 'cash', amount: proceeds },
-      { accountCode: 'fleet_disposal_income', amount: proceeds },
-    ]);
+    sim.postJournal(
+      'vehicle.sell',
+      [
+        { accountCode: 'cash', amount: proceeds },
+        { accountCode: 'fleet_disposal_income', amount: proceeds },
+      ],
+      id,
+    );
+    sim.emit({ kind: 'vehicle.sold', vehicleId: id, proceeds });
     sim.updateVehicle(id, { status: 'sold' });
     return ok({ vehicle_id: id, proceeds_pence: proceeds });
   },

@@ -155,6 +155,8 @@ export interface Vehicle {
   readonly insuranceCover: InsuranceCover;
   readonly residualValue: Pence;
   readonly acquiredAt: SimMinute;
+  /** Frozen synthetic age of the used asset on acquisition. */
+  readonly ageMonthsAtAcquisition: number;
   readonly financePerDay: Pence;
   readonly status: VehicleStatus;
   /** Set while on hire, so turnaround can be scheduled on return. */

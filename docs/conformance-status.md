@@ -48,3 +48,5 @@ This register records what the current standalone development branches can demon
 ## Development corpus
 
 One hundred twenty task instances are generated across thirty synthetic families. Tests require each scripted reference to pass, each no-action entrant to fail, and an unrelated side effect to fail the verifier. The tasks are public development variants and have no human-reviewed or protected-test designation. The official task population and operator review remain release gates.
+
+FL11 measures calendar depreciation and represented daily vehicle finance per 30 active unit-days, with separate mileage/condition revaluation, sale proceeds, carrying-value disposal gain/loss, total-loss write-offs and actual simulated holding periods. Synthetic acquisition ages are frozen (initial ages derive from seeded opening mileage, subsequent offers represent 12-month-old assets); age and hold time are observable, and each asset roll-forward reconciles independently. Lease-specific residual commitments and industry-calibrated vehicle-age distributions remain pending.
