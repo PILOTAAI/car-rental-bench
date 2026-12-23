@@ -284,7 +284,8 @@ export interface BookingChangeRequestedEvent extends EventBase {
 }
 export interface BookingChangedEvent extends EventBase {
   readonly kind: 'booking.changed';
-  readonly changeType?: 'extension';
+  readonly changeType?: 'extension' | 'shortening';
+  readonly shorteningCredit?: Pence;
   readonly changeId: string;
   readonly bookingId: string;
   readonly vehicleId: string;

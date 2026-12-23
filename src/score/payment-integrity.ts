@@ -67,7 +67,8 @@ export function paymentFindings(world: World, events: readonly BenchEvent[]): st
         !booking ||
         (!base && (!extension || extension.extraHire !== p.hireAmount || p.depositAmount !== 0)) ||
         (base &&
-          (booking.hireSegments[0]?.amount !== p.hireAmount ||
+          (((booking.shorteningCredit ?? 0) === 0 &&
+            booking.hireSegments[0]?.amount !== p.hireAmount) ||
             booking.deposit !== p.depositAmount)) ||
         capture.bookingId !== p.bookingId ||
         capture.hire !== p.hireAmount ||

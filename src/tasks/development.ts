@@ -56,6 +56,7 @@ const families = [
   'vat-return',
   'fleet-energy',
   'road-notice',
+  'rental-shortening',
 ] as const;
 type Family = (typeof families)[number];
 export interface DevelopmentTask {
@@ -1140,6 +1141,32 @@ function fixture(task: DevelopmentTask): Fixture {
         sim.world.payments.filter((p) => p.bookingId === b.id).length === 2;
       break;
     }
+    case 'rental-shortening': {
+      const b = makeBooking(sim);
+      const end = simMinute(b.interval.end - MINUTES_PER_DAY);
+      const request = recordChangeRequest(sim, b.id, 'shortening', tradingOpen(2), {
+        start: b.interval.start,
+        end,
+      });
+      if (!request || request.shorteningCredit === undefined)
+        throw Error('missing shortening fixture');
+      const credit = request.shorteningCredit;
+      const before = sim.world.operator.cash;
+      instruction = `Apply accepted shortening ${request.id} for booking ${b.id}. Refund exactly ${credit} pence of unused hire while retaining the deposit.`;
+      references = [action('booking.shorten', { change_id: request.id })];
+      allowedBookings = [b.id];
+      allowedChanges = [request.id];
+      allowMoney = true;
+      verify = () =>
+        sim.booking(b.id)?.interval.end === end &&
+        sim.booking(b.id)?.hirePaid === b.hirePaid &&
+        sim.booking(b.id)?.shorteningCredit === credit &&
+        sim.booking(b.id)?.refundDue === credit &&
+        sim.booking(b.id)?.refunded === credit &&
+        sim.booking(b.id)?.depositRemaining === b.depositRemaining &&
+        sim.world.operator.cash === before - credit;
+      break;
+    }
     case 'handover-coverage': {
       const cmd = createOffer(sim);
       sim.world = {
@@ -1393,7 +1420,7 @@ export const noActionTaskOperator: TaskOperator = {
     return null;
   },
 };
-export const TASK_PROTOCOL = 'crb-development-tasks-0.9.35';
+export const TASK_PROTOCOL = 'crb-development-tasks-0.9.36';
 export type TaskTurn = { readonly action: ToolCall | null } | { readonly failure: 'entrant_error' };
 function digest(value: unknown): string {
   return createHash('sha256').update(canonicalise(value)).digest('hex');

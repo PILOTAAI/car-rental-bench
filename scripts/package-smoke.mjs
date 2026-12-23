@@ -119,8 +119,8 @@ try {
   assert.equal(providerResult.observedProviderUsage.inputTokens, 10);
   assert.equal(JSON.parse(run(bin, ['provider-usage-verify', '--bundle', 'model-task.json', '--usage', 'model-usage.json'], consumer)).verified, true);
   const familyPlan = JSON.parse(run(bin, ['provider-family-plan'], consumer));
-  assert.equal(familyPlan.tasks.length, 39);
-  assert.equal(new Set(familyPlan.tasks.map(task => task.family)).size, 39);
+  assert.equal(familyPlan.tasks.length, 40);
+  assert.equal(new Set(familyPlan.tasks.map(task => task.family)).size, 40);
   const sidecar = join(consumer, 'node_modules', '.bin', 'crb-mcp');
   const toolList = JSON.parse(
     run(sidecar, ['--days', '1'], consumer, '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n'),

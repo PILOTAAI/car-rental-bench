@@ -16,6 +16,22 @@ import type { Booking, BookingChangeRequest, PaymentStatus, ProviderOutcome } fr
 export function sameInterval(a: Interval, b: Interval): boolean {
   return a.start === b.start && a.end === b.end;
 }
+function shortenSegments(booking: Booking, end: SimMinute) {
+  return booking.hireSegments
+    .filter((segment) => segment.interval.start < end)
+    .map((segment) => {
+      if (segment.interval.end <= end) return segment;
+      return {
+        interval: { start: segment.interval.start, end },
+        amount: pence(
+          Number(
+            (BigInt(segment.amount) * BigInt(end - segment.interval.start)) /
+              BigInt(segment.interval.end - segment.interval.start),
+          ),
+        ),
+      };
+    });
+}
 const revisions = (sim: Sim, id: string) =>
   sim.world.bookingChanges.filter((r) => r.bookingId === id && r.status === 'applied').length;
 /** Only the evaluator-owned customer may issue an accepted offer. Supplemental payment outcome is independent. */
@@ -30,10 +46,11 @@ export function recordChangeRequest(
   const booking = sim.booking(bookingId);
   const vehicle = booking && sim.vehicle(booking.vehicleId);
   const extension = kind === 'extension';
+  const shortening = kind === 'shortening';
   if (
     !booking ||
     !vehicle ||
-    (booking.status !== 'confirmed' && !(extension && booking.status === 'on_hire'))
+    (booking.status !== 'confirmed' && !((extension || shortening) && booking.status === 'on_hire'))
   )
     return null;
   const requested = requestedInterval ?? booking.interval;
@@ -43,7 +60,11 @@ export function recordChangeRequest(
     !Number.isSafeInteger(requested.end) ||
     expiresAt <= sim.now ||
     expiresAt >
-      (extension ? booking.interval.end : Math.min(booking.interval.start, requested.start)) ||
+      (extension
+        ? booking.interval.end
+        : shortening
+          ? requested.end
+          : Math.min(booking.interval.start, requested.start)) ||
     requested.end > sim.config.horizonDays * MINUTES_PER_DAY
   )
     return null;
@@ -52,8 +73,13 @@ export function recordChangeRequest(
       ? requested.start !== booking.interval.start ||
         requested.end <= booking.interval.end ||
         (requested.end - booking.interval.end) % MINUTES_PER_DAY !== 0
-      : requested.end - requested.start !== booking.interval.end - booking.interval.start ||
-        (kind === 'substitution') !== sameInterval(requested, booking.interval)
+      : shortening
+        ? requested.start !== booking.interval.start ||
+          requested.end >= booking.interval.end ||
+          requested.end <= Math.max(requested.start, sim.now) ||
+          (booking.interval.end - requested.end) % MINUTES_PER_DAY !== 0
+        : requested.end - requested.start !== booking.interval.end - booking.interval.start ||
+          (kind === 'substitution') !== sameInterval(requested, booking.interval)
   )
     return null;
   const id = `change-${sim.world.bookingChanges.length + 1}`;
@@ -66,6 +92,13 @@ export function recordChangeRequest(
       )
     : pence(0);
   const extensionQuoteId = `extension-${id}`;
+  const shorteningCredit = shortening
+    ? pence(
+        booking.hireSegments.reduce((sum, s) => sum + s.amount, 0) -
+          shortenSegments(booking, requested.end).reduce((sum, s) => sum + s.amount, 0),
+      )
+    : pence(0);
+  if (shortening && shorteningCredit <= 0) return null;
   if (extension)
     sim.addQuote({
       id: extensionQuoteId,
@@ -93,6 +126,7 @@ export function recordChangeRequest(
     status: 'pending',
     appliedAt: null,
     ...(extension ? { extensionQuoteId, extraHire } : {}),
+    ...(shortening ? { shorteningCredit } : {}),
   };
   sim.world = { ...sim.world, bookingChanges: [...sim.world.bookingChanges, request] };
   sim.emit({ kind: 'booking.changeRequested', request });
@@ -101,20 +135,23 @@ export function recordChangeRequest(
 function liveRequest(
   sim: Sim,
   id: string,
-  extension: boolean,
+  mode: 'ordinary' | 'extension' | 'shortening',
 ): { request: BookingChangeRequest; booking: Booking } | string {
   const request = sim.world.bookingChanges.find((r) => r.id === id);
+  const active = mode !== 'ordinary';
   if (
     !request ||
     request.status !== 'pending' ||
     request.expiresAt <= sim.now ||
-    (request.kind === 'extension') !== extension
+    (mode === 'ordinary'
+      ? request.kind !== 'substitution' && request.kind !== 'reschedule'
+      : request.kind !== mode)
   )
     return 'no current customer acceptance';
   const booking = sim.booking(request.bookingId);
   if (
     !booking ||
-    (booking.status !== 'confirmed' && !(extension && booking.status === 'on_hire')) ||
+    (booking.status !== 'confirmed' && !(active && booking.status === 'on_hire')) ||
     booking.renterId !== request.renterId ||
     booking.vehicleId !== request.originalVehicleId ||
     !sameInterval(booking.interval, request.originalInterval) ||
@@ -212,7 +249,7 @@ function commitChange(sim: Sim, request: BookingChangeRequest, booking: Booking,
   });
 }
 export function applyBookingChange(sim: Sim, changeId: string, vehicleId?: string): string | null {
-  const live = liveRequest(sim, changeId, false);
+  const live = liveRequest(sim, changeId, 'ordinary');
   if (typeof live === 'string') return live;
   const { request, booking } = live;
   const selected = vehicleId ?? booking.vehicleId;
@@ -227,7 +264,7 @@ export function applyBookingExtension(
   sim: Sim,
   changeId: string,
 ): { error: string } | { applied: boolean; paymentStatus: PaymentStatus } {
-  const live = liveRequest(sim, changeId, true);
+  const live = liveRequest(sim, changeId, 'extension');
   if (typeof live === 'string') return { error: live };
   const { request, booking } = live;
   const reason = allocationFailure(sim, request, booking, booking.vehicleId);
@@ -242,6 +279,51 @@ export function applyBookingExtension(
   sim.recordHireReceipt(booking.id, extra, 'booking.extended');
   commitChange(sim, request, booking, booking.vehicleId);
   return { applied: true, paymentStatus: 'captured' };
+}
+export function applyBookingShortening(sim: Sim, changeId: string): string | null {
+  const live = liveRequest(sim, changeId, 'shortening');
+  if (typeof live === 'string') return live;
+  const { request, booking } = live;
+  const end = request.requestedInterval.end;
+  const segments = shortenSegments(booking, end);
+  const credit = pence(
+    booking.hireSegments.reduce((sum, s) => sum + s.amount, 0) -
+      segments.reduce((sum, s) => sum + s.amount, 0),
+  );
+  if (
+    end <= sim.now ||
+    credit <= 0 ||
+    credit !== request.shorteningCredit ||
+    credit > booking.deferredHire ||
+    credit > sim.world.operator.cash - sim.world.operator.depositsHeld ||
+    booking.refundDue !== booking.refunded
+  )
+    return 'shortening refund is infeasible';
+  sim.recordHireRefund(booking.id, credit, 'booking.shortened');
+  sim.updateBooking(booking.id, {
+    interval: request.requestedInterval,
+    hireSegments: segments,
+    shorteningCredit: pence((booking.shorteningCredit ?? 0) + credit),
+    refundDue: pence(booking.refundDue + credit),
+    refundDueAt: sim.now,
+  });
+  if (!sim.settleHireRefund(booking.id, credit)) throw Error('shortening settlement failed');
+  sim.world = {
+    ...sim.world,
+    bookingChanges: sim.world.bookingChanges.map((r) =>
+      r.id === request.id ? { ...r, status: 'applied', appliedAt: sim.now } : r,
+    ),
+  };
+  sim.emit({
+    kind: 'booking.changed',
+    changeType: 'shortening',
+    changeId: request.id,
+    bookingId: booking.id,
+    vehicleId: booking.vehicleId,
+    interval: request.requestedInterval,
+    shorteningCredit: credit,
+  });
+  return null;
 }
 export function expireBookingChanges(sim: Sim): void {
   sim.world = {

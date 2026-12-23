@@ -528,6 +528,9 @@ const bookingChanges: ToolDef = {
           start_minute: r.requestedInterval.start,
           end_minute: r.requestedInterval.end,
           expires_minute: r.expiresAt,
+          ...(r.shorteningCredit === undefined
+            ? {}
+            : { shortening_credit_pence: r.shorteningCredit }),
         })),
     );
   },

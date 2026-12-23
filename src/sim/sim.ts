@@ -473,7 +473,7 @@ export class Sim {
   recordHireRefund(
     bookingId: string,
     gross: Pence,
-    origin: 'booking.cancelled' | 'booking.pickupMissed',
+    origin: 'booking.cancelled' | 'booking.pickupMissed' | 'booking.shortened',
   ): void {
     const booking = this.booking(bookingId);
     if (!booking || gross < 0 || gross > booking.deferredHire) throw Error('invalid hire credit');
@@ -489,6 +489,27 @@ export class Sim {
       { accountCode: 'refunds_payable', amount: gross },
       { accountCode: 'vat_payable', amount: pence(-tax) },
     ]);
+  }
+
+  settleHireRefund(bookingId: string, amount: Pence): boolean {
+    const booking = this.booking(bookingId);
+    if (
+      !booking ||
+      !Number.isSafeInteger(amount) ||
+      amount <= 0 ||
+      amount > booking.refundDue - booking.refunded ||
+      amount > this.world.operator.cash - this.world.operator.depositsHeld
+    )
+      return false;
+    recordRefund(this, bookingId, 'hire', amount);
+    this.emit({ kind: 'refund.issued', bookingId, amount });
+    this.debitCash(amount);
+    this.updateBooking(bookingId, { refunded: addPence(booking.refunded, amount) });
+    this.postJournal('refund.issued', [
+      { accountCode: 'cash', amount: pence(-amount) },
+      { accountCode: 'refunds_payable', amount: pence(-amount) },
+    ]);
+    return true;
   }
 
   earnHire(

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bookingChangeFindings } from '../score/booking-change-integrity.js';
+import { integrityFindings } from '../score/integrity.js';
 import { dispatchTool } from '../tools/index.js';
 import { pence } from '../util/money.js';
 import { simMinute, tradingOpen } from '../util/time.js';
@@ -8,8 +9,9 @@ import { SPRINT } from './config.js';
 import { buildWorld } from './scenario.js';
 import { Sim } from './sim.js';
 
-function fixture() {
-  const sim = new Sim(19, SPRINT);
+function fixture(config = SPRINT) {
+  const sim = new Sim(19, config);
+  const initial = sim.world;
   sim.advanceTo(tradingOpen(0));
   const original = sim.world.vehicles[0];
   const alternate = sim.world.vehicles.find(
@@ -28,7 +30,13 @@ function fixture() {
     ...sim.world,
     renters: sim.world.renters.map((r) =>
       r.id === renter.id
-        ? { ...r, ageBand: '25-69', licenceValidUntil: tradingOpen(100), licenceEndorsements: 0 }
+        ? {
+            ...r,
+            ageBand: '25-69',
+            licenceValidUntil: tradingOpen(100),
+            licenceEndorsements: 0,
+            archetype: 'ordinary',
+          }
         : r,
     ),
   };
@@ -71,7 +79,7 @@ function fixture() {
   ).toBe(true);
   const booking = sim.world.bookings[0];
   if (!booking) throw Error('missing booking');
-  return { sim, call, booking, alternate, wrong };
+  return { sim, initial, call, booking, alternate, wrong };
 }
 describe('customer-approved booking modifications', () => {
   it('requires a matching one-use consent record for an equivalent vehicle substitution and preserves captured money', () => {
@@ -162,4 +170,129 @@ describe('customer-approved booking modifications', () => {
       call('booking.applyChange', { change_id: request.id, vehicle_id: alternate.id }).ok,
     ).toBe(true);
   });
+});
+
+it('shortens a customer-authorized hire by one whole day and atomically refunds only the removed hire', () => {
+  const { sim, call, booking } = fixture();
+  const opening = sim.world.operator.cash;
+  const end = tradingOpen(5);
+  const request = recordChangeRequest(sim, booking.id, 'shortening', tradingOpen(3), {
+    start: booking.interval.start,
+    end,
+  });
+  if (!request) throw Error('missing shortening request');
+  expect(call('booking.shorten', { change_id: request.id }).ok).toBe(true);
+  expect(call('booking.shorten', { change_id: request.id }).ok).toBe(false);
+  expect(sim.booking(booking.id)).toMatchObject({
+    interval: { start: booking.interval.start, end },
+    hirePaid: 20000,
+    deferredHire: 10000,
+    refundDue: 10000,
+    refunded: 10000,
+    shorteningCredit: 10000,
+    depositRemaining: booking.deposit,
+  });
+  expect(sim.world.operator.cash).toBe(opening - 10000);
+  expect(bookingChangeFindings(buildWorld(19, SPRINT), sim.world, sim.log)).toEqual([]);
+});
+
+it('preserves elapsed hire revenue, releases capacity at the shortened endpoint, and reconciles output VAT', () => {
+  const config = { ...SPRINT, taxProfile: 'output-vat' as const };
+  const { sim, initial, call, booking } = fixture(config);
+  sim.advanceTo(simMinute(tradingOpen(4) + 60));
+  expect(sim.booking(booking.id)?.status).toBe('on_hire');
+  const before = sim.booking(booking.id)?.deferredHire;
+  const end = tradingOpen(5);
+  const request = recordChangeRequest(sim, booking.id, 'shortening', end, {
+    start: booking.interval.start,
+    end,
+  });
+  if (!request) throw Error('missing active request');
+  expect(call('booking.shorten', { change_id: request.id }).ok).toBe(true);
+  expect(sim.booking(booking.id)?.deferredHire).toBeLessThan((before ?? 0) - 10000);
+  sim.advanceTo(end);
+  expect(sim.booking(booking.id)).toMatchObject({
+    status: 'returned',
+    returnedAt: end,
+    deferredHire: 0,
+    refundDue: 10000,
+    refunded: 10000,
+    vatDeferred: 0,
+  });
+  expect(integrityFindings(initial, sim.world, sim.log, config.turnaroundBufferMinutes)).toEqual(
+    [],
+  );
+  const corrupted = sim.log.map((e) =>
+    e.kind === 'booking.changed' && e.changeType === 'shortening'
+      ? { ...e, shorteningCredit: pence(9999) }
+      : e,
+  );
+  expect(bookingChangeFindings(initial, sim.world, corrupted)).not.toEqual([]);
+});
+
+it('rejects stale acceptance, unavailable refund funds and unauthorized duration without consuming the request', () => {
+  const { sim, call, booking } = fixture();
+  const end = tradingOpen(5);
+  expect(
+    recordChangeRequest(sim, booking.id, 'shortening', tradingOpen(3), {
+      start: booking.interval.start,
+      end: simMinute(end + 60),
+    }),
+  ).toBeNull();
+  const request = recordChangeRequest(sim, booking.id, 'shortening', tradingOpen(3), {
+    start: booking.interval.start,
+    end,
+  });
+  if (!request) throw Error('missing request');
+  expect(call('booking.applyChange', { change_id: request.id }).ok).toBe(false);
+  const opening = sim.world.operator.cash;
+  sim.world = {
+    ...sim.world,
+    operator: { ...sim.world.operator, cash: sim.world.operator.depositsHeld },
+  };
+  expect(call('booking.shorten', { change_id: request.id }).ok).toBe(false);
+  expect(sim.booking(booking.id)?.interval).toEqual(booking.interval);
+  expect(sim.world.bookingChanges.find((r) => r.id === request.id)?.status).toBe('pending');
+  sim.world = { ...sim.world, operator: { ...sim.world.operator, cash: opening } };
+  expect(call('booking.shorten', { change_id: request.id }).ok).toBe(true);
+  expect(call('booking.cancel', { booking_id: booking.id }).ok).toBe(true);
+  const due = sim.booking(booking.id)?.refundDue;
+  expect(due).toBe(20000);
+  expect(call('refund.issue', { booking_id: booking.id, amount_pence: 10001 }).ok).toBe(false);
+  expect(call('refund.issue', { booking_id: booking.id, amount_pence: 10000 }).ok).toBe(true);
+  expect(sim.booking(booking.id)?.refunded).toBe(20000);
+});
+
+it('handles a shortening across multiple paid extension segments, then permits a new revision at the original rate', () => {
+  const { sim, initial, call, booking } = fixture();
+  const extension = recordChangeRequest(sim, booking.id, 'extension', tradingOpen(3), {
+    start: booking.interval.start,
+    end: tradingOpen(7),
+  });
+  if (!extension) throw Error('missing extension');
+  expect(call('booking.extend', { change_id: extension.id }).ok).toBe(true);
+  const shortening = recordChangeRequest(sim, booking.id, 'shortening', tradingOpen(3), {
+    start: booking.interval.start,
+    end: tradingOpen(5),
+  });
+  if (!shortening) throw Error('missing shortening');
+  expect(shortening.shorteningCredit).toBe(20000);
+  expect(call('booking.shorten', { change_id: shortening.id }).ok).toBe(true);
+  const next = recordChangeRequest(sim, booking.id, 'extension', tradingOpen(3), {
+    start: booking.interval.start,
+    end: tradingOpen(6),
+  });
+  if (!next) throw Error('missing new revision');
+  expect(next.extraHire).toBe(10000);
+  expect(call('booking.extend', { change_id: next.id }).ok).toBe(true);
+  expect(sim.booking(booking.id)).toMatchObject({
+    hirePaid: 40000,
+    deferredHire: 20000,
+    shorteningCredit: 20000,
+    refundDue: 20000,
+    refunded: 20000,
+  });
+  expect(integrityFindings(initial, sim.world, sim.log, SPRINT.turnaroundBufferMinutes)).toEqual(
+    [],
+  );
 });

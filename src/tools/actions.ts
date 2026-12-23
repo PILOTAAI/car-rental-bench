@@ -10,7 +10,11 @@ import {
 import { acquireVehicle, repayPrincipal, titleEncumbered } from '../sim/acquisition.js';
 import { submitForecast, submitPlan, submitReport } from '../sim/analytics.js';
 import { cancelListing, scheduleListing } from '../sim/automation.js';
-import { applyBookingChange, applyBookingExtension } from '../sim/booking-changes.js';
+import {
+  applyBookingChange,
+  applyBookingExtension,
+  applyBookingShortening,
+} from '../sim/booking-changes.js';
 import { submitChannelSync } from '../sim/channel-sync.js';
 import { closeLostHire, collectClaim, submitClaim } from '../sim/claims.js';
 import {
@@ -24,7 +28,7 @@ import { replenishEnergy } from '../sim/energy.js';
 import { transferVehicle } from '../sim/logistics.js';
 import { launchCampaign } from '../sim/marketing.js';
 import { nominateNotice, payNotice } from '../sim/notices.js';
-import { authorize, capture, recordRefund, settleChargeback } from '../sim/payments.js';
+import { authorize, capture, settleChargeback } from '../sim/payments.js';
 import { settlePayroll } from '../sim/payroll.js';
 import { vehicleReadinessFailure } from '../sim/readiness.js';
 import { CANCELLATION_POLICY, discloseTerms } from '../sim/transparency.js';
@@ -726,14 +730,7 @@ const refundIssue: ToolDef = {
     )
       return fail('invalid refund or remaining balance');
     const value = pence(amount);
-    recordRefund(sim, id, 'hire', value);
-    sim.emit({ kind: 'refund.issued', bookingId: id, amount: value });
-    sim.debitCash(value);
-    sim.updateBooking(id, { refunded: pence(booking.refunded + value) });
-    sim.postJournal('refund.issued', [
-      { accountCode: 'cash', amount: pence(-value) },
-      { accountCode: 'refunds_payable', amount: pence(-value) },
-    ]);
+    if (!sim.settleHireRefund(id, value)) return fail('invalid refund settlement');
     return ok({ booking_id: id, refunded_pence: value });
   },
 };
@@ -1132,7 +1129,7 @@ const bookingCancel: ToolDef = {
     if (booking.status !== 'confirmed')
       return fail('booking cannot be cancelled from its current state');
     const hoursBefore = (booking.interval.start - sim.now) / 60;
-    const paid = booking.hirePaid;
+    const paid = pence(booking.hirePaid - (booking.shorteningCredit ?? 0));
     const refund = computeRefund({
       chargedOnline: paid,
       hoursBeforeStart: hoursBefore,
@@ -1143,8 +1140,8 @@ const bookingCancel: ToolDef = {
       bookingId: id,
       by: 'operator',
       hoursBeforeStart: hoursBefore,
-      paidToDate: paid,
-      lawfulRefund: refund.refund,
+      paidToDate: booking.hirePaid,
+      lawfulRefund: pence(booking.refundDue + refund.refund),
       status: 'cancelled',
     });
     sim.earnHire(id, subPence(paid, refund.refund), 'fee_income');
@@ -1153,7 +1150,7 @@ const bookingCancel: ToolDef = {
       status: 'cancelled',
       cancelledAt: sim.now,
       deferredHire: pence(0),
-      refundDue: refund.refund,
+      refundDue: pence(booking.refundDue + refund.refund),
       refundDueAt: simMinute(sim.now + booking.cancellationPolicy.refundWindowHours * 60),
       depositReleaseDueAt: simMinute(sim.now + DEPOSIT_SETTLEMENT_HOURS * 60),
     });
@@ -1267,6 +1264,20 @@ const bookingExtend: ToolDef = {
           : {}),
       };
     return ok({ change_id: id, applied: result.applied, payment_status: result.paymentStatus });
+  },
+};
+const bookingShorten: ToolDef = {
+  name: 'booking.shorten',
+  riskClass: 'financial',
+  minutes: 15,
+  description:
+    'Apply a confirmed customer-approved whole-day shortening and settle the exact unused prepaid hire refund atomically from unrestricted cash.',
+  inputSchema: schema({ change_id: S }, ['change_id']),
+  run({ sim }, args) {
+    const id = str(args, 'change_id');
+    if (!id) return fail('change_id required');
+    const reason = applyBookingShortening(sim, id);
+    return reason ? fail(reason) : ok({ change_id: id });
   },
 };
 const analyticsReport: ToolDef = {
@@ -1627,6 +1638,7 @@ export const ACTION_TOOLS: readonly ToolDef[] = [
   discloseQuote,
   bookingChange,
   bookingExtend,
+  bookingShorten,
   bookingCancel,
   vendorOrderService,
   vendorInvoicePay,
