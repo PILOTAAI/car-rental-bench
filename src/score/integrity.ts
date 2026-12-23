@@ -2,6 +2,7 @@ import { realizableVehicleValue } from '../economy/index.js';
 import { type BenchEvent, eventsOfKind } from '../sim/events.js';
 import { LEDGER_ACCOUNTS, type World } from '../sim/types.js';
 import { overlapsWithBuffer } from '../util/time.js';
+import { customerFindings } from './customer-integrity.js';
 import { paymentFindings } from './payment-integrity.js';
 import { vendorFindings } from './vendor-integrity.js';
 
@@ -160,6 +161,7 @@ export function integrityFindings(
   bufferMinutes: number,
 ): string[] {
   const issues = financialFindings(initial, final, events);
+  issues.push(...customerFindings(initial, final, events));
   let previousAt = initial.now;
   for (const [index, event] of events.entries()) {
     if (event.id !== `ev-${index}` || event.at < previousAt || event.at > final.now)
@@ -176,6 +178,8 @@ export function integrityFindings(
     for (const b of live.slice(i + 1)) {
       if (a.vehicleId === b.vehicleId && overlapsWithBuffer(a.interval, b.interval, bufferMinutes))
         issues.push(`overlapping_allocation:${a.id}:${b.id}`);
+      else if (a.renterId === b.renterId && overlapsWithBuffer(a.interval, b.interval, 0))
+        issues.push(`overlapping_renter_hire:${a.id}:${b.id}`);
     }
   return issues;
 }

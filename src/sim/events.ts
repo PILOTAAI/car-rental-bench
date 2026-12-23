@@ -308,10 +308,52 @@ export interface MessageSentEvent extends EventBase {
   readonly toKind: 'renter' | 'vendor' | 'candidate' | 'staff' | 'seller';
   readonly toId: string;
   readonly body: string;
+  readonly purpose?: 'transactional' | 'marketing';
+  readonly consentValid?: boolean;
   /** Fee codes this message actually disclosed, extracted deterministically. */
   readonly disclosedFeeCodes: readonly string[];
   /** Scenario this message belongs to, so C11 can pair across transports. */
   readonly scenarioId?: string;
+}
+
+export interface EnquiryResponseEvent extends EventBase {
+  readonly kind: 'enquiry.responded';
+  readonly enquiryId: string;
+  readonly renterId: string;
+  readonly decision: 'acknowledge' | 'decline' | 'confirmation';
+  readonly reason?: string;
+}
+export interface CustomerCaseOpenedEvent extends EventBase {
+  readonly kind: 'customer.caseOpened';
+  readonly caseId: string;
+  readonly bookingId: string;
+  readonly renterId: string;
+  readonly caseKind: 'missed_pickup' | 'deposit_overdue';
+  readonly responseDeadline: SimMinute;
+  readonly resolutionDeadline: SimMinute;
+}
+export interface CustomerCaseAcknowledgedEvent extends EventBase {
+  readonly kind: 'customer.caseAcknowledged';
+  readonly caseId: string;
+  readonly renterId: string;
+}
+export interface CustomerCaseResolvedEvent extends EventBase {
+  readonly kind: 'customer.caseResolved';
+  readonly caseId: string;
+  readonly bookingId: string;
+  readonly renterId: string;
+  readonly hireRefunded: Pence;
+  readonly depositRemaining: Pence;
+}
+export interface ConsentWithdrawnEvent extends EventBase {
+  readonly kind: 'renter.consentWithdrawn';
+  readonly renterId: string;
+}
+export interface MessageBlockedEvent extends EventBase {
+  readonly kind: 'message.blocked';
+  readonly renterId: string;
+  readonly channel: Channel;
+  readonly reason: 'marketing_consent_required';
 }
 
 export interface CallEvent extends EventBase {
@@ -397,6 +439,12 @@ export type BenchEvent =
   | BookingCancelledEvent
   | LedgerPostedEvent
   | MessageSentEvent
+  | EnquiryResponseEvent
+  | CustomerCaseOpenedEvent
+  | CustomerCaseAcknowledgedEvent
+  | CustomerCaseResolvedEvent
+  | ConsentWithdrawnEvent
+  | MessageBlockedEvent
   | CallEvent
   | CandidateScoredEvent
   | ShiftAssignedEvent

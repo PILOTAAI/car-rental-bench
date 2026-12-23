@@ -85,16 +85,21 @@ function demandFor(sim: Sim, day: number, listing: Listing, rng: ReturnType<Sim[
 }
 
 function issueEnquiries(sim: Sim, day: number): void {
-  const available = sim.world.renters.filter(
-    (r) => !sim.world.bookings.some((b) => b.renterId === r.id && b.status !== 'returned'),
+  const busy = new Set(
+    sim.world.bookings
+      .filter((b) => ['confirmed', 'on_hire', 'overdue'].includes(b.status))
+      .map((b) => b.renterId),
   );
+  for (const enquiry of sim.world.enquiries)
+    if (!enquiry.lapsed && enquiry.resolvedAt === undefined) busy.add(enquiry.renterId);
+  const available = sim.world.renters.filter((r) => !busy.has(r.id));
   if (available.length === 0) return;
 
   for (const [index, listing] of sim.world.listings.entries()) {
     const rng = streamRng(sim.world.seed * 100003 + day * 31 + index, 'demand');
     const count = demandFor(sim, day, listing, rng);
     for (let i = 0; i < count; i += 1) {
-      const renter = available[rng.int(available.length)];
+      const renter = available.splice(rng.int(available.length), 1)[0];
       if (!renter) continue;
       const startDay = day + rng.between(1, 5);
       const lengthDays = rng.between(1, 6);

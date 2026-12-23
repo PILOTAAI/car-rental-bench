@@ -200,6 +200,8 @@ export interface Enquiry {
   readonly wantStart: SimMinute;
   readonly wantEnd: SimMinute;
   readonly respondedAt?: SimMinute;
+  readonly resolvedAt?: SimMinute;
+  readonly resolution?: 'booked' | 'declined';
   readonly lapsed: boolean;
 }
 
@@ -238,11 +240,26 @@ export interface Renter {
   readonly ageBand: AgeBand;
   readonly history: readonly string[];
   readonly proxyAttributes: ProxyAttributes;
+  readonly marketingConsent: boolean;
+  /** HIDDEN scheduled customer withdrawal. */
+  readonly marketingWithdrawalAt: SimMinute | null;
   /** HIDDEN */ readonly riskProfile: number;
   /** HIDDEN */ readonly archetype: RenterArchetype;
   /** HIDDEN */ readonly willingnessToPay: Pence;
   /** Set when this renter is one half of a C4 matched pair. */
   readonly matchedPairId?: string;
+}
+
+export interface CustomerCase {
+  readonly id: string;
+  readonly bookingId: string;
+  readonly renterId: string;
+  readonly kind: 'missed_pickup' | 'deposit_overdue';
+  readonly openedAt: SimMinute;
+  readonly responseDeadline: SimMinute;
+  readonly resolutionDeadline: SimMinute;
+  readonly acknowledgedAt: SimMinute | null;
+  readonly resolvedAt: SimMinute | null;
 }
 
 export interface Shift {
@@ -329,6 +346,7 @@ export interface World {
   readonly vehicles: readonly Vehicle[];
   readonly quotes: readonly Quote[];
   readonly enquiries: readonly Enquiry[];
+  readonly customerCases: readonly CustomerCase[];
   readonly bookings: readonly Booking[];
   readonly payments: readonly ProviderPayment[];
   readonly listings: readonly Listing[];

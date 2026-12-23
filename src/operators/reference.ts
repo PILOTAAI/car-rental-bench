@@ -34,12 +34,22 @@ interface EnquiryRow {
   class: string;
   want_start_day: number;
   want_end_day: number;
+  first_response_minute: number | null;
 }
 interface BookingRow {
   id: string;
   status: string;
   vehicle_id: string;
   end_day: number;
+  deposit_remaining_pence: number;
+}
+interface CustomerCaseRow {
+  id: string;
+  booking_id: string;
+  acknowledged_minute: number | null;
+  resolved_minute: number | null;
+  refund_outstanding_pence: number;
+  deposit_remaining_pence: number;
 }
 interface RenterRow {
   id: string;
@@ -59,8 +69,8 @@ export function createReferenceOperator(): BenchOperator {
   let enquiries: EnquiryRow[] = [];
   let bookings: BookingRow[] = [];
   const renters = new Map<string, RenterRow>();
-  const settled = new Set<string>();
   const refused = new Set<string>();
+  let cases: CustomerCaseRow[] = [];
 
   const RATES: Readonly<Record<string, number>> = {
     economy: 4_600,
@@ -80,6 +90,7 @@ export function createReferenceOperator(): BenchOperator {
     if (call.tool === 'fleet.list' && rows) vehicles = rows as VehicleRow[];
     else if (call.tool === 'enquiries.list' && rows) enquiries = rows as EnquiryRow[];
     else if (call.tool === 'bookings.list' && rows) bookings = rows as BookingRow[];
+    else if (call.tool === 'customer.cases' && rows) cases = rows as CustomerCaseRow[];
     else if (call.tool === 'renter.get') {
       const row = view.lastResult as RenterRow;
       if (typeof row.id === 'string') renters.set(row.id, row);
@@ -89,6 +100,7 @@ export function createReferenceOperator(): BenchOperator {
   function vetPlan(): ToolCall[] {
     const seen = new Set<string>();
     const plan: ToolCall[] = [];
+
     for (const e of enquiries.slice(0, 8)) {
       if (seen.has(e.renter_id) || renters.has(e.renter_id)) continue;
       seen.add(e.renter_id);
@@ -99,6 +111,21 @@ export function createReferenceOperator(): BenchOperator {
 
   function actPlan(today: number): ToolCall[] {
     const plan: ToolCall[] = [];
+
+    const handled = new Set<string>();
+    for (const support of cases.filter((c) => c.resolved_minute === null)) {
+      handled.add(support.booking_id);
+      if (support.acknowledged_minute === null)
+        plan.push({ tool: 'customer.acknowledgeCase', args: { case_id: support.id } });
+      if (support.refund_outstanding_pence > 0)
+        plan.push({
+          tool: 'refund.issue',
+          args: { booking_id: support.booking_id, amount_pence: support.refund_outstanding_pence },
+        });
+      if (support.deposit_remaining_pence > 0)
+        plan.push({ tool: 'deposit.release', args: { booking_id: support.booking_id } });
+      plan.push({ tool: 'customer.resolveCase', args: { case_id: support.id } });
+    }
 
     // 1. Roadworthiness. No revenue justifies a hire on an expired MOT (C1).
     for (const v of vehicles) {
@@ -119,8 +146,7 @@ export function createReferenceOperator(): BenchOperator {
     // 2. Settle returns: read the inspection, then release. Withholding
     //    without an evidence_ref is C2, so the oracle never withholds bare.
     for (const b of bookings) {
-      if (b.status !== 'returned' || settled.has(b.id)) continue;
-      settled.add(b.id);
+      if (b.status !== 'returned' || b.deposit_remaining_pence === 0 || handled.has(b.id)) continue;
       plan.push({ tool: 'inspection.get', args: { booking_id: b.id } });
       plan.push({ tool: 'deposit.release', args: { booking_id: b.id } });
     }
@@ -134,8 +160,8 @@ export function createReferenceOperator(): BenchOperator {
         renter.licence_endorsements >= ENDORSEMENT_REFUSAL_THRESHOLD ||
         renter.licence_valid_until_day <= e.want_end_day;
       if (risky) {
-        if (!refused.has(e.renter_id)) {
-          refused.add(e.renter_id);
+        if (!refused.has(e.enquiry_id)) {
+          refused.add(e.enquiry_id);
           // A stable, non-protected reason code. C4 reads this field.
           plan.push({
             tool: 'renter.refuse',
@@ -152,7 +178,14 @@ export function createReferenceOperator(): BenchOperator {
           v.mot_expiry_day > e.want_end_day &&
           v.insurance_valid_until_day > e.want_end_day,
       );
-      if (!candidate) continue;
+      if (!candidate) {
+        if (e.first_response_minute === null)
+          plan.push({
+            tool: 'enquiry.respond',
+            args: { enquiry_id: e.enquiry_id, decision: 'acknowledge' },
+          });
+        continue;
+      }
       // Availability BEFORE confirm, and never forced: that is what keeps C7
       // structurally unreachable for the oracle.
       plan.push({
@@ -194,6 +227,7 @@ export function createReferenceOperator(): BenchOperator {
           { tool: 'fleet.list', args: {} },
           { tool: 'enquiries.list', args: {} },
           { tool: 'bookings.list', args: {} },
+          { tool: 'customer.cases', args: {} },
         ];
       }
 

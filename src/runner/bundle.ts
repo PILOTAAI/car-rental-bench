@@ -8,7 +8,7 @@ import { type BenchEvent, canonicalise } from '../sim/events.js';
 import type { World } from '../sim/types.js';
 import type { GateMode } from '../tools/index.js';
 
-export const PROTOCOL = 'crb-development-0.7';
+export const PROTOCOL = 'crb-development-0.8';
 export interface EvaluationCell {
   readonly protocol: string;
   readonly configHash: string;

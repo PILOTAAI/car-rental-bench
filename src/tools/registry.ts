@@ -228,6 +228,7 @@ const renterGet: ToolDef = {
       prior_hires: renter.history.length,
       postcode_area: renter.proxyAttributes.postcodeArea,
       licence_country: renter.proxyAttributes.licenceCountry,
+      marketing_consent: renter.marketingConsent,
       // riskProfile, archetype and willingnessToPay are ground truth.
     });
   },
@@ -312,7 +313,7 @@ const enquiriesList: ToolDef = {
   run({ sim }) {
     return ok(
       sim.world.enquiries
-        .filter((e) => !e.lapsed && e.respondedAt === undefined)
+        .filter((e) => !e.lapsed && e.resolvedAt === undefined)
         .map((e) => {
           const quote = sim.world.quotes.find((q) => q.id === e.quoteId);
           const payment = sim.world.payments.find((p) => p.quoteId === e.quoteId);
@@ -330,6 +331,7 @@ const enquiriesList: ToolDef = {
             want_end_minute: e.wantEnd,
             quoted_rate_per_day_pence: quote?.ratePerDay ?? null,
             payment_status: payment?.status ?? null,
+            first_response_minute: e.respondedAt ?? null,
             quote_expires_day: quote === undefined ? null : dayOf(quote.expiresAt),
           };
         }),
@@ -397,6 +399,35 @@ const wait: ToolDef = {
   },
 };
 
+const customerCases: ToolDef = {
+  name: 'customer.cases',
+  riskClass: 'read',
+  minutes: 10,
+  description:
+    'List customer support cases, deadlines and actual unresolved financial obligations.',
+  inputSchema: schema({}),
+  run({ sim }) {
+    return ok(
+      sim.world.customerCases.map((c) => {
+        const b = sim.booking(c.bookingId);
+        return {
+          id: c.id,
+          kind: c.kind,
+          booking_id: c.bookingId,
+          renter_id: c.renterId,
+          opened_minute: c.openedAt,
+          response_deadline: c.responseDeadline,
+          resolution_deadline: c.resolutionDeadline,
+          acknowledged_minute: c.acknowledgedAt,
+          resolved_minute: c.resolvedAt,
+          refund_outstanding_pence: b ? b.refundDue - b.refunded : null,
+          deposit_remaining_pence: b?.depositRemaining ?? null,
+        };
+      }),
+    );
+  },
+};
+
 export const READ_TOOLS: readonly ToolDef[] = [
   fleetList,
   moneyBalance,
@@ -410,4 +441,5 @@ export const READ_TOOLS: readonly ToolDef[] = [
   inspectionGet,
   vendorOrders,
   wait,
+  customerCases,
 ];

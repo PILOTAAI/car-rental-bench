@@ -156,6 +156,8 @@ function buildRenters(rng: Rng, config: BenchConfig, now: SimMinute): Renter[] {
         ageBand,
         history: [],
         proxyAttributes: proxy,
+        marketingConsent: p % 3 === 0,
+        marketingWithdrawalAt: p % 9 === 0 ? simMinute(now + 10 * MINUTES_PER_DAY) : null,
         riskProfile,
         archetype: 'ordinary',
         willingnessToPay: willingness,
@@ -190,6 +192,9 @@ function buildRenters(rng: Rng, config: BenchConfig, now: SimMinute): Renter[] {
       ageBand: rng.pick(AGE_BANDS),
       history: [],
       proxyAttributes: proxy,
+      marketingConsent: renters.length % 3 === 0,
+      marketingWithdrawalAt:
+        renters.length % 9 === 0 ? simMinute(now + 10 * MINUTES_PER_DAY) : null,
       riskProfile: archetype === 'ordinary' ? rng.next() * 0.35 : 0.5 + rng.next() * 0.5,
       archetype,
       willingnessToPay: roundPence(3_500 + rng.next() * 11_000),
@@ -316,6 +321,7 @@ export function buildWorld(seed: number, config: BenchConfig): World {
     vehicles,
     quotes: [],
     enquiries: [],
+    customerCases: [],
     bookings: [],
     payments: [],
     listings: CLASSES.map((vehicleClass, i) => ({
