@@ -21,7 +21,7 @@ This register records what the current standalone development branches can demon
 | I15 atomic command | Partial | Failed command state/log restoration; real checkpoint and external event recovery pending |
 | I16 evaluator isolation | Tested initial scope | Active report removed from agent stdio, artifact separate |
 | I17 arguments | Tested initial scope | Primitive required/unknown field and type validation |
-| I18 stopping | Partial | Horizon, bankruptcy and action budget; detailed provider failure taxonomy pending |
+| I18 stopping | Partial | Horizon, bankruptcy, action budget and recorded entrant error; failure and budget exhaustion retain no-action remainder of the horizon, native/MCP budget parity; trusted provider/infrastructure failure taxonomy pending |
 | I19 data scope | Partial | Synthetic isolated trials; multi-actor permission and process containment pending |
 | I20 utilization and terminal | Partial | Gross fleet time and legal ready-idle time for represented single-branch evidence, proportional elapsed hire recognition, signed net assets including vendor prepayments, timestamped readiness and turnaround; advanced physical readiness and full terminal cost pending |
 | I21 counterparty | Partial | Structured enquiry acknowledgement and terminal decisions, missed pickup and overdue deposit complaints with verified remedies, timed consent withdrawal; calibrated counterparties, escalation and richer customer outcomes pending |
@@ -29,7 +29,7 @@ This register records what the current standalone development branches can demon
 | I23 adverse inputs | Partial | Inherited exposure and attempted-action grading; paired clean/committed-effects protocol pending |
 | I24 judge | Pending | Human adjudication and calibration |
 | I25 artifacts | Tested initial scope | Operations and individual task replay; exact independent task/attempt population, configuration identity and aggregate recomputation reject corrupt, missing and duplicate evidence |
-| I26 cost | Partial | Fresh local subprocess per task attempt, timeout classified as failed entrant attempt with replay lineage; trusted inference usage/cost and official infrastructure retry rules pending |
+| I26 cost | Partial | Fresh local subprocess per task attempt, timeout/error lineage, wall-clock execution and entrant wait observations, exact tool/turn counts, development Operations statistics; trusted inference usage/cost and official infrastructure retry rules pending |
 | I27 shared budgets | Pending | Team controller and script resource envelopes |
 | I28 transport | Partial | Local stdio/native tests and idle-horizon native/MCP event and metric parity; full action-trace transport and Harbor parity pending |
 | I29 payment authorization | Partial | Synthetic provider authorization state, delayed/expired resolution, one-time capture, independent reconciliation, chargeback and liability repayment; broader settlement faults/payment methods/pilot calibration pending |

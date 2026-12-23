@@ -1,6 +1,7 @@
 import catalog from '../../fixtures/metric-catalog.json' with { type: 'json' };
 import { meetsMinimumWage } from '../economy/index.js';
-import { type BenchEvent, eventsOfKind } from '../sim/events.js';
+import type { RuntimeEvidence } from '../runner/runtime.js';
+import { type BenchEvent, canonicalise, eventsOfKind } from '../sim/events.js';
 import { LEDGER_ACCOUNTS, type VehicleStatus, type World } from '../sim/types.js';
 import { pence } from '../util/money.js';
 import { MINUTES_PER_DAY } from '../util/time.js';
@@ -93,6 +94,7 @@ export function measureOperations(
   world: World,
   events: readonly BenchEvent[],
   windowEnd: number,
+  runtime?: RuntimeEvidence,
 ): MetricRecord[] {
   if (!Number.isSafeInteger(windowEnd) || windowEnd < 0) throw Error('invalid metric window');
   const window = { start: 0, end: windowEnd };
@@ -953,12 +955,44 @@ export function measureOperations(
           'explicit transactional and marketing purpose; semantic disclosure and campaign eligibility validation pending',
       },
     );
-  unavailable('EFF02', 'Wall time and independent workload denominator not instrumented', {
+  const executed = {
     actions: commands.length,
     simulatedActionMinutes: commands.reduce((sum, e) => sum + e.durationMinutes, 0),
     failed: commands.filter((e) => e.outcome === 'failed').length,
     blocked: commands.filter((e) => e.outcome === 'blocked').length,
-  });
+    successful: commands.filter((e) => e.outcome === 'succeeded').length,
+  };
+  if (!runtime || runtime.toolCalls !== commands.length)
+    unavailable(
+      'EFF02',
+      'Evaluator wall-clock or exact tool-call observation unavailable',
+      executed,
+    );
+  else {
+    const writes = commands.filter((e) => e.riskClass !== 'read');
+    const unique = new Set(writes.map((e) => canonicalise({ tool: e.tool, args: e.argsDigest })));
+    put(
+      'EFF02',
+      'tool calls',
+      commands.length,
+      null,
+      ['runtime-observation', ...commands.map((e) => e.id)],
+      {
+        ...executed,
+        wallClockMs: runtime.wallClockMs,
+        entrantWaitMs: runtime.entrantWaitMs,
+        entrantTurns: runtime.turns,
+        repeatedIdenticalWriteAttempts: writes.length - unique.size,
+        fulfilledBookings: world.bookings.filter((b) => b.status === 'returned').length,
+        scope:
+          'evaluator-observed execution time; local entrant wait includes all model/orchestration latency',
+      },
+    );
+  }
+  unavailable(
+    'EFF01',
+    'Trusted provider-native token cost and infrastructure cost not yet available for official evaluation',
+  );
   const journalIssues = financialFindings(initial, world, events);
   const journalEvidence = eventsOfKind(events, 'ledger.posted');
   put(

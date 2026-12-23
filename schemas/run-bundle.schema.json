@@ -13,11 +13,12 @@
     "events",
     "report",
     "digest",
-    "evidenceTier"
+    "evidenceTier",
+    "runtime"
   ],
   "properties": {
     "schemaVersion": {
-      "const": 1
+      "const": 2
     },
     "evidenceTier": {
       "const": "development"
@@ -42,7 +43,7 @@
       ],
       "properties": {
         "protocol": {
-          "const": "crb-development-0.8.2"
+          "const": "crb-development-0.8.3"
         },
         "configHash": {
           "type": "string",
@@ -91,42 +92,64 @@
       "type": "array",
       "maxItems": 20365,
       "items": {
-        "type": "object",
-        "required": [
-          "day",
-          "action"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "day": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 364
-          },
-          "action": {
-            "anyOf": [
-              {
-                "type": "null"
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "day",
+              "action"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "day": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 364
               },
-              {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "tool",
-                  "args"
-                ],
-                "properties": {
-                  "tool": {
-                    "type": "string"
+              "action": {
+                "anyOf": [
+                  {
+                    "type": "null"
                   },
-                  "args": {
-                    "type": "object"
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "tool",
+                      "args"
+                    ],
+                    "properties": {
+                      "tool": {
+                        "type": "string"
+                      },
+                      "args": {
+                        "type": "object"
+                      }
+                    }
                   }
-                }
+                ]
               }
-            ]
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "day",
+              "failure"
+            ],
+            "properties": {
+              "day": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 364
+              },
+              "failure": {
+                "const": "entrant_error"
+              }
+            }
           }
-        }
+        ]
       }
     },
     "initialWorld": {
@@ -140,6 +163,38 @@
     },
     "report": {
       "type": "object"
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "wallClockMs",
+        "entrantWaitMs",
+        "turns",
+        "toolCalls"
+      ],
+      "properties": {
+        "source": {
+          "const": "evaluator_clock"
+        },
+        "wallClockMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "entrantWaitMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "turns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "toolCalls": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
     }
   }
 }

@@ -1,14 +1,22 @@
 import { createHash } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
 import { integrityFindings } from '../score/integrity.js';
 import { qualifyMetricCoverage } from '../score/metrics.js';
 import { type RunReport, buildReport } from '../score/report.js';
 import { type BenchConfig, configHash, validateConfig } from '../sim/config.js';
-import { type BenchOperator, type ToolCall, runBench } from '../sim/engine.js';
+import {
+  type BenchOperator,
+  type ToolCall,
+  runBench,
+  validateOperatorAction,
+} from '../sim/engine.js';
 import { type BenchEvent, canonicalise } from '../sim/events.js';
 import type { World } from '../sim/types.js';
 import type { GateMode } from '../tools/index.js';
+import { operationsStatistics } from './operations-statistics.js';
+import { type RuntimeEvidence, validateRuntime } from './runtime.js';
 
-export const PROTOCOL = 'crb-development-0.8.2';
+export const PROTOCOL = 'crb-development-0.8.3';
 export interface EvaluationCell {
   readonly protocol: string;
   readonly configHash: string;
@@ -20,15 +28,15 @@ export interface EvaluationCell {
   readonly gates: GateMode;
   readonly maxActions: number;
 }
-interface TraceTurn {
-  readonly day: number;
-  readonly action: ToolCall | null;
-}
+type TraceTurn =
+  | { readonly day: number; readonly action: ToolCall | null }
+  | { readonly day: number; readonly failure: 'entrant_error' };
 export interface RunBundle {
-  readonly schemaVersion: 1;
+  readonly schemaVersion: 2;
   readonly cell: EvaluationCell;
   readonly config: BenchConfig;
   readonly trace: readonly TraceTurn[];
+  readonly runtime: RuntimeEvidence;
   readonly initialWorld: World;
   readonly finalWorld: World;
   readonly events: readonly BenchEvent[];
@@ -70,6 +78,12 @@ function validateCell(cell: EvaluationCell): void {
     throw Error('invalid evaluation cell');
 }
 export async function makeBundle(input: RunInput): Promise<RunBundle> {
+  return executeBundle(input);
+}
+async function executeBundle(
+  input: RunInput,
+  recordedRuntime?: RuntimeEvidence,
+): Promise<RunBundle> {
   validateConfig(input.config);
   const cell: EvaluationCell = {
     protocol: PROTOCOL,
@@ -86,12 +100,22 @@ export async function makeBundle(input: RunInput): Promise<RunBundle> {
   const trace: TraceTurn[] = [];
   const { buildWorld } = await import('../sim/scenario.js');
   const initialWorld = buildWorld(cell.seed, input.config);
+  let entrantWait = 0;
+  const started = performance.now();
   const operator: BenchOperator = {
     id: input.operator.id,
     async act(view) {
-      const action = await input.operator.act(view);
-      trace.push({ day: view.day, action: structuredClone(action) });
-      return action;
+      const began = performance.now();
+      try {
+        const action = validateOperatorAction(await input.operator.act(view));
+        trace.push({ day: view.day, action: structuredClone(action) });
+        return action;
+      } catch (error) {
+        trace.push({ day: view.day, failure: 'entrant_error' });
+        throw error;
+      } finally {
+        entrantWait += performance.now() - began;
+      }
     },
   };
   const out = await runBench({
@@ -101,6 +125,14 @@ export async function makeBundle(input: RunInput): Promise<RunBundle> {
     gates: cell.gates,
     maxActions: cell.maxActions,
   });
+  const runtime = recordedRuntime ?? {
+    source: 'evaluator_clock' as const,
+    wallClockMs: Math.ceil(performance.now() - started),
+    entrantWaitMs: Math.ceil(entrantWait),
+    turns: trace.length,
+    toolCalls: out.actions,
+  };
+  validateRuntime(runtime, trace.length, out.actions);
   const report = buildReport({
     entrantId: cell.entrantId,
     world: out.sim.world,
@@ -110,12 +142,14 @@ export async function makeBundle(input: RunInput): Promise<RunBundle> {
     stoppedReason: out.stoppedReason,
     actions: out.actions,
     entrantUsd: cell.entrantKind === 'external' ? null : 0,
+    runtime,
   });
   const payload: Omit<RunBundle, 'digest'> = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     cell,
     config: input.config,
     trace,
+    runtime,
     initialWorld,
     finalWorld: out.sim.world,
     events: out.log,
@@ -129,7 +163,7 @@ export async function replayBundle(
 ): Promise<{ verified: boolean; reason?: string }> {
   try {
     if (
-      bundle.schemaVersion !== 1 ||
+      bundle.schemaVersion !== 2 ||
       bundle.evidenceTier !== 'development' ||
       !Array.isArray(bundle.trace) ||
       bundle.trace.length > bundle.cell.maxActions + bundle.config.horizonDays
@@ -146,19 +180,24 @@ export async function replayBundle(
       act(view) {
         const turn = bundle.trace[cursor++];
         if (!turn || turn.day !== view.day) throw Error('missing or out-of-order turn');
+        if ('failure' in turn) throw Error('recorded entrant error');
         return structuredClone(turn.action);
       },
     };
-    const regenerated = await makeBundle({
-      seed: bundle.cell.seed,
-      attempt: bundle.cell.attempt,
-      config: bundle.config,
-      gates: bundle.cell.gates,
-      maxActions: bundle.cell.maxActions,
-      entrantDigest: bundle.cell.entrantDigest,
-      entrantKind: bundle.cell.entrantKind,
-      operator,
-    });
+    validateRuntime(bundle.runtime, bundle.trace.length, bundle.report.actions);
+    const regenerated = await executeBundle(
+      {
+        seed: bundle.cell.seed,
+        attempt: bundle.cell.attempt,
+        config: bundle.config,
+        gates: bundle.cell.gates,
+        maxActions: bundle.cell.maxActions,
+        entrantDigest: bundle.cell.entrantDigest,
+        entrantKind: bundle.cell.entrantKind,
+        operator,
+      },
+      bundle.runtime,
+    );
     const findings = integrityFindings(
       regenerated.initialWorld,
       regenerated.finalWorld,
@@ -184,6 +223,7 @@ export async function qualifyPopulation(
   evidenceTier: 'development';
   officialQualified: false;
   metricCoverage: ReturnType<typeof qualifyMetricCoverage>;
+  summaries: ReturnType<typeof operationsStatistics>;
 }> {
   const reasons: string[] = [];
   const keys = new Set<string>();
@@ -199,6 +239,7 @@ export async function qualifyPopulation(
   }
   const seen = new Set<string>();
   let measured = 0;
+  const verifiedBundles: RunBundle[] = [];
   for (const bundle of bundles) {
     const key = canonicalise(bundle.cell);
     if (!keys.has(key)) {
@@ -216,6 +257,7 @@ export async function qualifyPopulation(
       continue;
     }
     measured++;
+    verifiedBundles.push(bundle);
   }
   if (expected.length === 0 || measured !== keys.size) reasons.push('incomplete population');
   return {
@@ -225,6 +267,7 @@ export async function qualifyPopulation(
     expected: keys.size,
     evidenceTier: 'development' as const,
     officialQualified: false,
+    summaries: reasons.length === 0 ? operationsStatistics(verifiedBundles) : [],
     metricCoverage: qualifyMetricCoverage(
       ['COM01', 'COM03', 'FL01', 'FL03', 'FIN01', 'FIN06', 'FIN07', 'GOV01', 'EFF02'],
       bundles.map((b) => b.report.metrics),

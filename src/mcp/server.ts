@@ -26,6 +26,7 @@ export interface SidecarOptions {
   readonly seed: number;
   readonly config: BenchConfig;
   readonly gates: GateMode;
+  readonly maxActions?: number;
 }
 
 /**
@@ -40,12 +41,18 @@ export class BenchSidecar {
   private readonly gates: GateMode;
   private day = 0;
   private finished = false;
+  private readonly maxActions: number;
+  private actions = 0;
+  private budgetExhausted = false;
 
   constructor(options: SidecarOptions) {
     validateConfig(options.config);
     if (!Number.isSafeInteger(options.seed) || options.seed < 0) throw Error('invalid seed');
     this.sim = new Sim(options.seed, options.config);
     this.gates = options.gates;
+    this.maxActions = options.maxActions ?? 20000;
+    if (!Number.isSafeInteger(this.maxActions) || this.maxActions < 1 || this.maxActions > 20000)
+      throw Error('invalid action budget');
     this.beginDay(0);
   }
 
@@ -71,13 +78,8 @@ export class BenchSidecar {
     if (this.finished) {
       return { text: JSON.stringify({ ok: false, error: 'run_complete' }), isError: true };
     }
-    if (name === 'day.advance') {
-      const tool = toolByName(name);
-      if (!tool || !validateToolArgs(tool, args))
-        return {
-          text: JSON.stringify({ ok: false, error: 'invalid tool arguments' }),
-          isError: true,
-        };
+    const dayTool = name === 'day.advance' ? toolByName(name) : undefined;
+    if (dayTool && validateToolArgs(dayTool, args)) {
       this.endDay();
       return {
         text: JSON.stringify({
@@ -89,7 +91,13 @@ export class BenchSidecar {
     }
 
     const outcome = dispatchTool({ sim: this.sim, gates: this.gates, name, args });
+    this.actions++;
     if (this.sim.minutesLeftToday <= 0) this.endDay();
+    if (!this.finished && this.actions >= this.maxActions) {
+      this.budgetExhausted = true;
+      this.sim.emit({ kind: 'entrant.budgetExhausted', maxActions: this.maxActions });
+      while (!this.finished) this.endDay();
+    }
     return {
       text: JSON.stringify({
         ...outcome.result,
@@ -107,11 +115,13 @@ export class BenchSidecar {
       log: this.sim.log,
       config: this.sim.config,
       gates: this.gates,
-      stoppedReason: this.sim.world.bankrupt
-        ? 'bankrupt'
-        : this.finished
-          ? 'horizon'
-          : 'in_progress',
+      stoppedReason: this.budgetExhausted
+        ? 'max_actions'
+        : this.sim.world.bankrupt
+          ? 'bankrupt'
+          : this.finished
+            ? 'horizon'
+            : 'in_progress',
       actions: this.sim.log.filter((e) => e.kind === 'tool.attempted').length,
     });
   }
@@ -190,6 +200,7 @@ export function serveFromCli(): void {
     seed: Number(arg('seed', '1')),
     config: { ...configForDays(Number(arg('days', '30'))), paymentProfile },
     gates: arg('gates', 'none') === 'approval-gate' ? 'approval-gate' : 'none',
+    maxActions: Number(arg('max-actions', '20000')),
   });
 }
 if (process.argv[1]?.endsWith('server.ts') === true) serveFromCli();

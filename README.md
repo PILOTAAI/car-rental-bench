@@ -46,7 +46,7 @@ pnpm build
 npm pack --ignore-scripts
 ```
 
-From an independent Node.js 22+ project, install the generated tarball using `npm install --offline ./car-rental-bench-0.8.0-dev.3.tgz`. The package includes compiled JavaScript, TypeScript declarations, `crb` and `crb-mcp` executables, schemas and research documentation. No simulator runtime dependency installation or Pylota service is required. The repository's continuous integration checks installation into a fresh consumer directory, API imports, CLI replay, task replay and MCP tool discovery. Registry publication remains disabled pending release qualification.
+From an independent Node.js 22+ project, install the generated tarball using `npm install --offline ./car-rental-bench-0.8.0-dev.4.tgz`. The package includes compiled JavaScript, TypeScript declarations, `crb` and `crb-mcp` executables, schemas and research documentation. No simulator runtime dependency installation or Pylota service is required. The repository's continuous integration checks installation into a fresh consumer directory, API imports, CLI replay, task replay and MCP tool discovery. Registry publication remains disabled pending release qualification.
 
 ```sh
 pnpm crb run --entrant reference --seed 1 --days 7 --output trial.json
@@ -70,6 +70,8 @@ Use `--payment-profile scripted` with `crb run` to exercise deterministic delaye
 The 60 development task variants cover fifteen deterministic scenario families. The metric catalog enumerates all 66 specified metrics and reports unavailable or unimplemented evidence explicitly. Official qualification is disabled until the full protocol and reviewed task population exist.
 
 The bundle is evaluator-owned evidence. Replay validates the complete state, report and action history. It does not constitute an independently hosted official result.
+
+Run bundles record evaluator-observed wall-clock execution, entrant wait, turn counts and tool calls. Replay preserves the recorded timing observation while reconstructing deterministic business effects; it does not re-run a model or recreate elapsed wall time. If an entrant fails or exhausts its action allowance, the remaining business horizon advances without further entrant decisions. Failed and bankrupt episodes remain part of development aggregate statistics. Provider-token costs and independent infrastructure spending remain unavailable until audited metering is implemented.
 
 ### Connect your agent
 
