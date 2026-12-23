@@ -16,6 +16,11 @@ import {
   verifyProviderObservation,
 } from '../operators/index.js';
 import { createDevelopmentPilot, verifyDevelopmentPilot } from '../pilot/development.js';
+import {
+  type HumanFamilyPlan,
+  createHumanFamilyPlan,
+  verifyHumanFamilyPopulation,
+} from '../pilot/human-family.js';
 import { providerFamilyTasks, verifyProviderFamilyPopulation } from '../pilot/provider-family.js';
 import {
   type CandidatePopulation,
@@ -483,7 +488,9 @@ async function main() {
     if (!process.stdin.isTTY || !process.argv.includes('--participant-consent-confirmed'))
       throw Error('human task requires an interactive participant and confirmed consent');
     const task = developmentTasks.find((t) => t.id === option('task'));
-    if (!task) throw Error('unknown public task');
+    const attempt = Number(option('attempt', '1'));
+    if (!task || !Number.isSafeInteger(attempt) || attempt < 1 || attempt > 20)
+      throw Error('invalid public human task or attempt');
     const output = resolve(option('output'));
     const workload = resolve(option('workload-output'));
     if (output === workload || existsSync(output) || existsSync(workload))
@@ -497,7 +504,7 @@ async function main() {
     });
     try {
       process.stderr.write(`${JSON.stringify(humanToolCatalogue(), null, 2)}\n`);
-      const record = await runTask(task, human, 1);
+      const record = await runTask(task, human, attempt);
       writeFileSync(output, `${JSON.stringify(record)}\n`, { flag: 'wx', mode: 0o600 });
       writeFileSync(workload, `${JSON.stringify(human.observation(record.digest))}\n`, {
         flag: 'wx',
@@ -505,6 +512,7 @@ async function main() {
       });
       print({
         task: task.id,
+        attempt,
         pass: record.pass,
         path: output,
         workload,
@@ -514,6 +522,37 @@ async function main() {
     } finally {
       terminal.close();
     }
+    return;
+  }
+  if (command === 'human-family-plan') {
+    print(
+      createHumanFamilyPlan(
+        json(option('participants')) as string[],
+        Number(option('attempts', '1')),
+      ),
+    );
+    return;
+  }
+  if (command === 'human-family-verify') {
+    const populationPath = resolve(option('population'));
+    const directory = dirname(populationPath);
+    const population = json(populationPath) as { record: string; workload: string }[];
+    if (
+      !Array.isArray(population) ||
+      population.some((p) => !p || typeof p.record !== 'string' || typeof p.workload !== 'string')
+    )
+      throw Error('invalid human population index');
+    const result = await verifyHumanFamilyPopulation(
+      json(option('plan')) as HumanFamilyPlan,
+      population.map((p) => ({
+        record: json(resolve(directory, p.record)) as TaskAttempt,
+        workload: json(resolve(directory, p.workload)) as ReturnType<
+          HumanTaskEntrant['observation']
+        >,
+      })),
+    );
+    print(result);
+    if (!result.verified) process.exitCode = 1;
     return;
   }
   if (command === 'human-workload-verify') {
@@ -807,7 +846,7 @@ async function main() {
     return;
   }
   throw Error(
-    'Use run, provider-task, provider-usage-verify, provider-family-plan, provider-family-verify, cloudflare-cost-verify, human-task, human-workload-verify, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
+    'Use run, provider-task, provider-usage-verify, provider-family-plan, provider-family-verify, cloudflare-cost-verify, human-task, human-workload-verify, human-family-plan, human-family-verify, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
   );
 }
 main().catch((error: unknown) => {
