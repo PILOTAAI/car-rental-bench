@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync, writeFileSync } from 'node:fs';
+import evaluatorPolicy from '../../fixtures/evaluator-authorities.json' with { type: 'json' };
 import authorityPolicy from '../../fixtures/review-authorities.json' with { type: 'json' };
 import { createReferenceOperator, trivialOperator } from '../operators/index.js';
 import {
@@ -14,6 +15,13 @@ import {
   localArtifactStore,
   releaseReviewPayload,
 } from '../release/readiness.js';
+import {
+  type EvaluationReceipt,
+  type EvaluatorPolicy,
+  type ExpectedEvaluation,
+  evaluateSignedEvidence,
+  receiptPayload,
+} from '../release/signed-evidence.js';
 import {
   type RobustnessBundle,
   aggregateRobustness,
@@ -72,6 +80,22 @@ function print(value: unknown) {
 }
 async function main() {
   const command = process.argv[2];
+  if (command === 'evaluation-receipt-payload') {
+    const { signature: _, ...unsigned } = json(option('receipt')) as EvaluationReceipt;
+    process.stdout.write(receiptPayload(unsigned));
+    return;
+  }
+  if (command === 'evaluation-evidence-verify') {
+    const result = evaluateSignedEvidence(
+      json(option('receipt')) as EvaluationReceipt,
+      json(option('expected')) as ExpectedEvaluation,
+      evaluatorPolicy as EvaluatorPolicy,
+      localArtifactStore(option('evidence-dir')),
+    );
+    print({ ...result, officialQualified: false });
+    if (!result.valid) process.exitCode = 1;
+    return;
+  }
   if (command === 'review-payload') {
     const manifest = json(option('manifest')) as CorpusManifest;
     const id = option('task');
@@ -391,7 +415,7 @@ async function main() {
     return;
   }
   throw Error(
-    'Use run, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, robustness-tasks, robustness-verify, corpus-check or release-check',
+    'Use run, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, corpus-check or release-check',
   );
 }
 main().catch((error: unknown) => {

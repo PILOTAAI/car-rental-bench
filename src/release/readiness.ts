@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import evaluatorAuthorityPolicy from '../../fixtures/evaluator-authorities.json' with {
+  type: 'json',
+};
 import { metricCatalog } from '../score/metrics.js';
 import { canonicalise } from '../sim/events.js';
 import {
@@ -14,6 +17,11 @@ import {
   isFrozenDate,
   validateCorpus,
 } from './corpus.js';
+import {
+  type EvaluationReceipt,
+  type EvaluatorPolicy,
+  evaluateSignedEvidence,
+} from './signed-evidence.js';
 
 export const RELEASE_GATES = {
   simulator: 'Complete business simulator',
@@ -110,6 +118,8 @@ interface BaselineEvidence {
   readonly tasksDigest: string;
   readonly operationsDigest: string;
   readonly usageDigest: string;
+  readonly tasksReceiptDigest: string;
+  readonly operationsReceiptDigest: string;
 }
 export interface FrozenPopulation {
   readonly taskAttempts: 5;
@@ -129,6 +139,7 @@ export interface ReleaseCandidate {
   readonly protocol: string;
   readonly sourceCommit: string;
   readonly frozenAt: string;
+  readonly evaluatorPolicyDigest: string;
   readonly corpus: CorpusManifest;
   readonly population: FrozenPopulation;
   readonly gates: readonly GateEvidence[];
@@ -236,10 +247,16 @@ export function auditRelease(
   candidate: ReleaseCandidate,
   policy: ReviewPolicy,
   store: ArtifactStore,
+  evaluatorPolicy: EvaluatorPolicy = evaluatorAuthorityPolicy as EvaluatorPolicy,
 ) {
   const issues: string[] = [];
   if (!candidate || candidate.schemaVersion !== 1 || candidate.protocol !== OFFICIAL_PROTOCOL)
     return { ready: false, issues: ['invalid release candidate'] };
+  if (
+    candidate.evaluatorPolicyDigest !== digest(evaluatorPolicy) ||
+    !evaluatorPolicy.authorities.length
+  )
+    issues.push('trusted evaluator authority policy not frozen and configured');
   if (!isCommit(candidate.sourceCommit) || !isFrozenDate(candidate.frozenAt))
     issues.push('protocol and source commit not frozen');
   const checked = new Map<string, boolean>();
@@ -340,6 +357,78 @@ export function auditRelease(
   }
   if (conformance.some((c) => !c || !CONFORMANCE_IDS.includes(c.id)))
     issues.push('unknown conformance evidence');
+  const protectedCoordinates = manifestTasks
+    .filter((t) => t?.split === 'protected')
+    .flatMap((t) => Array.from({ length: 5 }, (_, i) => ({ taskId: t.id, attempt: i + 1 })));
+  function signedBaseline(row: BaselineEvidence, id: string) {
+    const taskReceipt = artifactJson(
+      store,
+      row.tasksReceiptDigest,
+    ) as unknown as EvaluationReceipt | null;
+    const operationsReceipt = artifactJson(
+      store,
+      row.operationsReceiptDigest,
+    ) as unknown as EvaluationReceipt | null;
+    if (
+      !taskReceipt ||
+      !operationsReceipt ||
+      taskReceipt.aggregateReportDigest !== row.tasksDigest ||
+      operationsReceipt.aggregateReportDigest !== row.operationsDigest ||
+      taskReceipt.entrantDigest !== operationsReceipt.entrantDigest
+    )
+      return false;
+    const shared = {
+      protocol: OFFICIAL_PROTOCOL,
+      sourceCommit: candidate.sourceCommit,
+      frozenAt: candidate.frozenAt,
+      entrantId: id,
+    };
+    const tasks = evaluateSignedEvidence(
+      taskReceipt,
+      {
+        ...shared,
+        track: 'tasks',
+        populationDigest: taskPopulationDigest,
+        coordinates: protectedCoordinates,
+      },
+      evaluatorPolicy,
+      store,
+    );
+    const operations = evaluateSignedEvidence(
+      operationsReceipt,
+      {
+        ...shared,
+        track: 'operations',
+        populationDigest: operationsPopulationDigest,
+        coordinates: operationsCells,
+      },
+      evaluatorPolicy,
+      store,
+    );
+    if (!tasks.valid || !operations.valid || !tasks.metrics || !operations.metrics) return false;
+    if (
+      tasks.providerUsageFingerprints.some((id) =>
+        operations.providerUsageFingerprints.includes(id),
+      )
+    )
+      return false;
+    const usage = artifactJson(store, row.usageDigest);
+    if (!usage) return false;
+    const a = tasks.metrics.EFF01;
+    const b = operations.metrics.EFF01;
+    const x = tasks.metrics.EFF03;
+    const y = operations.metrics.EFF03;
+    return (
+      usage.entrantUsd === (a.entrantMicroUsd + b.entrantMicroUsd) / 1_000_000 &&
+      usage.counterpartyUsd === (a.counterpartyMicroUsd + b.counterpartyMicroUsd) / 1_000_000 &&
+      usage.infrastructureUsd ===
+        (a.infrastructureMicroUsd + b.infrastructureMicroUsd) / 1_000_000 &&
+      usage.graderUsd === (a.graderMicroUsd + b.graderMicroUsd) / 1_000_000 &&
+      usage.tokens === a.inputTokens + a.outputTokens + b.inputTokens + b.outputTokens &&
+      usage.wallClockMilliseconds === a.wallClockMs + b.wallClockMs &&
+      usage.humanMinutes === (x.humanSeconds + y.humanSeconds) / 60
+    );
+  }
   const baselines = Array.isArray(candidate.baselines) ? candidate.baselines : [];
   for (const id of REQUIRED_BASELINES) {
     const rows = baselines.filter((b) => b?.id === id);
@@ -365,7 +454,8 @@ export function auditRelease(
         operationsCells.length,
         operationsPopulationDigest,
       ) ||
-      !verifiedUsage(artifactJson(store, row.usageDigest), id, candidate.sourceCommit)
+      !verifiedUsage(artifactJson(store, row.usageDigest), id, candidate.sourceCommit) ||
+      !signedBaseline(row, id)
     )
       issues.push(`official baseline incomplete:${id}`);
   }
@@ -381,8 +471,10 @@ export function auditRelease(
       (i) => `release:${i}`,
     ),
   );
-  // Existing runners only emit development evidence. Enabling this requires the separately verified official evaluator implementation.
-  issues.push('official evaluator-hosted execution and signed result pipeline not implemented');
+  // Signed artifact validation exists; hosted execution and protected-verifier isolation remain independent gates.
+  issues.push(
+    'official evaluator-hosted execution and protected task isolation not yet independently demonstrated',
+  );
   return {
     ready: issues.length === 0,
     protocol: candidate.protocol,
