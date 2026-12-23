@@ -15,3 +15,6 @@ export * from './runner/campaign-comparison.js';
 export * from './runner/process-entrant.js';
 export * from './tasks/development.js';
 export * from './tasks/evaluation.js';
+
+export * from './teams/coordination.js';
+export * from './teams/population.js';

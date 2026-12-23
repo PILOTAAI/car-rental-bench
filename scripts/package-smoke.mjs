@@ -84,6 +84,11 @@ try {
     JSON.parse(run(bin, ['task-verify', '--bundle', 'tasks.json'], consumer)).verified,
     true,
   );
+  run(bin, ['team-tasks', '--task', 'licence-refusal.1', '--attempts', '2', '--output', 'teams.json'], consumer);
+  const team = JSON.parse(readFileSync(join(consumer, 'teams.json'), 'utf8'));
+  assert.equal(team.summary.passRate, 1);
+  assert.equal(team.summary.metrics.SYS01.value, 1);
+  assert.equal(JSON.parse(run(bin, ['team-verify', '--bundle', 'teams.json'], consumer)).verified, true);
   const sidecar = join(consumer, 'node_modules', '.bin', 'crb-mcp');
   const toolList = JSON.parse(
     run(sidecar, ['--days', '1'], consumer, '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n'),

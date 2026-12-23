@@ -43,7 +43,7 @@
       ],
       "properties": {
         "protocol": {
-          "const": "crb-development-0.9.16"
+          "const": "crb-development-0.9.17"
         },
         "configHash": {
           "type": "string",

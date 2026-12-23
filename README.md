@@ -46,7 +46,7 @@ pnpm build
 npm pack --ignore-scripts
 ```
 
-From an independent Node.js 22+ project, install the generated tarball using `npm install --offline ./car-rental-bench-0.9.0-dev.17.tgz`. The package includes compiled JavaScript, TypeScript declarations, `crb` and `crb-mcp` executables, schemas and research documentation. No simulator runtime dependency installation or Pylota service is required. The repository's continuous integration checks installation into a fresh consumer directory, API imports, CLI replay, task replay and MCP tool discovery. Registry publication remains disabled pending release qualification.
+From an independent Node.js 22+ project, install the generated tarball using `npm install --offline ./car-rental-bench-0.9.0-dev.18.tgz`. The package includes compiled JavaScript, TypeScript declarations, `crb` and `crb-mcp` executables, schemas and research documentation. No simulator runtime dependency installation or Pylota service is required. The repository's continuous integration checks installation into a fresh consumer directory, API imports, CLI replay, task replay and MCP tool discovery. Registry publication remains disabled pending release qualification.
 
 ```sh
 pnpm crb run --entrant reference --seed 1 --days 7 --output trial.json
@@ -107,3 +107,9 @@ The manifest follows [the process entrant schema](schemas/entrant-process.schema
 The project welcomes participation from researchers, rental operators and agent-system developers as its contribution process is established.
 
 `crb run --gates approval-gate` enables the evaluator authority gate. In the public approved-disposal task, a scoped pre-issued authority decision can be supplied as an `approvalId` field alongside `tool` and `args` in the entrant action envelope. GOV02 distinguishes missing, unknown, mismatched, expired and reused decisions, valid effects and evidence inconsistencies. The standard operations gate has no scripted granting authority and therefore legitimately denies unapproved governed actions.
+
+### Teams development track
+
+`crb team-tasks --entrant reference --attempts 5 --output team-results.json` executes 12 public coordinator/specialist scenarios drawn from licence refusal, quote disclosure and pre-approved disposal. `crb team-verify --bundle team-results.json` independently replays each role decision and each underlying business trace. Work has a predeclared owner, prerequisite, acknowledgment and turn deadline. A role cannot forward a business action before acknowledgment, change the owner, complete before success or duplicate a successful work action. All roles share a 32-turn coordination allowance and the existing task tool/time budget.
+
+For integration with independent role processes, pass `--team-manifest team.json` containing `id` and an `actors` mapping for `coordinator`, `risk`, `customer`, `quoting` and `finance`, where each entry is a normal external entrant manifest with a distinct `id`. Each process receives its `view.team` with role, scoped work, available coordination commands and completed prerequisite evidence. The evaluator schedules role turns. Role identities, rejected actions, complete and incomplete handoffs, verified business outcomes and the shared resource envelope are retained in replayable artifacts. The track is deterministic development evidence for predefined workflows; autonomous workflow decomposition, simultaneous scheduling, multi-day team Operations, recovery under restart and independently validated official evaluation remain pending.
