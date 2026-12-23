@@ -6,20 +6,20 @@ import type { TaskAttempt, TaskView } from '../tasks/development.js';
 import { replayTaskAttempt } from '../tasks/evaluation.js';
 import { mcpToolDescriptors } from '../tools/index.js';
 const digest = (v: unknown) => createHash('sha256').update(canonicalise(v)).digest('hex');
-interface HumanDecision {
+export interface HumanDecision {
   readonly actionDigest: string | null;
   readonly elapsedMs: number;
   readonly outcome: 'submitted' | 'failed';
 }
 /** Captures evaluator-observed interaction time; participant identity and consent require independent oversight. */
-export class HumanTaskEntrant {
+export class HumanTaskEntrant<View extends TaskView = TaskView> {
   readonly id = 'human-development';
   readonly configurationDigest: string;
   private readonly decisions: HumanDecision[] = [];
   private pending = false;
   constructor(
     readonly participantRef: string,
-    private readonly readAction: (view: TaskView) => Promise<unknown>,
+    private readonly readAction: (view: View) => Promise<unknown>,
   ) {
     if (!/^[a-zA-Z0-9_-]{8,80}$/.test(participantRef))
       throw Error('use an opaque participant reference');
@@ -29,7 +29,7 @@ export class HumanTaskEntrant {
       interface: 'human-native-task-v1',
     });
   }
-  async act(view: TaskView): Promise<ToolCall | null> {
+  async act(view: View): Promise<ToolCall | null> {
     if (this.pending) throw Error('human decision already pending');
     this.pending = true;
     const started = performance.now();
@@ -66,8 +66,8 @@ export class HumanTaskEntrant {
     return { ...evidence, observationDigest: digest(evidence) };
   }
 }
-export async function verifyHumanTaskObservation(
-  record: TaskAttempt,
+export function verifyHumanObservationBinding(
+  record: Pick<TaskAttempt, 'digest' | 'entrantId' | 'entrantDigest' | 'trace'>,
   observation: ReturnType<HumanTaskEntrant['observation']>,
 ) {
   try {
@@ -102,12 +102,8 @@ export async function verifyHumanTaskObservation(
         throw Error('human decision evidence mismatch');
       total += d.elapsedMs;
     }
-    if (
-      !Number.isSafeInteger(total) ||
-      total !== evidence.interactionMs ||
-      !(await replayTaskAttempt(record)).verified
-    )
-      throw Error('human workload total or task replay mismatch');
+    if (!Number.isSafeInteger(total) || total !== evidence.interactionMs)
+      throw Error('human workload total mismatch');
     return { verified: true, officialQualified: false, interactionMs: total };
   } catch (error) {
     return {
@@ -116,6 +112,16 @@ export async function verifyHumanTaskObservation(
       reason: error instanceof Error ? error.message : 'invalid human workload observation',
     };
   }
+}
+export async function verifyHumanTaskObservation(
+  record: TaskAttempt,
+  observation: ReturnType<HumanTaskEntrant['observation']>,
+) {
+  const binding = verifyHumanObservationBinding(record, observation);
+  if (!binding.verified) return binding;
+  return (await replayTaskAttempt(record)).verified
+    ? binding
+    : { verified: false, officialQualified: false, reason: 'human task replay mismatch' };
 }
 /** The terminal exposes only the same tool schema available to model entrants. */
 export function humanToolCatalogue() {

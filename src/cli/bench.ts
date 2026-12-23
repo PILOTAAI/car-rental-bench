@@ -25,12 +25,16 @@ import { providerFamilyTasks, verifyProviderFamilyPopulation } from '../pilot/pr
 import {
   type CandidatePopulation,
   type PrivateReviewPacket,
+  type ProtectedHumanAssignment,
+  type ProtectedHumanPlan,
   type ReviewedPopulation,
   type StageInput,
   createPrivateReviewPacket,
+  createProtectedHumanPlan,
   privateArtifactStore,
   runCandidateAuthorBaseline,
   runCandidatePopulation,
+  runProtectedHumanAssignment,
   runReviewedProtectedPopulation,
   stageCandidateCase,
   stagePublicDevelopmentPopulation,
@@ -38,6 +42,7 @@ import {
   validateReviewedCorpus,
   verifyCandidatePopulation,
   verifyPrivateReviewPacket,
+  verifyProtectedHumanPopulation,
   verifyReviewedPopulation,
 } from '../protected/corpus-store.js';
 import { RemoteEntrant, type RemoteEntrantManifest } from '../protected/remote-entrant.js';
@@ -206,6 +211,73 @@ async function main() {
       mode: 0o600,
     });
     print({ staged: true, reviewStatus: 'internal_unreviewed', officialQualified: false });
+    return;
+  }
+  if (
+    command === 'private-human-plan' ||
+    command === 'private-human-run' ||
+    command === 'private-human-verify'
+  ) {
+    const manifest = json(option('manifest')) as CorpusManifest;
+    const store = privateArtifactStore(option('evidence-dir'));
+    if (command === 'private-human-plan') {
+      if (!(await validateCandidateCorpus(manifest, store)).valid)
+        throw Error('private corpus preflight failed');
+      const plan = createProtectedHumanPlan(
+        manifest,
+        json(option('participants')) as string[],
+        Number(option('attempts', '5')),
+      );
+      writeFileSync(option('output'), `${JSON.stringify(plan)}\n`, { flag: 'wx', mode: 0o600 });
+      print({ assignments: plan.cells.length, digest: plan.digest, officialQualified: false });
+      return;
+    }
+    const plan = json(option('plan')) as ProtectedHumanPlan;
+    if (command === 'private-human-verify') {
+      const populationPath = resolve(option('population'));
+      const files = json(populationPath) as string[];
+      if (
+        !Array.isArray(files) ||
+        files.length !== plan.cells.length ||
+        !files.every((file) => typeof file === 'string')
+      )
+        throw Error('invalid protected human population index');
+      const result = await verifyProtectedHumanPopulation(
+        manifest,
+        store,
+        plan,
+        files.map(
+          (file) => json(resolve(dirname(populationPath), file)) as ProtectedHumanAssignment,
+        ),
+      );
+      print(result);
+      if (!result.verified) process.exitCode = 1;
+      return;
+    }
+    if (!process.stdin.isTTY || !process.argv.includes('--participant-consent-confirmed'))
+      throw Error('protected human run requires an interactive participant and confirmed consent');
+    const output = resolve(option('output'));
+    const fd = openSync(output, 'wx', 0o600);
+    const terminal = createInterface({ input: process.stdin, output: process.stderr });
+    try {
+      const result = await runProtectedHumanAssignment(
+        manifest,
+        store,
+        plan,
+        option('case'),
+        Number(option('attempt')),
+        option('participant-ref'),
+        async (view) => {
+          process.stderr.write(`${JSON.stringify(view, null, 2)}\n`);
+          return JSON.parse(await terminal.question('Action JSON or null: '));
+        },
+      );
+      writeFileSync(fd, `${JSON.stringify(result)}\n`);
+      print({ recorded: true, officialQualified: false });
+    } finally {
+      terminal.close();
+      closeSync(fd);
+    }
     return;
   }
   if (command === 'private-development-freeze') {
@@ -948,7 +1020,7 @@ async function main() {
     return;
   }
   throw Error(
-    'Use run, provider-task, provider-usage-verify, provider-family-plan, provider-family-verify, cloudflare-cost-verify, human-task, human-workload-verify, human-family-plan, human-family-verify, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, team-operations-run, team-operations-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, private-development-freeze, private-review-packet, private-review-packet-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
+    'Use run, provider-task, provider-usage-verify, provider-family-plan, provider-family-verify, cloudflare-cost-verify, human-task, human-workload-verify, human-family-plan, human-family-verify, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, team-operations-run, team-operations-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, private-human-plan, private-human-run, private-human-verify, private-development-freeze, private-review-packet, private-review-packet-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
   );
 }
 main().catch((error: unknown) => {

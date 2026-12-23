@@ -163,3 +163,20 @@ crb private-review-packet-verify --packet ./review-packet.json
 ```
 
 The confidential packet includes exact content-addressed scenario, verifier, provenance, source group, positive and negative control artifacts and the canonical signing payload for each case. It is created exclusively with file permissions `0600`. Verification reconstructs the exact artifact population, checks SHA-256 and replays all controls. Reviewers must use the pinned evaluator build, evaluate each business request, scenario realism, verifier and alternative legitimate behavior, metric mapping, adverse controls, unrelated effects, potential semantic overlap and provenance. They should return proposed corrections or an explicit approval per case; there is no approval for a failed review. Each approval signs the corresponding entry's exact payload with the appointed authority's own Ed25519 key. After recording the reviews in the manifest, use `private-reviewed-check` and the pinned authority roster to check distinct independent practitioner and research signatures, domain coverage, public and protected counts and all controls. A packet verification is a technical preflight and confers no official review status. Transfer the packet only through evaluator-controlled private storage to the appointed reviewers and exclude it from public releases.
+
+
+### Protected candidate human administration
+
+The evaluator can pre-register a confidential balanced opaque-participant roster for every protected candidate, then assign up to five distinct participants per case. The plan binds the complete private manifest digest and each planned case, attempt and participant. A genuine participant must interact with an evaluator-managed terminal after informed consent. The participant sees only the permitted tools, instructions, remaining resources and previous observation; there is no evaluator judge, control trace or final verdict shown during administration. Use a controlled terminal with no participant filesystem or shell access, and keep all evidence private.
+
+```sh
+crb private-human-plan --manifest ./review-manifest.json --evidence-dir ./evidence \
+  --participants ./participants.json --attempts 5 --output ./protected-human-plan.json
+crb private-human-run --manifest ./review-manifest.json --evidence-dir ./evidence \
+  --plan ./protected-human-plan.json --case CASE_ID --attempt 1 --participant-ref PARTICIPANT_REF \
+  --participant-consent-confirmed --output ./private-assignment.json
+crb private-human-verify --manifest ./review-manifest.json --evidence-dir ./evidence \
+  --plan ./protected-human-plan.json --population ./assignment-index.json
+```
+
+The assignment index is a JSON array of relative paths to every planned private result. The verifier reconciles the exact roster, independently replays each business attempt, verifies the interaction clock and trace binding, and reports pass^1, pass^5 (when five attempts are present), failed workload and time per attempted/successful case. The evidence remains candidate-tier until qualified by the independent evaluator, with genuine participants, reviewed scenarios, labor-cost records and signed official evidence.

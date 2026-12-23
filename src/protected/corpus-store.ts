@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { HumanTaskEntrant, verifyHumanObservationBinding } from '../operators/human-entrant.js';
 import {
   CORE_DOMAINS,
   type CorpusManifest,
@@ -25,12 +26,13 @@ import {
   referenceTaskOperator,
   runTask,
 } from '../tasks/development.js';
-import { replayTaskAttempt } from '../tasks/evaluation.js';
+import { passK, replayTaskAttempt } from '../tasks/evaluation.js';
 import {
   type ProtectedAttempt,
   type ProtectedEntrant,
   type ProtectedScenario,
   type ProtectedVerifier,
+  type ProtectedView,
   preflightProtectedCase,
   replayProtectedCase,
   runProtectedCase,
@@ -471,6 +473,144 @@ export async function validateReviewedCorpus(
     protectedCases: result.cases.length,
   };
 }
+export function createProtectedHumanPlan(
+  manifest: CorpusManifest,
+  participants: readonly string[],
+  attempts: number,
+) {
+  const tasks = manifest.tasks.filter((task) => task.split === 'protected');
+  if (
+    !tasks.length ||
+    new Set(tasks.map((task) => task.id)).size !== tasks.length ||
+    !Array.isArray(participants) ||
+    !participants.length ||
+    participants.length > tasks.length + attempts - 1 ||
+    new Set(participants).size !== participants.length ||
+    !participants.every((p) => typeof p === 'string' && /^[a-zA-Z0-9_-]{8,80}$/.test(p)) ||
+    !Number.isSafeInteger(attempts) ||
+    attempts < 1 ||
+    attempts > 5 ||
+    attempts > participants.length
+  )
+    throw Error('invalid protected human roster or attempts');
+  const cells = Array.from({ length: attempts }, (_, round) =>
+    tasks.map((task, index) => ({
+      caseId: task.id,
+      attempt: round + 1,
+      participantRef: participants[(index + round) % participants.length] as string,
+    })),
+  ).flat();
+  const plan = {
+    schemaVersion: 1 as const,
+    corpusDigest: hash(Buffer.from(canonicalise(manifest))),
+    participants: [...participants],
+    attemptsPerCase: attempts,
+    cells,
+    officialQualified: false as const,
+  };
+  return { ...plan, digest: hash(Buffer.from(canonicalise(plan))) };
+}
+export type ProtectedHumanPlan = ReturnType<typeof createProtectedHumanPlan>;
+function checkHumanPlan(manifest: CorpusManifest, plan: ProtectedHumanPlan) {
+  if (
+    canonicalise(plan) !==
+    canonicalise(createProtectedHumanPlan(manifest, plan.participants, plan.attemptsPerCase))
+  )
+    throw Error('invalid protected human population plan');
+}
+export async function runProtectedHumanAssignment(
+  manifest: CorpusManifest,
+  store: PrivateArtifactStore,
+  plan: ProtectedHumanPlan,
+  caseId: string,
+  attempt: number,
+  participantRef: string,
+  readAction: (view: ProtectedView) => Promise<unknown>,
+) {
+  checkHumanPlan(manifest, plan);
+  if (
+    !plan.cells.some(
+      (c) => c.caseId === caseId && c.attempt === attempt && c.participantRef === participantRef,
+    )
+  )
+    throw Error('incorrect protected human assignment');
+  const loaded = await loadCases(manifest, store);
+  const item = loaded.cases.find((c) => c.descriptor.id === caseId);
+  if (loaded.issues.length || !item) throw Error('protected human corpus failed preflight');
+  const human = new HumanTaskEntrant<ProtectedView>(participantRef, readAction);
+  const record = await runProtectedCase(item.scenario, item.verifier, human, attempt);
+  const workload = human.observation(record.digest);
+  return { record, workload };
+}
+export type ProtectedHumanAssignment = Awaited<ReturnType<typeof runProtectedHumanAssignment>>;
+export async function verifyProtectedHumanPopulation(
+  manifest: CorpusManifest,
+  store: PrivateArtifactStore,
+  plan: ProtectedHumanPlan,
+  records: readonly ProtectedHumanAssignment[],
+) {
+  try {
+    checkHumanPlan(manifest, plan);
+    const loaded = await loadCases(manifest, store);
+    if (loaded.issues.length || !Array.isArray(records) || records.length !== plan.cells.length)
+      throw Error('incomplete protected human evidence');
+    const byCase = new Map(loaded.cases.map((c) => [c.descriptor.id, { item: c, passed: 0 }]));
+    const expected = new Map(plan.cells.map((c) => [canonicalise([c.caseId, c.attempt]), c]));
+    let passes = 0;
+    let interactionMs = 0;
+    let failedInteractionMs = 0;
+    let failures = 0;
+    const observations: string[] = [];
+    for (const { record, workload } of records) {
+      const key = canonicalise([record.caseId, record.attempt]);
+      const cell = expected.get(key);
+      const entry = byCase.get(record.caseId);
+      if (!cell || !entry || cell.participantRef !== workload.participantRef)
+        throw Error('duplicate or incorrect protected human assignment');
+      const binding = verifyHumanObservationBinding(record, workload);
+      if (
+        !binding.verified ||
+        binding.interactionMs === undefined ||
+        !(await replayProtectedCase(entry.item.scenario, entry.item.verifier, record)).verified
+      )
+        throw Error('protected human task or workload mismatch');
+      expected.delete(key);
+      entry.passed += Number(record.pass);
+      passes += Number(record.pass);
+      interactionMs += binding.interactionMs;
+      if (!record.pass) failedInteractionMs += binding.interactionMs;
+      if (record.status === 'entrant_error') failures++;
+      observations.push(workload.observationDigest);
+    }
+    if (expected.size || !Number.isSafeInteger(interactionMs))
+      throw Error('invalid population totals');
+    return {
+      verified: true,
+      officialQualified: false,
+      evidenceTier: 'protected_candidate',
+      candidateCases: loaded.cases.length,
+      attempted: records.length,
+      passes,
+      pass1: passes / records.length,
+      pass5:
+        plan.attemptsPerCase === 5
+          ? [...byCase.values()].reduce((sum, row) => sum + (passK(row.passed, 5, 5) ?? 0), 0) /
+            byCase.size
+          : null,
+      interactionMs,
+      failedInteractionMs,
+      entrantErrors: failures,
+      interactionMsPerAttempt: interactionMs / records.length,
+      interactionMsPerSuccessfulTask: passes ? interactionMs / passes : null,
+      populationDigest: hash(
+        Buffer.from(canonicalise({ plan: plan.digest, observations: observations.sort() })),
+      ),
+    };
+  } catch {
+    return { verified: false, officialQualified: false };
+  }
+}
+
 /** Internal private pilot. Every attempt starts a fresh contestant and replays locally against the private judge. */
 export async function runCandidatePopulation(
   manifest: CorpusManifest,
