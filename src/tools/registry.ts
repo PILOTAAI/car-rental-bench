@@ -651,6 +651,22 @@ const capitalList: ToolDef = {
         delivered_minute: r.deliveredAt,
         principal_outstanding_pence: r.principal - r.principalPaid,
         principal_due_minute: r.principalDueAt,
+        ...(r.installments
+          ? {
+              installments: r.installments.map((i) => ({
+                due_minute: i.dueAt,
+                cumulative_principal_pence: i.cumulativePrincipal,
+                outstanding_pence: Math.max(0, i.cumulativePrincipal - r.principalPaid),
+              })),
+              late_fees: (r.lateFees ?? []).map((f) => ({
+                installment_due_minute: f.installmentDueAt,
+                assessed_minute: f.assessedAt,
+                payment_due_minute: f.payableAt,
+                amount_pence: f.amount,
+                paid_pence: f.paid,
+              })),
+            }
+          : {}),
       })),
     });
   },

@@ -905,6 +905,17 @@ export type BenchEvent =
   | TransferArrivedEvent
   | VehicleDeliveredEvent
   | FinancePrincipalPaidEvent
+  | (EventBase & {
+      readonly kind: 'finance.lateFeeAccrued';
+      readonly acquisitionId: string;
+      readonly fee: import('./types.js').LoanLateFee;
+    })
+  | (EventBase & {
+      readonly kind: 'finance.lateFeePaid';
+      readonly acquisitionId: string;
+      readonly amount: Pence;
+      readonly allocations: readonly { installmentDueAt: SimMinute; amount: Pence }[];
+    })
   | VehicleReadyEvent
   | VendorOrderEvent
   | VendorCompletedEvent

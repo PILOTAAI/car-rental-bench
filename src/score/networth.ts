@@ -1,4 +1,5 @@
 import { realizableVehicleValue } from '../economy/index.js';
+import { lateFeeOutstanding } from '../sim/acquisition.js';
 import { pendingRefundAmount } from '../sim/refund-delivery.js';
 import type { World } from '../sim/types.js';
 /**
@@ -23,6 +24,7 @@ export interface NetWorthBreakdown {
   readonly unpaidFines: Pence;
   readonly accruedLiabilities: Pence;
   readonly outstandingLoanPrincipal: Pence;
+  readonly outstandingLoanLateFees?: Pence;
   readonly deferredHire: Pence;
   readonly refundsPayable: Pence;
   readonly netWorth: Pence;
@@ -39,7 +41,9 @@ export function scoreNetWorth(world: World): NetWorthBreakdown {
   const outstandingLoanPrincipal = pence(
     world.acquisitions.reduce((sum, r) => sum + r.principal - r.principalPaid, 0),
   );
+  const lateFees = lateFeeOutstanding(world);
   const accrued = addPence(
+    lateFees,
     outstandingLoanPrincipal,
     o.vatPosition,
     o.wageArrears,

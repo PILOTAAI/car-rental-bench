@@ -324,6 +324,7 @@ export function buildWorld(seed: number, config: BenchConfig): World {
     ...(config.refundDeliveryProfile
       ? { refundDeliveryProfile: config.refundDeliveryProfile, refundTransfers: [] }
       : {}),
+    ...(config.financeProfile ? { financeProfile: config.financeProfile } : {}),
     ...(config.holdProfile ? { holdProfile: config.holdProfile, reservationHolds: [] } : {}),
     ...(config.tariffProfile ? { tariffProfile: config.tariffProfile } : {}),
     ...(config.amendmentProfile === 'hourly' ? { amendmentProfile: config.amendmentProfile } : {}),

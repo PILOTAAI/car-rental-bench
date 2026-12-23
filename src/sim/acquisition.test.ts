@@ -9,8 +9,11 @@ import { simMinute, tradingOpen } from '../util/time.js';
 import { SPRINT } from './config.js';
 import { Sim } from './sim.js';
 
-function fixture() {
-  const sim = new Sim(23, SPRINT);
+function fixture(installments = false) {
+  const sim = new Sim(23, {
+    ...SPRINT,
+    ...(installments ? { financeProfile: 'installments' as const } : {}),
+  });
   const initial = sim.world;
   sim.advanceTo(tradingOpen(0));
   const call = (name: string, args: Record<string, unknown>) =>
@@ -207,4 +210,153 @@ describe('capital procurement', () => {
     ).toBe(false);
     expect(c.sim.world.acquisitions).toHaveLength(0);
   });
+});
+
+it('amortizes fixed-fee financed principal, accrues one charge for a missed installment and reconciles late payments', () => {
+  const { sim, initial, call, offer } = fixture(true);
+  expect(
+    call('vehicle.acquire', {
+      offer_id: offer.id,
+      payment_terms: 'finance',
+      accepted_price_pence: offer.price,
+    }).ok,
+  ).toBe(true);
+  const loan = sim.world.acquisitions[0];
+  if (!loan) throw Error('missing loan');
+  expect(loan.installments).toHaveLength(2);
+  const first = loan.installments?.[0];
+  const last = loan.installments?.[1];
+  if (!first || !last) throw Error('missing installments');
+  expect(last.cumulativePrincipal).toBe(loan.principal);
+  const initialWorth = scoreNetWorth(sim.world).netWorth;
+  const half = first.cumulativePrincipal;
+  const partial = half - 5000;
+  expect(
+    call('finance.repayPrincipal', { acquisition_id: loan.id, amount_pence: partial }).ok,
+  ).toBe(true);
+  expect(scoreNetWorth(sim.world).netWorth).toBe(initialWorth);
+  sim.advanceTo(first.dueAt);
+  expect(sim.world.acquisitions[0]?.lateFees).toEqual([]);
+  const dueMetric = () =>
+    measureOperations(initial, sim.world, sim.log, sim.now).find((m) => m.metricId === 'FIN05');
+  expect(dueMetric()?.details).toMatchObject({
+    principalDue: half,
+    overduePrincipal: 5000,
+    principalPaidOnTime: 0,
+  });
+  sim.advanceTo(simMinute(first.dueAt + 1));
+  expect(sim.world.acquisitions[0]?.lateFees).toMatchObject([
+    { amount: 50, paid: 0, installmentDueAt: first.dueAt },
+  ]);
+  expect(scoreNetWorth(sim.world).netWorth).toBeLessThan(initialWorth);
+  const afterFee = scoreNetWorth(sim.world).netWorth;
+  sim.advanceTo(simMinute(first.dueAt + 2));
+  expect(sim.world.acquisitions[0]?.lateFees).toHaveLength(1);
+  sim.minutesLeftToday = 600;
+  expect(
+    call('finance.repayPrincipal', {
+      acquisition_id: loan.id,
+      amount_pence: loan.principal - partial,
+    }).ok,
+  ).toBe(true);
+  expect(call('vehicle.sell', { vehicle_id: loan.vehicleId }).ok).toBe(false);
+  expect(call('finance.payLateFee', { acquisition_id: loan.id, amount_pence: 51 }).ok).toBe(false);
+  expect(call('finance.payLateFee', { acquisition_id: loan.id, amount_pence: 25 }).ok).toBe(true);
+  expect(call('finance.payLateFee', { acquisition_id: loan.id, amount_pence: 25 }).ok).toBe(true);
+  expect(scoreNetWorth(sim.world).netWorth).toBe(afterFee);
+  expect(call('finance.payLateFee', { acquisition_id: loan.id, amount_pence: 1 }).ok).toBe(false);
+  sim.advanceTo(simMinute(last.dueAt + 1));
+  expect(sim.world.acquisitions[0]?.lateFees).toHaveLength(1);
+  expect(dueMetric()?.details).toMatchObject({
+    principalDue: loan.principal,
+    overduePrincipal: 0,
+    principalPaidOnTime: loan.principal - half,
+    lateFeesOutstanding: 0,
+  });
+  expect(financialFindings(initial, sim.world, sim.log)).toEqual([]);
+});
+
+it('replays a financed asset with installment delinquency and a late fee settlement across the full runner', async () => {
+  let bought = false;
+  let settled = false;
+  let fee = false;
+  const bundle = await makeBundle({
+    seed: 23,
+    config: { ...SPRINT, horizonDays: 20, financeProfile: 'installments' },
+    attempt: 1,
+    operator: {
+      id: 'installment-control',
+      act(view) {
+        if (!bought) {
+          bought = true;
+          return {
+            tool: 'vehicle.acquire',
+            args: { offer_id: 'capital-1', payment_terms: 'finance', accepted_price_pence: 400000 },
+          };
+        }
+        if (view.day === 8 && !settled) {
+          settled = true;
+          return {
+            tool: 'finance.repayPrincipal',
+            args: { acquisition_id: 'acquisition-1', amount_pence: 300000 },
+          };
+        }
+        if (view.day === 8 && !fee) {
+          fee = true;
+          return {
+            tool: 'finance.payLateFee',
+            args: { acquisition_id: 'acquisition-1', amount_pence: 1500 },
+          };
+        }
+        return null;
+      },
+    },
+  });
+  expect(bundle.finalWorld.acquisitions[0]).toMatchObject({
+    principalPaid: 300000,
+    lateFees: [{ amount: 1500, paid: 1500 }],
+  });
+  expect(bundle.report.metrics.find((m) => m.metricId === 'FIN05')?.details).toMatchObject({
+    dueInstallments: 2,
+    timelyInstallments: 1,
+    lateFeesOutstanding: 0,
+  });
+  expect((await replayBundle(bundle)).verified).toBe(true);
+});
+
+it('does not charge at the exact installment deadline and detects forged fee evidence', () => {
+  const { sim, initial, call, offer } = fixture(true);
+  expect(
+    call('vehicle.acquire', {
+      offer_id: offer.id,
+      payment_terms: 'finance',
+      accepted_price_pence: offer.price,
+    }).ok,
+  ).toBe(true);
+  const loan = sim.world.acquisitions[0];
+  const first = loan?.installments?.[0];
+  const last = loan?.installments?.[1];
+  if (!loan || !first || !last) throw Error('missing installments');
+  sim.advanceTo(first.dueAt);
+  sim.minutesLeftToday = 600;
+  expect(
+    call('finance.repayPrincipal', {
+      acquisition_id: loan.id,
+      amount_pence: first.cumulativePrincipal,
+    }).ok,
+  ).toBe(true);
+  expect(sim.world.acquisitions[0]?.lateFees).toEqual([]);
+  sim.advanceTo(simMinute(last.dueAt + 1));
+  const fee = sim.world.acquisitions[0]?.lateFees?.[0];
+  if (!fee) throw Error('missing fee');
+  expect(fee.amount).toBe(Math.ceil((loan.principal - first.cumulativePrincipal) / 100));
+  expect(financialFindings(initial, sim.world, sim.log)).toEqual([]);
+  const altered = sim.log.map((e) =>
+    e.kind === 'finance.lateFeeAccrued'
+      ? { ...e, fee: { ...e.fee, amount: pence(e.fee.amount + 1) } }
+      : e,
+  );
+  expect(
+    financialFindings(initial, sim.world, altered).some((i) => i.startsWith('capital_late_fee:')),
+  ).toBe(true);
 });
