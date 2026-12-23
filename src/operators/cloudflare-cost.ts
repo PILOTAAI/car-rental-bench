@@ -29,6 +29,118 @@ function usd(value: bigint): string {
   const fraction = digits.slice(-12).replace(/0+$/, '');
   return `${digits.slice(0, -12)}${fraction ? `.${fraction}` : ''}`;
 }
+interface CostTotals {
+  model: string;
+  declaredModelIdentifiers: Set<string>;
+  returnedModelIdentifiers: Set<string>;
+  servingProviders: Set<string>;
+  attempts: number;
+  identityValidatedAttempts: number;
+  taskAttempts: number;
+  successfulTasks: number;
+  operationsAttempts: number;
+  completedOperations: number;
+  requests: number;
+  inputTokens: number;
+  cachedInputTokens: number;
+  cacheCreationInputTokens: number;
+  outputTokens: number;
+  estimatedMicroUsd: number;
+  cost: bigint;
+  taskCost: bigint;
+  operationsCost: bigint;
+  failedCost: bigint;
+}
+function newCostTotals(model: string): CostTotals {
+  return {
+    model,
+    declaredModelIdentifiers: new Set(),
+    returnedModelIdentifiers: new Set(),
+    servingProviders: new Set(),
+    attempts: 0,
+    identityValidatedAttempts: 0,
+    taskAttempts: 0,
+    successfulTasks: 0,
+    operationsAttempts: 0,
+    completedOperations: 0,
+    requests: 0,
+    inputTokens: 0,
+    cachedInputTokens: 0,
+    cacheCreationInputTokens: 0,
+    outputTokens: 0,
+    estimatedMicroUsd: 0,
+    cost: 0n,
+    taskCost: 0n,
+    operationsCost: 0n,
+    failedCost: 0n,
+  };
+}
+function addAttempt(
+  group: CostTotals,
+  bundle: EvidencePair['bundle'],
+  observation: Observation,
+  verified: boolean,
+  cost: bigint,
+  servingProviders: ReadonlySet<string>,
+) {
+  group.attempts++;
+  if (verified) group.identityValidatedAttempts++;
+  group.declaredModelIdentifiers.add(observation.model);
+  for (const request of observation.providerRequests)
+    group.returnedModelIdentifiers.add(request.modelRevision);
+  for (const provider of servingProviders) group.servingProviders.add(provider);
+  for (const key of [
+    'requests',
+    'inputTokens',
+    'cachedInputTokens',
+    'cacheCreationInputTokens',
+    'outputTokens',
+    'estimatedMicroUsd',
+  ] as const) {
+    group[key] += observation[key];
+    if (!Number.isSafeInteger(group[key])) throw Error('model cost aggregate overflow');
+  }
+  group.cost += cost;
+  const task = 'taskId' in bundle;
+  const successful = verified && (task ? bundle.pass : bundle.report.stoppedReason === 'horizon');
+  if (task) {
+    group.taskAttempts++;
+    group.taskCost += cost;
+    if (successful) group.successfulTasks++;
+  } else {
+    group.operationsAttempts++;
+    group.operationsCost += cost;
+    if (successful) group.completedOperations++;
+  }
+  if (!successful) group.failedCost += cost;
+}
+const averageUsd = (sum: bigint, n: number) =>
+  n ? usd((sum + BigInt(Math.floor(n / 2))) / BigInt(n)) : null;
+function summarizeCost(group: CostTotals) {
+  const {
+    cost,
+    taskCost,
+    operationsCost,
+    failedCost,
+    declaredModelIdentifiers,
+    returnedModelIdentifiers,
+    servingProviders,
+    ...counts
+  } = group;
+  return {
+    ...counts,
+    declaredModelIdentifiers: [...declaredModelIdentifiers].sort(),
+    returnedModelIdentifiers: [...returnedModelIdentifiers].sort(),
+    servingProviders: [...servingProviders].sort(),
+    gatewayCostUsd: usd(cost),
+    taskCostUsd: usd(taskCost),
+    operationsCostUsd: usd(operationsCost),
+    failedOrRejectedCostUsd: usd(failedCost),
+    costPerAttemptUsd: averageUsd(cost, group.attempts),
+    costPerSuccessfulTaskUsd: averageUsd(taskCost, group.successfulTasks),
+    costPerCompletedOperationsUsd: averageUsd(operationsCost, group.completedOperations),
+  };
+}
 const digest = (v: unknown) => createHash('sha256').update(canonicalise(v)).digest('hex');
 /** Match independently exported Unified Billing log rows to replayed, metered development attempts, including rejected model revisions. */
 export async function verifyCloudflareCost(pairs: readonly EvidencePair[], logs: unknown) {
@@ -48,6 +160,11 @@ export async function verifyCloudflareCost(pairs: readonly EvidencePair[], logs:
     let estimates = 0;
     let count = 0;
     let validatedRuns = 0;
+    const byModel = new Map<string, CostTotals>();
+    const byEntrant = new Map<
+      string,
+      { entrantId: string; entrantDigest: string; totals: CostTotals }
+    >();
     for (const { bundle, usage } of pairs) {
       const verified = await verifyProviderObservation(bundle, usage);
       if (!verified.meteringVerified || runs.has(bundle.digest))
@@ -57,6 +174,9 @@ export async function verifyCloudflareCost(pairs: readonly EvidencePair[], logs:
       const observation = usage as Observation;
       const manifest = observation.manifest;
       if (manifest.provider !== 'cloudflare') throw Error('non-Cloudflare observation');
+      const model = manifest.requestedModel ?? manifest.model;
+      let attemptCost = 0n;
+      const servingProviders = new Set<string>();
       for (const request of observation.providerRequests) {
         const log = byRequest.get(request.requestId);
         if (!log) throw Error('missing or duplicate matched request');
@@ -66,7 +186,6 @@ export async function verifyCloudflareCost(pairs: readonly EvidencePair[], logs:
         const sent = record(source.request);
         const response = record(source.response);
         const tokens = record(response.usage);
-        const model = manifest.requestedModel ?? manifest.model;
         if (
           metadata.account !== manifest.cloudflareAccountId ||
           source.gateway_id !== manifest.cloudflareGatewayId ||
@@ -88,9 +207,35 @@ export async function verifyCloudflareCost(pairs: readonly EvidencePair[], logs:
         if ((cost + 999999n) / 1000000n !== BigInt(request.estimatedMicroUsd))
           throw Error('gateway cost differs from observed per-request estimate');
         total += cost;
+        attemptCost += cost;
+        servingProviders.add(response.provider);
         estimates += request.estimatedMicroUsd;
         count++;
       }
+      let totals = byModel.get(model);
+      if (!totals) {
+        totals = newCostTotals(model);
+        byModel.set(model, totals);
+      }
+      addAttempt(totals, bundle, observation, verified.verified, attemptCost, servingProviders);
+      const identity = canonicalise([manifest.id, observation.entrantDigest]);
+      let entrant = byEntrant.get(identity);
+      if (!entrant) {
+        entrant = {
+          entrantId: manifest.id,
+          entrantDigest: observation.entrantDigest,
+          totals: newCostTotals(model),
+        };
+        byEntrant.set(identity, entrant);
+      }
+      addAttempt(
+        entrant.totals,
+        bundle,
+        observation,
+        verified.verified,
+        attemptCost,
+        servingProviders,
+      );
     }
     if (byRequest.size || !Number.isSafeInteger(estimates))
       throw Error('extra gateway request or aggregate overflow');
@@ -103,6 +248,11 @@ export async function verifyCloudflareCost(pairs: readonly EvidencePair[], logs:
       rejectedModelRuns: runs.size - validatedRuns,
       gatewayCostUsd: usd(total),
       estimatedMicroUsd: estimates,
+      byModel: [...byModel.values()].map(summarizeCost),
+      byEntrant: [...byEntrant.values()].map(({ totals, ...identity }) => ({
+        ...identity,
+        ...summarizeCost(totals),
+      })),
       gatewayExportDigest: digest(logs),
       populationDigest: digest(
         pairs.map((p) => ({

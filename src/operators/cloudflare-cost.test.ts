@@ -73,6 +73,19 @@ describe('Cloudflare Unified Billing cost evidence', () => {
       validatedRuns: 1,
       gatewayCostUsd: '0.0000072',
       estimatedMicroUsd: 8,
+      byModel: [
+        {
+          model: 'catalog-model',
+          attempts: 1,
+          taskAttempts: 1,
+          successfulTasks: 0,
+          gatewayCostUsd: '0.0000072',
+          costPerAttemptUsd: '0.0000072',
+          costPerSuccessfulTaskUsd: null,
+          failedOrRejectedCostUsd: '0.0000072',
+        },
+      ],
+      byEntrant: [{ entrantId: 'model-control', gatewayCostUsd: '0.0000072' }],
     });
     expect((await verifyCloudflareCost([pair], [log, log])).verified).toBe(false);
     expect((await verifyCloudflareCost([pair, pair], [log])).verified).toBe(false);

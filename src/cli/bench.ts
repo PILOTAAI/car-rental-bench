@@ -145,6 +145,31 @@ function configuredProviderEntrant() {
     process.env[keyEnv],
   );
 }
+function providerUsageSummary(observation: ReturnType<ProviderEntrant['observation']>) {
+  const {
+    provider,
+    model,
+    requests,
+    unconfirmedRequests,
+    inputTokens,
+    cachedInputTokens,
+    cacheCreationInputTokens,
+    outputTokens,
+    estimatedMicroUsd,
+  } = observation;
+  return {
+    provider,
+    model,
+    requests,
+    unconfirmedRequests,
+    inputTokens,
+    cachedInputTokens,
+    cacheCreationInputTokens,
+    outputTokens,
+    estimatedMicroUsd,
+    estimatedCostUsd: estimatedMicroUsd / 1000000,
+  };
+}
 async function main() {
   const command = process.argv[2];
   if (
@@ -440,6 +465,7 @@ async function main() {
         pass: record.pass,
         path: output,
         usage,
+        observedProviderUsage: providerUsageSummary(provider.observation(record.digest)),
         evidenceTier: 'development',
         officialQualified: false,
       });
@@ -673,11 +699,7 @@ async function main() {
         ...(provider
           ? {
               providerUsageOutput: option('provider-usage-output'),
-              observedProviderUsage: {
-                requests: provider.observation(bundle.digest).requests,
-                unconfirmedRequests: provider.observation(bundle.digest).unconfirmedRequests,
-                estimatedMicroUsd: provider.observation(bundle.digest).estimatedMicroUsd,
-              },
+              observedProviderUsage: providerUsageSummary(provider.observation(bundle.digest)),
             }
           : {}),
       });

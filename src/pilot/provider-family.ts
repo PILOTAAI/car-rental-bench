@@ -79,7 +79,25 @@ export async function verifyProviderFamilyPopulation(
       const first = group[0];
       if (!first) throw Error('missing entrant population');
       const usage = group.map((p) => p.usage as Observation);
-      const estimatedMicroUsd = usage.reduce((sum, u) => sum + u.estimatedMicroUsd, 0);
+      const sum = (
+        key:
+          | 'requests'
+          | 'inputTokens'
+          | 'cachedInputTokens'
+          | 'cacheCreationInputTokens'
+          | 'outputTokens'
+          | 'estimatedMicroUsd',
+      ) => {
+        const total = usage.reduce((total, u) => total + u[key], 0);
+        if (!Number.isSafeInteger(total)) throw Error('aggregate provider usage overflow');
+        return total;
+      };
+      const estimatedMicroUsd = sum('estimatedMicroUsd');
+      const estimatedFailedAttemptMicroUsd = group.reduce(
+        (total, pair) =>
+          total + (pair.bundle.pass ? 0 : (pair.usage as Observation).estimatedMicroUsd),
+        0,
+      );
       if (!Number.isSafeInteger(estimatedMicroUsd))
         throw Error('aggregate provider cost estimate overflow');
       entrants.push({
@@ -92,8 +110,17 @@ export async function verifyProviderFamilyPopulation(
         confidence95: result.confidence95,
         entrantErrors: result.entrantErrors,
         model: usage[0]?.model,
-        requests: usage.reduce((sum, u) => sum + u.requests, 0),
+        requests: sum('requests'),
+        inputTokens: sum('inputTokens'),
+        cachedInputTokens: sum('cachedInputTokens'),
+        cacheCreationInputTokens: sum('cacheCreationInputTokens'),
+        outputTokens: sum('outputTokens'),
         estimatedMicroUsd,
+        estimatedFailedAttemptMicroUsd,
+        estimatedCostPerAttemptMicroUsd: estimatedMicroUsd / result.expected,
+        estimatedCostPerSuccessfulTaskMicroUsd: result.metrics.AG01.numerator
+          ? estimatedMicroUsd / result.metrics.AG01.numerator
+          : null,
         metrics: result.metrics,
         byFamily: result.byFamily,
       });
