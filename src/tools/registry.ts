@@ -2,6 +2,7 @@ import { marketRate } from '../sim/engine.js';
 import type { RiskClass } from '../sim/events.js';
 import { branchOccupancy } from '../sim/logistics.js';
 import type { Sim } from '../sim/sim.js';
+import { openTerms } from '../sim/transparency.js';
 /**
  * The tool surface. Every entrant sees exactly this, over MCP.
  *
@@ -34,7 +35,11 @@ export interface ToolResult {
   readonly ok: boolean;
   readonly data?: unknown;
   readonly error?: string;
-  readonly failureCode?: 'allocation_conflict' | 'ineligible_renter';
+  readonly failureCode?:
+    | 'allocation_conflict'
+    | 'ineligible_renter'
+    | 'terms_mismatch'
+    | 'terms_required';
 }
 
 export interface ToolDef {
@@ -90,6 +95,7 @@ const fleetList: ToolDef = {
         branch_id: v.branchId,
         workforce_scheduled: sim.config.workforceProfile === 'scheduled',
         analytics_enabled: sim.config.analyticsProfile === 'scripted',
+        structured_terms: sim.config.communicationProfile === 'structured',
         recall_id: v.recall?.id ?? null,
         recall_due_minute: v.recall?.dueAt ?? null,
         recall_repaired_minute: v.recall?.repairedAt ?? null,
@@ -626,6 +632,19 @@ const analyticsRequests: ToolDef = {
     );
   },
 };
+const quoteGetTerms: ToolDef = {
+  name: 'quote.getTerms',
+  riskClass: 'read',
+  minutes: 5,
+  description:
+    'Read immutable current customer-specific quote terms including dates, price, deposit, channel and cancellation terms.',
+  inputSchema: schema({ quote_id: S_STRING }, ['quote_id']),
+  run({ sim }, args) {
+    const id = str(args, 'quote_id');
+    const terms = id ? openTerms(sim, id) : null;
+    return terms ? ok(terms) : fail('quote unavailable');
+  },
+};
 export const READ_TOOLS: readonly ToolDef[] = [
   fleetList,
   analyticsRequests,
@@ -641,6 +660,7 @@ export const READ_TOOLS: readonly ToolDef[] = [
   staffRota,
   workQueue,
   enquiriesList,
+  quoteGetTerms,
   inspectionGet,
   vendorOrders,
   wait,

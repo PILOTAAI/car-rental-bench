@@ -17,6 +17,7 @@ import { scoreNetWorth } from './networth.js';
 import { payrollFindings } from './payroll-integrity.js';
 import { riskFindings, riskMetrics } from './risk-decisions.js';
 import { safetyFindings } from './safety-integrity.js';
+import { transparencyFindings, transparencyMetrics } from './transparency-integrity.js';
 import {
   type ClassTime,
   type UnitEconomicsClass,
@@ -227,6 +228,35 @@ export function measureOperations(
       {
         scope:
           'earliest due eligible fleet maintenance priority, actual selected garage receipt within deadline; wider optimization and alternative planning scenarios pending',
+      },
+    );
+  }
+  const transparency = transparencyMetrics(world, events, windowEnd);
+  const transparencyIssues = transparencyFindings(initial, world, events);
+  if (initial.communicationProfile === 'basic') {
+    unavailable('CX03', 'Structured customer disclosure profile not active');
+    unavailable('CX04', 'Explicit scripted feedback profile not active');
+  } else if (transparencyIssues.length > 0) {
+    unavailable('CX03', 'Disclosure or customer feedback evidence mismatch');
+    unavailable('CX04', 'Disclosure or customer feedback evidence mismatch');
+  } else {
+    put('CX03', 'fraction', transparency.correct, transparency.eligible, transparency.evidence, {
+      incorrectTermsAttempts: transparency.incorrectTermsAttempts,
+      termsRequiredAttempts: transparency.termsRequiredAttempts,
+      confirmedWithoutTerms: transparency.confirmedWithoutTerms,
+      scope:
+        'verified structured terms sent to the bound customer and channel before commitment; free-text semantic review pending',
+    });
+    put(
+      'CX04',
+      'scripted rating out of five',
+      transparency.totalRating,
+      transparency.feedbackCount,
+      transparency.evidence,
+      {
+        ...transparency.ratingDistribution,
+        scope:
+          'explicit simulated counterparty feedback after settlement deadlines; independent human customer ratings are separate',
       },
     );
   }

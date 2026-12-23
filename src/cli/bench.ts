@@ -149,6 +149,9 @@ async function main() {
       if (!external && !['reference', 'trivial'].includes(entrant))
         throw Error('unknown scripted entrant');
       const paymentProfile = option('payment-profile', 'instant');
+      const communicationProfile = option('communication-profile', 'basic');
+      if (communicationProfile !== 'basic' && communicationProfile !== 'structured')
+        throw Error('unknown communication profile');
       const analyticsProfile = option('analytics-profile', 'basic');
       if (analyticsProfile !== 'basic' && analyticsProfile !== 'scripted')
         throw Error('unknown analytics profile');
@@ -170,6 +173,7 @@ async function main() {
           safetyProfile: safetyProfile,
           workforceProfile,
           analyticsProfile,
+          communicationProfile,
           staffCount: Number(option('staff-count', '2')),
         },
         operator:

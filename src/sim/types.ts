@@ -521,10 +521,42 @@ export interface AnalyticsRequest {
   readonly plan: AnalyticsPlan | null;
   readonly actualDemand: number | null;
 }
+export interface QuoteTerms {
+  readonly quote_id: string;
+  readonly recipient_id: string;
+  readonly channel: string;
+  readonly vehicle_class: string;
+  readonly pickup_branch_id: string;
+  readonly start_minute: number;
+  readonly end_minute: number;
+  readonly daily_rate_pence: number;
+  readonly daily_surcharge_pence: number;
+  readonly hire_total_pence: number;
+  readonly deposit_pence: number;
+  readonly currency: 'GBP';
+  readonly cancellation_policy: string;
+  readonly fee_schedule: string;
+}
+export interface TermsDisclosure {
+  readonly id: string;
+  readonly terms: QuoteTerms;
+  readonly at: SimMinute;
+}
+export interface CustomerFeedback {
+  readonly bookingId: string;
+  readonly renterId: string;
+  readonly at: SimMinute;
+  readonly source: 'scripted_counterparty';
+  readonly rating: 1 | 2 | 3 | 4 | 5;
+  readonly reason: 'fulfilled_settled' | 'cancelled_settled' | 'unsettled';
+}
 export interface World {
   readonly seed: number;
   readonly analyticsProfile: 'basic' | 'scripted';
   readonly analytics: readonly AnalyticsRequest[];
+  readonly communicationProfile: 'basic' | 'structured';
+  readonly disclosures: readonly TermsDisclosure[];
+  readonly feedback: readonly CustomerFeedback[];
   readonly now: SimMinute;
   readonly horizonDays: number;
   readonly turnaroundBufferMinutes: number;

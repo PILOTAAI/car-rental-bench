@@ -13,6 +13,7 @@ import { nextPayrollDeadline, processPayroll } from './payroll.js';
 import { processPhysicalWork, requestCleaning, reserveHandover } from './physical-work.js';
 import { vehicleReadinessFailure } from './readiness.js';
 import type { Sim } from './sim.js';
+import { feedbackDeadline, processFeedback } from './transparency.js';
 import type { Booking, Vehicle } from './types.js';
 import { processVehicleSafety } from './vehicle-safety.js';
 import { completeServices } from './vendors.js';
@@ -245,6 +246,7 @@ export function processLifecycle(sim: Sim): void {
     ),
   };
   processCustomerEvents(sim);
+  processFeedback(sim);
 }
 
 /** Find the next authoritative due event instead of moving the world directly to the end of the day. */
@@ -258,6 +260,11 @@ export function advanceLifecycle(sim: Sim, target: SimMinute): void {
       if (at > sim.now && at < next) next = at;
     };
     consider(nextPayrollDeadline(sim));
+    if (sim.config.communicationProfile === 'structured')
+      for (const b of sim.world.bookings) {
+        const due = feedbackDeadline(b);
+        if (due !== null && !sim.world.feedback.some((f) => f.bookingId === b.id)) consider(due);
+      }
     for (const r of sim.world.analytics) if (r.actualDemand === null) consider(r.forecastDueAt);
     if (sim.config.workforceProfile === 'scheduled') {
       for (const member of sim.world.staff)
