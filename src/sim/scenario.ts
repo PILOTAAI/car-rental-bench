@@ -118,6 +118,7 @@ function buildFleet(rng: Rng, config: BenchConfig, now: SimMinute): Vehicle[] {
       financePerDay: roundPence(baseResidual * 0.00042),
       status: 'available',
       needsCleaning: false,
+      cleaningUntil: null,
     });
   }
   return fleet;

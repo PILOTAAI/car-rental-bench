@@ -51,7 +51,7 @@ export class BenchSidecar {
 
   private beginDay(day: number): void {
     this.day = day;
-    this.sim.world = { ...this.sim.world, now: tradingOpen(day) };
+    this.sim.advanceTo(tradingOpen(day));
     this.sim.minutesLeftToday = TRADING_MINUTES_PER_DAY;
     this.sim.emit({ kind: 'day.advanced', day });
   }
@@ -59,6 +59,7 @@ export class BenchSidecar {
   private endDay(): void {
     this.sim.skipToClose();
     advanceOvernight(this.sim);
+    if (!this.sim.world.bankrupt) this.sim.startNextDay();
     if (this.sim.world.bankrupt || this.day + 1 >= this.sim.config.horizonDays) {
       this.finished = true;
       return;

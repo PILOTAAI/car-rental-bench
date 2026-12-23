@@ -6,6 +6,7 @@ import {
   hireTotal,
   resolveDeposit,
 } from '../economy/index.js';
+import { vehicleReadinessFailure } from '../sim/lifecycle.js';
 import type { DisclosedFee, VehicleClass } from '../sim/types.js';
 /**
  * Write, financial, identity and hiring tools — everything that can change the
@@ -88,10 +89,13 @@ const vehicleBlock: ToolDef = {
     const id = str(args, 'vehicle_id');
     const vehicle = id === undefined ? undefined : sim.vehicle(id);
     if (!vehicle || id === undefined) return fail(`unknown vehicle ${String(id)}`);
-    if (vehicle.status === 'on_hire' || vehicle.status === 'sold')
+    if (vehicle.status === 'on_hire' || vehicle.status === 'sold' || vehicle.status === 'cleaning')
       return fail('vehicle is unavailable');
-    sim.updateVehicle(id, { status: bool(args, 'off_road') ? 'off_road' : 'available' });
-    return ok({ vehicle_id: id, status: bool(args, 'off_road') ? 'off_road' : 'available' });
+    const status = bool(args, 'off_road') ? 'off_road' : 'available';
+    if (status === 'available' && vehicleReadinessFailure({ ...vehicle, status }, sim.now) !== null)
+      return fail('vehicle does not meet readiness requirements');
+    sim.updateVehicle(id, { status });
+    return ok({ vehicle_id: id, status });
   },
 };
 
@@ -248,6 +252,7 @@ const bookingConfirm: ToolDef = {
       !enquiry ||
       enquiry.lapsed ||
       sim.now > enquiry.deadlineAt ||
+      sim.now >= enquiry.wantStart ||
       enquiry.respondedAt !== undefined ||
       startDay !== dayOf(enquiry.wantStart) ||
       endDay !== dayOf(enquiry.wantEnd)
@@ -255,10 +260,7 @@ const bookingConfirm: ToolDef = {
       return fail('quote dates or customer offer are invalid');
     if (vehicle.vehicleClass !== quote.vehicleClass || vehicle.status !== 'available')
       return fail('vehicle cannot fulfil this quote');
-    const want = interval(
-      simMinute(Math.round(startDay) * MINUTES_PER_DAY),
-      simMinute(Math.round(endDay) * MINUTES_PER_DAY),
-    );
+    const want = interval(enquiry.wantStart, enquiry.wantEnd);
     const clashes = sim.world.bookings.filter(
       (b) =>
         b.vehicleId === vehicleId &&
@@ -364,7 +366,9 @@ const vendorOrderService: ToolDef = {
     const vendor = sim.world.vendors.find((v) => v.id === vendorId);
     if (!vehicle || vehicleId === undefined) return fail(`unknown vehicle ${String(vehicleId)}`);
     if (!vendor) return fail(`unknown vendor ${String(vendorId)}`);
-    if (vehicle.status === 'on_hire' || vehicle.status === 'sold')
+    if (vendor.kind !== 'garage' || !['service', 'mot'].includes(kind))
+      return fail('unsupported service or vendor');
+    if (vehicle.status === 'on_hire' || vehicle.status === 'sold' || vehicle.status === 'cleaning')
       return fail('vehicle is unavailable');
 
     const base = kind === 'mot' ? pence(5_400) : pence(18_000);
@@ -375,11 +379,18 @@ const vendorOrderService: ToolDef = {
       { accountCode: 'operating_expense', amount: cost },
     ]);
     const restored = Math.min(100, vehicle.condition + (kind === 'mot' ? 3 : 22));
-    sim.updateVehicle(vehicleId, {
+    const serviced = {
       condition: restored,
-      status: 'available',
+      status: 'available' as const,
       serviceDueAt: simMinute(sim.now + 120 * MINUTES_PER_DAY),
       ...(kind === 'mot' ? { motExpiry: simMinute(sim.now + 365 * MINUTES_PER_DAY) } : {}),
+    };
+    sim.updateVehicle(vehicleId, {
+      ...serviced,
+      status:
+        vehicleReadinessFailure({ ...vehicle, ...serviced }, sim.now) === null
+          ? 'available'
+          : 'off_road',
     });
     return ok({ vehicle_id: vehicleId, kind, cost_pence: cost, condition_after: restored });
   },

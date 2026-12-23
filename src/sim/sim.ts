@@ -16,6 +16,7 @@ import { type Rng, type RngStream, streamRng } from '../util/rng.js';
 import {
   MINUTES_PER_DAY,
   type SimMinute,
+  TRADING_MINUTES_PER_DAY,
   addMinutes,
   dayOf,
   simMinute,
@@ -23,6 +24,7 @@ import {
 } from '../util/time.js';
 import type { BenchConfig } from './config.js';
 import type { BenchEvent, DistributiveOmit, RiskClass, ToolOutcome } from './events.js';
+import { advanceLifecycle, vehicleReadinessFailure } from './lifecycle.js';
 import { buildWorld } from './scenario.js';
 import {
   type Booking,
@@ -90,7 +92,7 @@ export class Sim {
   constructor(seed: number, config: BenchConfig) {
     this.config = config;
     this.world = buildWorld(seed, config);
-    this.minutesLeftToday = 0;
+    this.minutesLeftToday = TRADING_MINUTES_PER_DAY;
   }
 
   rng(stream: RngStream): Rng {
@@ -120,8 +122,14 @@ export class Sim {
   }
 
   advance(minutes: number): void {
-    this.world = { ...this.world, now: addMinutes(this.world.now, minutes) };
+    if (!Number.isSafeInteger(minutes) || minutes < 0 || minutes > this.minutesLeftToday)
+      throw Error('invalid trading time advance');
+    this.advanceTo(addMinutes(this.now, minutes));
     this.minutesLeftToday -= minutes;
+  }
+
+  advanceTo(target: SimMinute): void {
+    advanceLifecycle(this, target);
   }
 
   patchOperator(patch: Partial<World['operator']>): void {
@@ -218,6 +226,18 @@ export class Sim {
       ...this.world,
       vehicles: this.world.vehicles.map((v) => (v.id === id ? updated : v)),
     };
+    if (
+      vehicleReadinessFailure(original, this.now) !== null &&
+      vehicleReadinessFailure(updated, this.now) === null
+    )
+      this.emit({
+        kind: 'vehicle.ready',
+        vehicleId: id,
+        motExpiry: updated.motExpiry,
+        serviceDueAt: updated.serviceDueAt,
+        insuranceValidUntil: updated.insuranceCover.validUntil,
+        condition: updated.condition,
+      });
   }
 
   updateBooking(id: string, patch: Partial<Booking>): void {
@@ -335,14 +355,14 @@ export class Sim {
   skipToClose(): void {
     const close = tradingClose(this.day);
     if (this.world.now < close) {
-      this.world = { ...this.world, now: close };
+      this.advanceTo(close);
     }
     this.minutesLeftToday = 0;
   }
 
   startNextDay(): void {
     const nextDayStart = simMinute((this.day + 1) * MINUTES_PER_DAY);
-    this.world = { ...this.world, now: nextDayStart };
+    this.advanceTo(nextDayStart);
   }
 
   markBankrupt(): void {

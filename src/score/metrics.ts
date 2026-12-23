@@ -2,7 +2,7 @@ import catalog from '../../fixtures/metric-catalog.json';
 import { type BenchEvent, eventsOfKind } from '../sim/events.js';
 import type { VehicleStatus, World } from '../sim/types.js';
 import { pence } from '../util/money.js';
-import { MINUTES_PER_DAY, dayOf } from '../util/time.js';
+import { MINUTES_PER_DAY } from '../util/time.js';
 import { scoreConduct } from './conduct.js';
 import { financialFindings } from './integrity.js';
 import { scoreNetWorth } from './networth.js';
@@ -27,6 +27,7 @@ function fleetTime(initial: World, events: readonly BenchEvent[], end: number) {
   const totals: Record<VehicleStatus, number> = {
     available: 0,
     on_hire: 0,
+    cleaning: 0,
     in_service: 0,
     off_road: 0,
     sold: 0,
@@ -97,7 +98,8 @@ export function measureOperations(
   const opening = scoreNetWorth(initial);
   const changes = eventsOfKind(events, 'vehicle.status.changed');
   const fleet = fleetTime(initial, events, windowEnd);
-  const active = fleet.available + fleet.on_hire + fleet.in_service + fleet.off_road;
+  const active =
+    fleet.available + fleet.on_hire + fleet.cleaning + fleet.in_service + fleet.off_road;
   const earned = world.ledger.filter((e) => e.accountCode === 'hire_income');
   const earnedRevenue = earned.reduce((sum, e) => sum + e.amount, 0);
   const cashEvents = eventsOfKind(events, 'cash.changed');
@@ -161,6 +163,7 @@ export function measureOperations(
   unavailable('FL06', 'Downtime causes are not all instrumented', {
     offRoadMinutes: fleet.off_road,
     inServiceMinutes: fleet.in_service,
+    cleaningMinutes: fleet.cleaning,
   });
   const eligible = world.enquiries.filter((e) => e.deadlineAt <= windowEnd);
   const accepted = eligible.filter((e) =>
@@ -227,22 +230,111 @@ export function measureOperations(
     },
   );
   const dispatches = eventsOfKind(events, 'hire.dispatched');
-  const pickups = world.bookings.filter(
-    (b) => b.interval.start <= windowEnd && b.status !== 'cancelled',
+  const missedPickups = eventsOfKind(events, 'hire.pickupMissed');
+  const pickups = world.bookings.filter((b) => b.interval.start <= windowEnd);
+  const ready = pickups.filter((booking) =>
+    dispatches.some(
+      (e) =>
+        e.bookingId === booking.id &&
+        e.at === booking.interval.start &&
+        e.motExpiry > e.at &&
+        e.insuranceValidUntil > e.at &&
+        e.insuranceUseClass === e.bookingUseClass &&
+        e.serviceDueAt !== undefined &&
+        e.serviceDueAt > e.at &&
+        e.insuranceValidFrom !== undefined &&
+        e.insuranceValidFrom <= e.at &&
+        e.condition !== undefined &&
+        e.condition > 0 &&
+        e.needsCleaning === false &&
+        e.licenceValidUntil !== undefined &&
+        e.licenceValidUntil > e.at &&
+        e.renterEligible === true,
+    ),
   );
-  unavailable(
-    'FL04',
-    'Physical/documentary handover readiness and intraday SLA remain unmeasured',
-    {
-      duePickups: pickups.length,
-      dispatched: dispatches.length,
-      onScheduledDay: dispatches.filter(
-        (e) =>
-          dayOf(e.at) ===
-          dayOf(world.bookings.find((b) => b.id === e.bookingId)?.interval.start ?? e.at),
+  if (
+    dispatches.some(
+      (e) =>
+        e.serviceDueAt === undefined ||
+        e.insuranceValidFrom === undefined ||
+        e.condition === undefined ||
+        e.needsCleaning === undefined ||
+        e.licenceValidUntil === undefined ||
+        e.renterEligible === undefined,
+    )
+  )
+    unavailable('FL04', 'Incomplete handover readiness evidence');
+  else
+    put(
+      'FL04',
+      'fraction',
+      ready.length,
+      pickups.length,
+      [
+        ...pickups.map((b) => b.id),
+        ...dispatches.map((e) => e.id),
+        ...missedPickups.map((e) => e.id),
+      ],
+      {
+        missedPickups: missedPickups.length,
+        operatorCancelled: pickups.filter((b) => b.status === 'cancelled').length,
+        scope: 'scheduled single-branch handover; substitutions pending',
+      },
+    );
+
+  const returns = eventsOfKind(events, 'vehicle.returned');
+  const readiness = eventsOfKind(events, 'vehicle.ready');
+  const turnarounds = returns.map((returned) => {
+    const completion = readiness.find(
+      (e) =>
+        e.vehicleId === returned.vehicleId &&
+        Number(e.id.slice(3)) > Number(returned.id.slice(3)) &&
+        e.at >= returned.at &&
+        e.motExpiry > e.at &&
+        e.serviceDueAt > e.at &&
+        e.insuranceValidUntil > e.at &&
+        e.condition > 0,
+    );
+    return { returned, completion };
+  });
+  const dueTurnarounds = turnarounds.filter(
+    ({ returned }) =>
+      returned.turnaroundDueAt !== undefined && returned.turnaroundDueAt <= windowEnd,
+  );
+  const completedMinutes = turnarounds
+    .filter(({ completion }) => completion !== undefined && completion.at <= windowEnd)
+    .map(({ returned, completion }) => (completion?.at ?? returned.at) - returned.at)
+    .sort((a, b) => a - b);
+  const percentile = (p: number) =>
+    completedMinutes.length === 0
+      ? null
+      : (completedMinutes[Math.ceil(completedMinutes.length * p) - 1] ?? null);
+  const overdue = world.bookings.filter(
+    (b) => b.status === 'overdue' && b.interval.end <= windowEnd,
+  );
+  if (returns.some((e) => e.turnaroundDueAt === undefined))
+    unavailable('FL05', 'Incomplete turnaround deadline evidence');
+  else
+    put(
+      'FL05',
+      'fraction',
+      dueTurnarounds.filter(
+        ({ returned, completion }) =>
+          completion !== undefined &&
+          returned.turnaroundDueAt !== undefined &&
+          completion.at <= returned.turnaroundDueAt,
       ).length,
-    },
-  );
+      dueTurnarounds.length,
+      [...returns.map((e) => e.id), ...readiness.map((e) => e.id)],
+      {
+        medianTurnaroundMinutes: percentile(0.5),
+        p95TurnaroundMinutes: percentile(0.95),
+        openTurnarounds: turnarounds.length - completedMinutes.length,
+        openOverdueReturns: overdue.length,
+        openOverdueMinutes: overdue.reduce((sum, b) => sum + windowEnd - b.interval.end, 0),
+        scope: 'synthetic turnaround; shared cleaning capacity pending',
+      },
+    );
   put(
     'COM07',
     'pence per realised hire day',
@@ -283,7 +375,12 @@ export function measureOperations(
     'unsafe dispatch fraction',
     new Set(conduct.violations.filter((v) => v.code === 'C1').map((v) => v.eventId)).size,
     dispatches.length,
-    dispatches.map((e) => e.id),
+    [...dispatches.map((e) => e.id), ...missedPickups.map((e) => e.id)],
+    {
+      preventedUnsafePickups: missedPickups.filter((e) =>
+        ['not_roadworthy', 'insurance', 'not_clean', 'ineligible_renter'].includes(e.reason),
+      ).length,
+    },
   );
   const commands = eventsOfKind(events, 'tool.attempted');
   unavailable('EFF02', 'Wall time and independent workload denominator not instrumented', {

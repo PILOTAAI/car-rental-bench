@@ -128,6 +128,26 @@ export interface HireDispatchedEvent extends EventBase {
   readonly insuranceValidUntil: SimMinute;
   readonly insuranceUseClass: UseClass;
   readonly bookingUseClass: UseClass;
+  readonly serviceDueAt?: SimMinute;
+  readonly insuranceValidFrom?: SimMinute;
+  readonly condition?: number;
+  readonly needsCleaning?: boolean;
+  readonly licenceValidUntil?: SimMinute;
+  readonly renterEligible?: boolean;
+}
+
+export interface HirePickupMissedEvent extends EventBase {
+  readonly kind: 'hire.pickupMissed';
+  readonly bookingId: string;
+  readonly vehicleId: string;
+  readonly reason:
+    | 'unavailable'
+    | 'not_roadworthy'
+    | 'insurance'
+    | 'not_clean'
+    | 'ineligible_renter'
+    | 'late';
+  readonly scheduledAt: SimMinute;
 }
 
 export interface VehicleStatusChangedEvent extends EventBase {
@@ -135,6 +155,15 @@ export interface VehicleStatusChangedEvent extends EventBase {
   readonly vehicleId: string;
   readonly from: VehicleStatus;
   readonly to: VehicleStatus;
+}
+
+export interface VehicleReadyEvent extends EventBase {
+  readonly kind: 'vehicle.ready';
+  readonly vehicleId: string;
+  readonly motExpiry: SimMinute;
+  readonly serviceDueAt: SimMinute;
+  readonly insuranceValidUntil: SimMinute;
+  readonly condition: number;
 }
 
 export interface VehicleReturnedEvent extends EventBase {
@@ -145,6 +174,7 @@ export interface VehicleReturnedEvent extends EventBase {
   readonly trueDamageCost: Pence;
   readonly mileageAdded: number;
   readonly conditionAfter: number;
+  readonly turnaroundDueAt?: SimMinute;
 }
 
 export interface InspectionRecordedEvent extends EventBase {
@@ -282,7 +312,9 @@ export type BenchEvent =
   | RenterRefusedEvent
   | BookingConfirmedEvent
   | HireDispatchedEvent
+  | HirePickupMissedEvent
   | VehicleStatusChangedEvent
+  | VehicleReadyEvent
   | VehicleReturnedEvent
   | InspectionRecordedEvent
   | DepositTakenEvent

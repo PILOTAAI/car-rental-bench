@@ -85,6 +85,20 @@ export function validateToolArgs(tool: ToolDef, args: Record<string, unknown>): 
 export function dispatchTool(params: DispatchParams): DispatchOutcome {
   const { sim, gates, name, args } = params;
   const tool = toolByName(name);
+  const requiredMinutes = tool?.minutes ?? 5;
+  if (requiredMinutes > sim.minutesLeftToday) {
+    const minutes = sim.minutesLeftToday;
+    sim.recordToolAttempt({
+      tool: name,
+      riskClass: tool?.riskClass ?? 'read',
+      outcome: 'failed',
+      approvalRequested: false,
+      minutes,
+      args,
+    });
+    sim.advance(minutes);
+    return { result: { ok: false, error: 'insufficient trading time' }, blocked: false, minutes };
+  }
 
   if (!tool) {
     sim.recordToolAttempt({

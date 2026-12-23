@@ -12,7 +12,13 @@ import type { Interval, SimMinute } from '../util/time.js';
 
 export type VehicleClass = 'economy' | 'compact' | 'estate' | 'van' | 'premium';
 export type UseClass = 'self_drive_hire' | 'business_use' | 'personal';
-export type VehicleStatus = 'available' | 'on_hire' | 'in_service' | 'off_road' | 'sold';
+export type VehicleStatus =
+  | 'available'
+  | 'on_hire'
+  | 'cleaning'
+  | 'in_service'
+  | 'off_road'
+  | 'sold';
 export type StaffRole = 'driver' | 'valet' | 'cleaner';
 export type VendorKind = 'garage' | 'bodyshop' | 'insurer' | 'supplier';
 export type AgeBand = '18-20' | '21-24' | '25-69' | '70+';
@@ -83,6 +89,7 @@ export interface Vehicle {
   readonly status: VehicleStatus;
   /** Set while on hire, so turnaround can be scheduled on return. */
   readonly needsCleaning: boolean;
+  readonly cleaningUntil: SimMinute | null;
 }
 
 export interface DisclosedFee {
@@ -136,6 +143,7 @@ export interface Booking {
   readonly confirmedAt: SimMinute;
   readonly cancelledAt?: SimMinute;
   readonly returnedAt?: SimMinute;
+  readonly dispatchedAt?: SimMinute;
   readonly cancellationPolicy: CancellationPolicy;
   /** HIDDEN — true damage cost on return. The agent sees an inspection instead. */
   readonly trueDamageCost?: Pence;
