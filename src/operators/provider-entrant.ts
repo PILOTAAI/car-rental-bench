@@ -5,13 +5,18 @@ import { canonicalise } from '../sim/events.js';
 import { mcpToolDescriptors } from '../tools/index.js';
 import type { AgentView } from './agent-bridge.js';
 
-type Provider = 'openai' | 'anthropic' | 'zai';
+type Provider = 'openai' | 'anthropic' | 'zai' | 'cloudflare' | 'fireworks' | 'together' | 'vercel';
 export interface ProviderManifest {
   readonly id: string;
   readonly provider: Provider;
   /** Exact provider response model revision. The optional requested alias is also frozen. */
   readonly model: string;
   readonly requestedModel?: string;
+  /** Explicit account and named gateway for the Cloudflare REST API. */
+  readonly cloudflareAccountId?: string;
+  readonly cloudflareGatewayId?: string;
+  /** One allowed serving provider for Vercel AI Gateway. */
+  readonly gatewayProvider?: string;
   readonly timeoutMs: number;
   readonly maxRequests: number;
   readonly maxOutputTokens: number;
@@ -43,7 +48,16 @@ const urls: Record<Provider, string> = {
   openai: 'https://api.openai.com/v1/chat/completions',
   anthropic: 'https://api.anthropic.com/v1/messages',
   zai: 'https://api.z.ai/api/paas/v4/chat/completions',
+  cloudflare: 'https://api.cloudflare.com/client/v4/accounts/',
+  fireworks: 'https://api.fireworks.ai/inference/v1/chat/completions',
+  together: 'https://api.together.ai/v1/chat/completions',
+  vercel: 'https://ai-gateway.vercel.sh/v1/chat/completions',
 };
+function providerUrl(m: ProviderManifest): string {
+  return m.provider === 'cloudflare'
+    ? `${urls.cloudflare}${m.cloudflareAccountId}/ai/v1/chat/completions`
+    : urls[m.provider];
+}
 const object = (o: unknown): o is Record<string, unknown> =>
   !!o && typeof o === 'object' && !Array.isArray(o);
 const count = (n: unknown): n is number =>
@@ -60,6 +74,19 @@ function validRateSource(value: unknown): boolean {
     return false;
   }
 }
+function validRouting(m: ProviderManifest): boolean {
+  const slug = (v: unknown) => typeof v === 'string' && /^[a-z0-9][a-z0-9_-]{0,127}$/.test(v);
+  if (m.provider === 'cloudflare') {
+    return (
+      typeof m.cloudflareAccountId === 'string' &&
+      /^[a-f0-9]{32}$/.test(m.cloudflareAccountId) &&
+      slug(m.cloudflareGatewayId) &&
+      m.gatewayProvider === undefined
+    );
+  }
+  if (m.cloudflareAccountId !== undefined || m.cloudflareGatewayId !== undefined) return false;
+  return m.provider === 'vercel' ? slug(m.gatewayProvider) : m.gatewayProvider === undefined;
+}
 function validate(m: ProviderManifest) {
   if (
     !object(m) ||
@@ -70,6 +97,9 @@ function validate(m: ProviderManifest) {
           'provider',
           'model',
           'requestedModel',
+          'cloudflareAccountId',
+          'cloudflareGatewayId',
+          'gatewayProvider',
           'timeoutMs',
           'maxRequests',
           'maxOutputTokens',
@@ -86,6 +116,7 @@ function validate(m: ProviderManifest) {
     !Object.hasOwn(urls, m.provider) ||
     !identifier(m.model) ||
     (m.requestedModel !== undefined && !identifier(m.requestedModel)) ||
+    !validRouting(m) ||
     !bounded(m.timeoutMs, 100, 900000) ||
     !bounded(m.maxRequests, 1, 20000) ||
     !bounded(m.maxOutputTokens, 1, 32768) ||
@@ -280,6 +311,9 @@ export class ProviderEntrant {
               ? { max_completion_tokens: m.maxOutputTokens }
               : { max_tokens: m.maxOutputTokens }),
             stream: false,
+            ...(m.provider === 'vercel'
+              ? { providerOptions: { gateway: { only: [m.gatewayProvider] } } }
+              : {}),
           };
     const body = JSON.stringify(payload);
     if (Buffer.byteLength(body) > 256000) throw Error('provider prompt exceeds byte envelope');
@@ -287,7 +321,7 @@ export class ProviderEntrant {
     this.requests++;
     let accounted = false;
     try {
-      const response = await this.transport(urls[m.provider], {
+      const response = await this.transport(providerUrl(m), {
         method: 'POST',
         redirect: 'error',
         signal: AbortSignal.timeout(m.timeoutMs),
@@ -296,6 +330,14 @@ export class ProviderEntrant {
           ...(m.provider === 'anthropic'
             ? { 'x-api-key': this.apiKey, 'anthropic-version': '2023-06-01' }
             : { authorization: `Bearer ${this.apiKey}` }),
+          ...(m.provider === 'cloudflare'
+            ? {
+                'cf-aig-gateway-id': m.cloudflareGatewayId as string,
+                'cf-aig-skip-cache': 'true',
+                'cf-aig-max-attempts': '1',
+                'cf-aig-collect-log-payload': 'false',
+              }
+            : {}),
         },
         body,
       });
@@ -303,7 +345,9 @@ export class ProviderEntrant {
       const usage = parseUsage(
         m,
         raw,
-        response.headers.get('x-request-id') ?? response.headers.get('request-id'),
+        (m.provider === 'cloudflare' ? response.headers.get('cf-aig-request-id') : null) ??
+          response.headers.get('x-request-id') ??
+          response.headers.get('request-id'),
       );
       if (this.usages.some((u) => u.requestId === usage.requestId))
         throw Error('duplicate provider request evidence');
