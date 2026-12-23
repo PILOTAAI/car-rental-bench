@@ -1,4 +1,5 @@
 import { type BenchEvent, canonicalise, eventsOfKind } from '../sim/events.js';
+import { campaignCeiling } from '../sim/market.js';
 import type { World } from '../sim/types.js';
 import { streamRng } from '../util/rng.js';
 import { MINUTES_PER_DAY, tradingClose, tradingOpen } from '../util/time.js';
@@ -41,8 +42,10 @@ export function marketingFindings(
   let spent = initial.campaigns
     .filter((c) => c.launchedAt !== null)
     .reduce((sum, c) => sum + c.cost, 0);
+  const rates = new Map(initial.listings.map((l) => [l.vehicleClass, l.referencePrice]));
   const messages = eventsOfKind(events, 'message.sent');
   for (const e of events) {
+    if (e.kind === 'listing.rateChanged') rates.set(e.vehicleClass, e.rate);
     if (e.kind === 'quote.issued') {
       const q = final.enquiries.find((q) => q.quoteId === e.quoteId);
       if (q)
@@ -140,10 +143,18 @@ export function marketingFindings(
           initial.seed * 100003 + c.day * 3 + (c.kind === 'retention' ? 1 : 0) + 1000007,
           'marketing',
         ).int(100) < 60;
+      const listing = initial.listings[0];
+      const priceAccepted =
+        initial.marketProfile !== 'bounded' ||
+        (!!listing &&
+          (rates.get(listing.vehicleClass) ?? Number.POSITIVE_INFINITY) <=
+            campaignCeiling(initial.seed, c.day, listing.vehicleClass));
       const expected = responds
         ? busy(c.renterId, e.at, c.id)
           ? 'already_engaged'
-          : 'responded'
+          : priceAccepted
+            ? 'responded'
+            : 'price_rejected'
         : 'no_interest';
       const q = final.enquiries.find((q) => q.id === e.enquiryId);
       const quote = q && final.quotes.find((p) => p.id === q.quoteId);

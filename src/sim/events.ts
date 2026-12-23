@@ -801,6 +801,17 @@ export type BenchEvent =
     })
   | CashChangedEvent
   | FixedCostsChargedEvent
+  | (EventBase & {
+      readonly kind: 'market.opportunity';
+      readonly opportunityId: string;
+      readonly day: number;
+      readonly listingId: string;
+      readonly offeredRate: Pence;
+      readonly ceiling: Pence;
+      readonly marketRate: Pence;
+      readonly decision: 'enquiry' | 'price' | 'attention' | 'unavailable';
+      readonly quoteId: string | null;
+    })
   | QuoteIssuedEvent
   | CampaignOfferedEvent
   | CampaignLaunchedEvent

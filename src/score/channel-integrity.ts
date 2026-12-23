@@ -29,6 +29,20 @@ export function channelFindings(
     } else if (e.kind === 'vehicle.returned') {
       const v = stock.get(e.vehicleId);
       if (v) stock.set(v.id, { ...v, condition: e.conditionAfter, needsCleaning: true });
+    } else if (
+      e.kind === 'energy.consumed' ||
+      e.kind === 'energy.completed' ||
+      e.kind === 'energy.ordered'
+    ) {
+      const v = stock.get(e.vehicleId);
+      if (v?.energy)
+        stock.set(v.id, {
+          ...v,
+          energy:
+            e.kind === 'energy.ordered'
+              ? { ...v.energy, pending: e.job }
+              : { ...v.energy, level: e.level, pending: null },
+        });
     } else if (e.kind === 'vendor.completed') {
       const v = stock.get(e.vehicleId);
       if (v)

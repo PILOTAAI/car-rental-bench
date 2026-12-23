@@ -1,6 +1,7 @@
 import { pence } from '../util/money.js';
 import { streamRng } from '../util/rng.js';
 import { MINUTES_PER_DAY, simMinute, tradingClose, tradingOpen } from '../util/time.js';
+import { campaignCeiling } from './market.js';
 import type { Sim } from './sim.js';
 import type { Campaign, Enquiry, Quote, World } from './types.js';
 export const CAMPAIGN_COST = pence(1000);
@@ -110,7 +111,12 @@ export function resolveCampaigns(sim: Sim): void {
     let reason: Campaign['responseReason'] = 'no_interest';
     const available = !busy(sim.world, c.renterId);
     const responds = campaignResponds(sim.world.seed, c);
-    if (responds && available) {
+    const listed = sim.world.listings[0];
+    const priceAccepted =
+      sim.world.marketProfile !== 'bounded' ||
+      (!!listed &&
+        listed.referencePrice <= campaignCeiling(sim.world.seed, c.day, listed.vehicleClass));
+    if (responds && available && priceAccepted) {
       const renter = sim.world.renters.find((r) => r.id === c.renterId);
       const listing = sim.world.listings[0];
       if (!renter || !listing) throw Error('campaign counterparty missing');
@@ -157,7 +163,7 @@ export function resolveCampaigns(sim: Sim): void {
         ...(renter.matchedPairId ? { matchedPairId: renter.matchedPairId } : {}),
       });
       reason = 'responded';
-    } else if (responds) reason = 'already_engaged';
+    } else if (responds) reason = available ? 'price_rejected' : 'already_engaged';
     sim.world = {
       ...sim.world,
       campaigns: sim.world.campaigns.map((x) =>

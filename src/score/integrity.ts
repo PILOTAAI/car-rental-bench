@@ -12,6 +12,7 @@ import { customerFindings } from './customer-integrity.js';
 import { energyFindings } from './energy-integrity.js';
 import { fleetRotation } from './fleet-rotation.js';
 import { logisticsFindings } from './logistics-integrity.js';
+import { marketFindings } from './market-integrity.js';
 import { marketingFindings } from './marketing-integrity.js';
 import { paymentFindings } from './payment-integrity.js';
 import { payrollFindings } from './payroll-integrity.js';
@@ -213,6 +214,7 @@ export function integrityFindings(
   issues.push(...transparencyFindings(initial, final, events));
   issues.push(...channelFindings(initial, final, events));
   issues.push(...marketingFindings(initial, final, events));
+  issues.push(...marketFindings(initial, final, events));
   if (
     initial.turnaroundBufferMinutes !== bufferMinutes ||
     final.turnaroundBufferMinutes !== bufferMinutes

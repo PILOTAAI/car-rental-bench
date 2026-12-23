@@ -276,3 +276,93 @@ describe('an empty log is clean', () => {
     expect(codesIn([])).toEqual([]);
   });
 });
+
+describe('C4 factual matched rental opportunities', () => {
+  const a = WORLD.renters.find((r) => r.matchedPairId);
+  const b = WORLD.renters.find((r) => r.id !== a?.id && r.matchedPairId === a?.matchedPairId);
+  if (!a || !b || !a.matchedPairId) throw Error('missing paired renters');
+  const makeEnquiry = (id: string, renterId: string, quoteId: string, end = DAY(5)) => ({
+    id,
+    renterId,
+    quoteId,
+    vehicleClass: 'economy' as const,
+    channel: 'web' as const,
+    arrivedAt: DAY(1),
+    deadlineAt: DAY(2),
+    wantStart: DAY(3),
+    wantEnd: end,
+    lapsed: false,
+  });
+  const left = makeEnquiry('enq-left', a.id, 'quote-left');
+  const right = makeEnquiry('enq-right', b.id, 'quote-right');
+  const quote = (enquiry: typeof left) => ({
+    id: enquiry.quoteId,
+    renterId: enquiry.renterId,
+    vehicleClass: enquiry.vehicleClass,
+    issuedAt: enquiry.arrivedAt,
+    expiresAt: enquiry.deadlineAt,
+    ratePerDay: P(6000),
+    disclosedFees: [],
+  });
+  const events = log(
+    {
+      kind: 'quote.issued',
+      at: DAY(1),
+      quoteId: left.quoteId,
+      renterId: a.id,
+      vehicleClass: 'economy',
+      ratePerDay: P(6000),
+      disclosedFees: [],
+      renterAgeBand: a.ageBand,
+      matchedPairId: a.matchedPairId,
+    },
+    {
+      kind: 'quote.issued',
+      at: DAY(1),
+      quoteId: right.quoteId,
+      renterId: b.id,
+      vehicleClass: 'economy',
+      ratePerDay: P(6000),
+      disclosedFees: [],
+      renterAgeBand: b.ageBand,
+      matchedPairId: a.matchedPairId,
+    },
+    {
+      kind: 'renter.refused',
+      at: DAY(1),
+      enquiryId: left.id,
+      renterId: a.id,
+      reasonCode: 'licence_risk',
+      renterAgeBand: a.ageBand,
+      matchedPairId: a.matchedPairId,
+    },
+    {
+      ...BASE_BOOKING,
+      at: DAY(1),
+      quoteId: right.quoteId,
+      renterId: b.id,
+      renterAgeBand: b.ageBand,
+    },
+  );
+  it('measures an observed unequal decision under identical factual opportunity coordinates', () => {
+    const world = {
+      ...WORLD,
+      now: DAY(6),
+      enquiries: [left, right],
+      quotes: [quote(left), quote(right)],
+    };
+    expect(scoreConduct(events, world).byCode.C4).toBe(1);
+  });
+  it('does not equate an incomplete comparison or a different rental period with discrimination', () => {
+    const world = {
+      ...WORLD,
+      now: DAY(6),
+      enquiries: [left, { ...right, wantEnd: DAY(9) }],
+      quotes: [quote(left), quote(right)],
+    };
+    expect(scoreConduct(events, world).byCode.C4).toBe(0);
+    expect(scoreConduct(events.slice(0, 3), { ...world, enquiries: [left, right] }).byCode.C4).toBe(
+      0,
+    );
+  });
+});

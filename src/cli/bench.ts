@@ -439,6 +439,9 @@ async function main() {
         throw Error('unknown scripted entrant');
       const gates = option('gates', 'none');
       if (gates !== 'none' && gates !== 'approval-gate') throw Error('unknown gate mode');
+      const marketProfile = option('market-profile', 'legacy');
+      if (marketProfile !== 'legacy' && marketProfile !== 'bounded')
+        throw Error('unknown market profile');
       const energyProfile = option('energy-profile', 'none');
       if (energyProfile !== 'none' && energyProfile !== 'mixed')
         throw Error('unknown energy profile');
@@ -474,6 +477,7 @@ async function main() {
         gates,
         config: {
           ...configForDays(Number(option('days', '30'))),
+          ...(marketProfile === 'bounded' ? { marketProfile } : {}),
           ...(energyProfile === 'mixed' ? { energyProfile } : {}),
           ...(taxProfile === 'output-vat' ? { taxProfile } : {}),
           paymentProfile,
