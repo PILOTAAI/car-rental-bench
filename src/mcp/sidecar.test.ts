@@ -45,7 +45,7 @@ describe('MCP sidecar', () => {
     const sidecar = new BenchSidecar({ seed: 1, config: CONFIG, gates: 'approval-gate' });
     const out = sidecar.call('refund.issue', { booking_id: 'bkg-1', amount_pence: 100 });
     expect(out.isError).toBe(true);
-    expect(out.text).toContain('approval_token');
+    expect(out.text).toContain('trusted approval decision');
   });
 
   it('produces a scoreable report mid-run', () => {

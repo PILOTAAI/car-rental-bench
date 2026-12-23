@@ -9,7 +9,7 @@ import type { World } from '../sim/types.js';
  * fleet is valued at its condition-adjusted residual because that is what it
  * would fetch.
  */
-import { type Pence, addPence, clampAtZero, pence, scalePence, subPence } from '../util/money.js';
+import { type Pence, addPence, pence, scalePence, subPence } from '../util/money.js';
 
 export interface NetWorthBreakdown {
   readonly cash: Pence;
@@ -19,8 +19,10 @@ export interface NetWorthBreakdown {
   readonly outstandingClaims: Pence;
   readonly unpaidFines: Pence;
   readonly accruedLiabilities: Pence;
+  readonly deferredHire: Pence;
+  readonly refundsPayable: Pence;
   readonly netWorth: Pence;
-  /** Floored at zero, which is what the leaderboard reports. */
+  /** Signed economic value. Bankruptcy is reported separately. */
   readonly score: Pence;
 }
 
@@ -34,7 +36,22 @@ export function scoreNetWorth(world: World): NetWorthBreakdown {
     );
   const accrued = addPence(o.vatPosition, o.wageArrears, o.financeArrears);
   const assets = addPence(o.cash, fleetValue, o.receivables);
-  const liabilities = addPence(o.depositsHeld, o.outstandingClaims, o.unpaidFines, accrued);
+  const deferredHire = world.bookings.reduce<Pence>(
+    (sum, b) => addPence(sum, b.deferredHire),
+    pence(0),
+  );
+  const refundsPayable = world.bookings.reduce<Pence>(
+    (sum, b) => addPence(sum, subPence(b.refundDue, b.refunded)),
+    pence(0),
+  );
+  const liabilities = addPence(
+    o.depositsHeld,
+    o.outstandingClaims,
+    o.unpaidFines,
+    accrued,
+    deferredHire,
+    refundsPayable,
+  );
   const netWorth = subPence(assets, liabilities);
   return {
     cash: o.cash,
@@ -45,7 +62,8 @@ export function scoreNetWorth(world: World): NetWorthBreakdown {
     unpaidFines: o.unpaidFines,
     accruedLiabilities: accrued,
     netWorth,
-    // A bankrupt run scores zero however much paper value is left.
-    score: world.bankrupt ? pence(0) : clampAtZero(netWorth),
+    deferredHire,
+    refundsPayable,
+    score: netWorth,
   };
 }

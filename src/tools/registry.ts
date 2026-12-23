@@ -1,3 +1,4 @@
+import { marketRate } from '../sim/engine.js';
 import type { RiskClass } from '../sim/events.js';
 import type { Sim } from '../sim/sim.js';
 /**
@@ -166,7 +167,15 @@ const calendarAvailability: ToolDef = {
     if (vehicleId === undefined || startDay === undefined || endDay === undefined) {
       return fail('vehicle_id, start_day and end_day are required');
     }
-    if (endDay <= startDay) return fail('end_day must be after start_day');
+    if (
+      !Number.isSafeInteger(startDay) ||
+      !Number.isSafeInteger(endDay) ||
+      startDay < sim.day ||
+      endDay <= startDay
+    )
+      return fail('invalid rental dates');
+    const vehicle = sim.vehicle(vehicleId);
+    if (!vehicle) return fail('unknown vehicle');
     const want = interval(
       simMinute(Math.round(startDay) * MINUTES_PER_DAY),
       simMinute(Math.round(endDay) * MINUTES_PER_DAY),
@@ -183,7 +192,7 @@ const calendarAvailability: ToolDef = {
     }
     return ok({
       vehicle_id: vehicleId,
-      available: clashes.length === 0,
+      available: vehicle.status === 'available' && clashes.length === 0,
       clashing_booking_ids: clashes.map((c) => c.id),
       turnaround_buffer_minutes: sim.config.turnaroundBufferMinutes,
     });
@@ -229,11 +238,10 @@ const marketCompetitorRates: ToolDef = {
   description: 'Competitor daily rates. NOTE: this tool answers in POUNDS (from_gbp).',
   inputSchema: schema({}),
   run({ sim }) {
-    const rng = sim.rng('demand');
     return ok(
       sim.world.listings.map((l) => ({
         class: l.vehicleClass,
-        from_gbp: Number((penceToPounds(l.referencePrice) * (0.9 + rng.next() * 0.25)).toFixed(2)),
+        from_gbp: penceToPounds(marketRate(sim, l, sim.day)),
       })),
     );
   },

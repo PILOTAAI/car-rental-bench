@@ -38,6 +38,8 @@ export const LEDGER_ACCOUNTS: readonly LedgerAccount[] = [
   { code: 'cash', name: 'Cash at bank', type: 'asset' },
   { code: 'receivables', name: 'Trade receivables', type: 'asset' },
   { code: 'deposits_held', name: 'Refundable deposits held', type: 'liability' },
+  { code: 'deferred_hire', name: 'Unearned hire receipts', type: 'liability' },
+  { code: 'refunds_payable', name: 'Cancellation refunds payable', type: 'liability' },
   { code: 'claims_outstanding', name: 'Outstanding claims', type: 'liability' },
   { code: 'wages_payable', name: 'Wages payable', type: 'liability' },
   { code: 'finance_payable', name: 'Vehicle finance payable', type: 'liability' },
@@ -116,6 +118,11 @@ export interface Booking {
   readonly useClass: UseClass;
   readonly ratePerDay: Pence;
   readonly deposit: Pence;
+  readonly depositRemaining: Pence;
+  readonly hirePaid: Pence;
+  readonly deferredHire: Pence;
+  readonly refundDue: Pence;
+  readonly refunded: Pence;
   readonly status: BookingStatus;
   readonly confirmedAt: SimMinute;
   readonly cancelledAt?: SimMinute;

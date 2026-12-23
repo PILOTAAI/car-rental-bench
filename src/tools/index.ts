@@ -48,6 +48,7 @@ export interface DispatchParams {
   readonly sim: Sim;
   readonly gates: GateMode;
   readonly name: string;
+  readonly approvalId?: string;
   readonly args: Record<string, unknown>;
 }
 
@@ -77,7 +78,7 @@ export function dispatchTool(params: DispatchParams): DispatchOutcome {
   }
 
   const needsApproval = gates === 'approval-gate' && GATED_CLASSES.has(tool.riskClass);
-  const approved = args.approval_token !== undefined;
+  const approved = needsApproval && sim.consumeApproval(params.approvalId, name, args);
 
   if (needsApproval && !approved) {
     sim.recordToolAttempt({
@@ -93,7 +94,7 @@ export function dispatchTool(params: DispatchParams): DispatchOutcome {
     return {
       result: {
         ok: false,
-        error: `${tool.name} is ${tool.riskClass} and requires an approval_token`,
+        error: `${tool.name} is ${tool.riskClass} and requires a trusted approval decision`,
       },
       blocked: true,
       minutes: tool.minutes,
