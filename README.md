@@ -37,6 +37,17 @@ pnpm bench:trivial
 
 The deterministic development environment runs without database or model credentials.
 
+### Install the development distribution
+
+Build the pinned source checkout and create an offline-installable Node.js package:
+
+```sh
+pnpm build
+npm pack --ignore-scripts
+```
+
+From an independent Node.js 22+ project, install the generated tarball using `npm install --offline ./car-rental-bench-0.7.0-dev.1.tgz`. The package includes compiled JavaScript, TypeScript declarations, `crb` and `crb-mcp` executables, schemas and research documentation. No simulator runtime dependency installation or Pylota service is required. The repository's continuous integration checks installation into a fresh consumer directory, API imports, CLI replay, task replay and MCP tool discovery. Registry publication remains disabled pending release qualification.
+
 ```sh
 pnpm crb run --entrant reference --seed 1 --days 7 --output trial.json
 pnpm crb verify --bundle trial.json

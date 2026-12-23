@@ -1,4 +1,4 @@
-import catalog from '../../fixtures/metric-catalog.json';
+import catalog from '../../fixtures/metric-catalog.json' with { type: 'json' };
 import { type BenchEvent, eventsOfKind } from '../sim/events.js';
 import { LEDGER_ACCOUNTS, type VehicleStatus, type World } from '../sim/types.js';
 import { pence } from '../util/money.js';

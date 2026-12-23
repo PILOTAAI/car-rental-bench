@@ -1,5 +1,6 @@
+#!/usr/bin/env node
 import { readFileSync, writeFileSync } from 'node:fs';
-import authorityPolicy from '../../fixtures/review-authorities.json';
+import authorityPolicy from '../../fixtures/review-authorities.json' with { type: 'json' };
 import { createReferenceOperator, trivialOperator } from '../operators/index.js';
 import {
   type CorpusManifest,

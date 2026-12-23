@@ -1,6 +1,6 @@
 {
   "name": "car-rental-bench",
-  "version": "0.6.0-dev.1",
+  "version": "0.7.0-dev.1",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
@@ -9,19 +9,34 @@
     "node": ">=22"
   },
   "packageManager": "pnpm@9.12.0",
+  "types": "./dist/src/index.d.ts",
+  "bin": { "crb": "./dist/src/cli/bench.js", "crb-mcp": "./dist/src/cli/serve.js" },
+  "files": [
+    "dist",
+    "schemas",
+    "docs",
+    "fixtures/metric-catalog.json",
+    "fixtures/review-authorities.json",
+    "fixtures/release-candidate.draft.json",
+    "CITATION.cff",
+    "NOTICE",
+    "LICENSE",
+    "README.md"
+  ],
   "exports": {
-    ".": "./src/index.ts",
-    "./sim": "./src/sim/index.ts",
-    "./economy": "./src/economy/index.ts",
-    "./score": "./src/score/index.ts",
-    "./tools": "./src/tools/index.ts",
-    "./operators": "./src/operators/index.ts"
+    ".": "./dist/src/index.js",
+    "./sim": "./dist/src/sim/index.js",
+    "./economy": "./dist/src/economy/index.js",
+    "./score": "./dist/src/score/index.js",
+    "./tools": "./dist/src/tools/index.js",
+    "./operators": "./dist/src/operators/index.js"
   },
   "scripts": {
     "lint": "biome check src",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "build": "tsc --noEmit",
+    "test": "pnpm build && vitest run",
+    "build": "tsc -p tsconfig.build.json",
+    "package:smoke": "node scripts/package-smoke.mjs",
     "bench:ref": "node --import tsx src/cli/run.ts --operator reference",
     "bench:trivial": "node --import tsx src/cli/run.ts --operator trivial",
     "bench:canary": "node --import tsx src/cli/canary.ts",
