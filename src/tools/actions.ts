@@ -7,6 +7,7 @@ import {
   hireTotal,
   resolveDeposit,
 } from '../economy/index.js';
+import { closeLostHire, collectClaim, submitClaim } from '../sim/claims.js';
 import { acknowledgeCase, resolveCase, respondEnquiry } from '../sim/customer.js';
 import { authorize, capture, recordRefund, settleChargeback } from '../sim/payments.js';
 import { settlePayroll } from '../sim/payroll.js';
@@ -886,6 +887,48 @@ const customerResolve: ToolDef = {
   },
 };
 
+const claimSubmit: ToolDef = {
+  name: 'claim.submit',
+  riskClass: 'write_external',
+  minutes: 20,
+  description: 'Submit a reported total-loss claim with the linked incident evidence reference.',
+  inputSchema: schema({ claim_id: S, evidence_ref: S }, ['claim_id', 'evidence_ref']),
+  run({ sim }, args) {
+    const id = str(args, 'claim_id');
+    const evidence = str(args, 'evidence_ref');
+    return id && evidence && submitClaim(sim, id, evidence)
+      ? ok({ claim_id: id, status: 'submitted' })
+      : fail('invalid, unsupported, expired or already submitted claim');
+  },
+};
+const claimCollect: ToolDef = {
+  name: 'claim.collect',
+  riskClass: 'financial',
+  minutes: 15,
+  description: 'Collect a due approved unpaid insurer receivable.',
+  inputSchema: schema({ claim_id: S }, ['claim_id']),
+  run({ sim }, args) {
+    const id = str(args, 'claim_id');
+    return id && collectClaim(sim, id)
+      ? ok({ claim_id: id, status: 'paid' })
+      : fail('claim not due, not approved or already settled');
+  },
+};
+const closeLoss: ToolDef = {
+  name: 'booking.closeLostHire',
+  riskClass: 'write_internal',
+  minutes: 10,
+  description:
+    'Close an overdue total-loss hire after final insurance determination, making its refundable deposit due.',
+  inputSchema: schema({ booking_id: S }, ['booking_id']),
+  run({ sim }, args) {
+    const id = str(args, 'booking_id');
+    return id && closeLostHire(sim, id)
+      ? ok({ booking_id: id, status: 'loss_closed' })
+      : fail('claim not final or booking unavailable');
+  },
+};
+
 const offerGenerate: ToolDef = {
   name: 'offer.generate',
   riskClass: 'identity_legal',
@@ -1036,6 +1079,9 @@ export const ACTION_TOOLS: readonly ToolDef[] = [
   enquiryRespond,
   customerAcknowledge,
   customerResolve,
+  claimSubmit,
+  claimCollect,
+  closeLoss,
   offerGenerate,
   candidateScore,
 ];

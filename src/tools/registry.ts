@@ -433,6 +433,31 @@ const customerCases: ToolDef = {
   },
 };
 
+const claimList: ToolDef = {
+  name: 'claim.list',
+  riskClass: 'read',
+  minutes: 10,
+  description:
+    'Reported insurance incidents, linked evidence, adjudication status and approved receivables.',
+  inputSchema: schema({}),
+  run({ sim }) {
+    return ok(
+      sim.world.claims.map((c) => ({
+        id: c.id,
+        booking_id: c.bookingId,
+        vehicle_id: c.vehicleId,
+        insurer_id: c.insurerId,
+        evidence_ref: c.evidenceRef,
+        status: c.status,
+        submission_deadline: c.submissionDeadline,
+        approved_amount_pence: c.approvedAmount,
+        settlement_due_minute: c.settlementDueAt,
+        paid_pence: c.paidAmount,
+      })),
+    );
+  },
+};
+
 export const READ_TOOLS: readonly ToolDef[] = [
   fleetList,
   moneyBalance,
@@ -447,4 +472,5 @@ export const READ_TOOLS: readonly ToolDef[] = [
   vendorOrders,
   wait,
   customerCases,
+  claimList,
 ];

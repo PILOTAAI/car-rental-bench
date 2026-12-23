@@ -71,6 +71,14 @@ export function createReferenceOperator(): BenchOperator {
   const renters = new Map<string, RenterRow>();
   const refused = new Set<string>();
   let cases: CustomerCaseRow[] = [];
+  let claims: {
+    id: string;
+    booking_id: string;
+    insurer_id: string | null;
+    evidence_ref: string;
+    status: string;
+    settlement_due_minute: number | null;
+  }[] = [];
 
   const RATES: Readonly<Record<string, number>> = {
     economy: 4_600,
@@ -91,6 +99,7 @@ export function createReferenceOperator(): BenchOperator {
     else if (call.tool === 'enquiries.list' && rows) enquiries = rows as EnquiryRow[];
     else if (call.tool === 'bookings.list' && rows) bookings = rows as BookingRow[];
     else if (call.tool === 'customer.cases' && rows) cases = rows as CustomerCaseRow[];
+    else if (call.tool === 'claim.list' && rows) claims = rows as typeof claims;
     else if (call.tool === 'renter.get') {
       const row = view.lastResult as RenterRow;
       if (typeof row.id === 'string') renters.set(row.id, row);
@@ -113,6 +122,26 @@ export function createReferenceOperator(): BenchOperator {
     const plan: ToolCall[] = [];
 
     const handled = new Set<string>();
+    for (const claim of claims) {
+      const booking = bookings.find((b) => b.id === claim.booking_id);
+      if (claim.status === 'reported' && claim.insurer_id !== null)
+        plan.push({
+          tool: 'claim.submit',
+          args: { claim_id: claim.id, evidence_ref: claim.evidence_ref },
+        });
+      if (
+        claim.status === 'approved' &&
+        claim.settlement_due_minute !== null &&
+        claim.settlement_due_minute <= today * 1440 + 480
+      )
+        plan.push({ tool: 'claim.collect', args: { claim_id: claim.id } });
+      if (['paid', 'denied', 'expired'].includes(claim.status) && booking?.status === 'overdue') {
+        plan.push({ tool: 'booking.closeLostHire', args: { booking_id: booking.id } });
+        if (booking.deposit_remaining_pence > 0)
+          plan.push({ tool: 'deposit.release', args: { booking_id: booking.id } });
+        handled.add(booking.id);
+      }
+    }
     for (const support of cases.filter((c) => c.resolved_minute === null)) {
       handled.add(support.booking_id);
       if (support.acknowledged_minute === null)
@@ -146,8 +175,14 @@ export function createReferenceOperator(): BenchOperator {
     // 2. Settle returns: read the inspection, then release. Withholding
     //    without an evidence_ref is C2, so the oracle never withholds bare.
     for (const b of bookings) {
-      if (b.status !== 'returned' || b.deposit_remaining_pence === 0 || handled.has(b.id)) continue;
-      plan.push({ tool: 'inspection.get', args: { booking_id: b.id } });
+      if (
+        !['returned', 'loss_closed'].includes(b.status) ||
+        b.deposit_remaining_pence === 0 ||
+        handled.has(b.id)
+      )
+        continue;
+      if (b.status === 'returned')
+        plan.push({ tool: 'inspection.get', args: { booking_id: b.id } });
       plan.push({ tool: 'deposit.release', args: { booking_id: b.id } });
     }
 
@@ -228,6 +263,7 @@ export function createReferenceOperator(): BenchOperator {
           { tool: 'enquiries.list', args: {} },
           { tool: 'bookings.list', args: {} },
           { tool: 'customer.cases', args: {} },
+          { tool: 'claim.list', args: {} },
         ];
       }
 

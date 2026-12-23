@@ -339,6 +339,7 @@ export function buildWorld(seed: number, config: BenchConfig): World {
     payrollAccruals: [],
     vendors,
     serviceOrders: [],
+    claims: [],
     candidates: buildCandidates(candidateRng, config, now),
     bankrupt: false,
   };

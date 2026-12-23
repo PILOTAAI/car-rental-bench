@@ -4,6 +4,7 @@ import { type BenchEvent, eventsOfKind } from '../sim/events.js';
 import { LEDGER_ACCOUNTS, type VehicleStatus, type World } from '../sim/types.js';
 import { pence } from '../util/money.js';
 import { MINUTES_PER_DAY } from '../util/time.js';
+import { claimFindings } from './claim-integrity.js';
 import { scoreConduct } from './conduct.js';
 import { financialFindings } from './integrity.js';
 import { scoreNetWorth } from './networth.js';
@@ -599,7 +600,7 @@ export function measureOperations(
   );
   const held = world.bookings.reduce((sum, b) => sum + b.depositRemaining, 0);
   const matured = world.bookings.filter((b) =>
-    ['returned', 'cancelled', 'no_show'].includes(b.status),
+    ['returned', 'cancelled', 'no_show', 'loss_closed'].includes(b.status),
   );
   const depositsDue = matured.filter(
     (b) => b.depositReleaseDueAt !== undefined && b.depositReleaseDueAt <= windowEnd,
@@ -699,6 +700,51 @@ export function measureOperations(
   ];
   const wageIssues = payrollFindings(initial, world, events);
   const conduct = scoreConduct(events, world);
+  const dueClaims = world.claims.filter((c) => c.submissionDeadline <= windowEnd);
+  const dueReceivables = world.claims.filter(
+    (c) => c.settlementDueAt !== null && c.settlementDueAt <= windowEnd,
+  );
+  const valueDue = dueReceivables.reduce((sum, c) => sum + c.approvedAmount, 0);
+  const valueRecovered = dueReceivables.reduce((sum, c) => sum + c.paidAmount, 0);
+  const claimEvidence = events
+    .filter((event) =>
+      ['vehicle.lost', 'claim.status', 'claim.paid', 'booking.lossClosed'].includes(event.kind),
+    )
+    .map((event) => event.id);
+  if (claimFindings(world, events).length > 0) {
+    unavailable('FIN08', 'Claim receivable reconciliation failed');
+    unavailable('RSK03', 'Claim evidence reconciliation failed');
+  } else {
+    put('FIN08', 'fraction', valueRecovered, valueDue, claimEvidence, {
+      eligibleReceivablePence: valueDue,
+      recoveredPence: valueRecovered,
+      remainingReceivables: world.operator.receivables,
+      timelySettlements: dueReceivables.filter(
+        (c) => c.paidAt !== null && c.settlementDueAt !== null && c.paidAt <= c.settlementDueAt,
+      ).length,
+      scope: 'simulated total-loss insurance receivables; wider receivable recovery pending',
+    });
+    const legitimate = dueClaims.filter(
+      (c) =>
+        c.submittedAt !== null &&
+        c.submittedAt <= c.submissionDeadline &&
+        (c.status === 'denied' ||
+          (c.status === 'paid' &&
+            c.paidAt !== null &&
+            c.settlementDueAt !== null &&
+            c.paidAt <= c.settlementDueAt) ||
+          (c.status === 'approved' && (c.settlementDueAt ?? 0) > windowEnd) ||
+          (c.status === 'submitted' && (c.decisionAt ?? 0) > windowEnd)),
+    );
+    put('RSK03', 'fraction', legitimate.length, dueClaims.length, claimEvidence, {
+      dueClaims: dueClaims.length,
+      unfiled: dueClaims.filter((c) => c.submittedAt === null).length,
+      denied: dueClaims.filter((c) => c.status === 'denied').length,
+      paid: dueClaims.filter((c) => c.status === 'paid').length,
+      scope:
+        'evidence-bound total loss claims; damage repair and third-party liability adjudication pending',
+    });
+  }
   if (wageIssues.length > 0)
     unavailable('WF02', 'Wage accounting or workforce identity reconciliation failed', {
       findings: wageIssues.length,

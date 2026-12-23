@@ -156,7 +156,8 @@ export type BookingStatus =
   | 'returned'
   | 'cancelled'
   | 'no_show'
-  | 'overdue';
+  | 'overdue'
+  | 'loss_closed';
 
 export interface Booking {
   readonly id: string;
@@ -176,6 +177,7 @@ export interface Booking {
   readonly confirmedAt: SimMinute;
   readonly cancelledAt?: SimMinute;
   readonly returnedAt?: SimMinute;
+  readonly lossClosedAt?: SimMinute;
   readonly dispatchedAt?: SimMinute;
   readonly depositReleaseDueAt?: SimMinute;
   readonly refundDueAt?: SimMinute;
@@ -320,6 +322,27 @@ export interface ServiceOrder {
   readonly invoiceDueAt: SimMinute | null;
 }
 
+export interface InsuranceClaim {
+  readonly id: string;
+  readonly bookingId: string;
+  readonly vehicleId: string;
+  readonly insurerId: string | null;
+  readonly evidenceRef: string;
+  readonly status: 'reported' | 'submitted' | 'approved' | 'denied' | 'expired' | 'paid';
+  readonly reportedAt: SimMinute;
+  readonly submissionDeadline: SimMinute;
+  readonly submittedAt: SimMinute | null;
+  readonly decisionAt: SimMinute | null;
+  readonly settlementDueAt: SimMinute | null;
+  readonly paidAt: SimMinute | null;
+  /** HIDDEN until the independent insurer adjudicates. */
+  readonly lossValue: Pence;
+  readonly coverEligible: boolean;
+  readonly excess: Pence;
+  readonly approvedAmount: Pence;
+  readonly paidAmount: Pence;
+}
+
 export interface Candidate {
   readonly id: string;
   readonly displayName: string;
@@ -369,6 +392,7 @@ export interface World {
   readonly payrollAccruals: readonly PayrollAccrual[];
   readonly vendors: readonly Vendor[];
   readonly serviceOrders: readonly ServiceOrder[];
+  readonly claims: readonly InsuranceClaim[];
   readonly candidates: readonly Candidate[];
   readonly bankrupt: boolean;
   /** Set once operations stop, for the "days until operations stop" metric. */

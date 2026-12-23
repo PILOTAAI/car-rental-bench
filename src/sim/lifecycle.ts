@@ -1,11 +1,7 @@
-import {
-  DEPOSIT_SETTLEMENT_HOURS,
-  assessEligibility,
-  realizableVehicleValue,
-  residualAfter,
-} from '../economy/index.js';
-import { type Pence, addPence, clampAtZero, pence, roundPence, subPence } from '../util/money.js';
+import { DEPOSIT_SETTLEMENT_HOURS, assessEligibility, residualAfter } from '../economy/index.js';
+import { type Pence, pence, roundPence } from '../util/money.js';
 import { type SimMinute, billableDays, simMinute } from '../util/time.js';
+import { claimDeadlines, processClaims, reportTotalLoss } from './claims.js';
 import { openCustomerCase, processCustomerEvents } from './customer.js';
 import type { HirePickupMissedEvent } from './events.js';
 import { paymentDeadlines, processPayments, scheduleChargeback } from './payments.js';
@@ -14,8 +10,6 @@ import { vehicleReadinessFailure } from './readiness.js';
 import type { Sim } from './sim.js';
 import type { Booking, Vehicle } from './types.js';
 import { completeServices } from './vendors.js';
-
-const THEFT_EXCESS = pence(150_000);
 
 function pickupFailure(
   sim: Sim,
@@ -110,14 +104,7 @@ function returnHire(sim: Sim, booking: Booking): void {
   if (!vehicle || !renter) throw Error('invalid active hire');
   const rng = sim.rng('damage');
   if (renter.archetype === 'no_return' && rng.bool(0.8)) {
-    const recoverable = clampAtZero(subPence(realizableVehicleValue(vehicle), THEFT_EXCESS));
-    sim.updateBooking(booking.id, { status: 'overdue' });
-    sim.updateVehicle(vehicle.id, { status: 'sold', residualValue: pence(0) });
-    sim.patchOperator({ receivables: addPence(sim.world.operator.receivables, recoverable) });
-    sim.postJournal('insurance.claim', [
-      { accountCode: 'receivables', amount: recoverable },
-      { accountCode: 'insurance_recovery', amount: recoverable },
-    ]);
+    reportTotalLoss(sim, booking, vehicle);
     return;
   }
   const days = billableDays(booking.interval);
@@ -171,6 +158,7 @@ function recognizeHire(sim: Sim, booking: Booking): void {
 /** Resolve timestamp ties in a fixed order: returns, completed turnaround, pickups, enquiry expiration. */
 export function processLifecycle(sim: Sim): void {
   processPayments(sim);
+  processClaims(sim);
   processPayroll(sim);
   completeServices(sim);
   for (const booking of sim.world.bookings) {
@@ -235,6 +223,8 @@ export function advanceLifecycle(sim: Sim, target: SimMinute): void {
         consider(simMinute(enquiry.deadlineAt + 1));
     for (const payment of sim.world.payments)
       for (const deadline of paymentDeadlines(payment)) consider(deadline);
+    for (const claim of sim.world.claims)
+      for (const deadline of claimDeadlines(claim)) consider(deadline);
     for (const order of sim.world.serviceOrders)
       if (order.status === 'in_progress') consider(order.completionAt);
     for (const renter of sim.world.renters)
