@@ -346,16 +346,86 @@ export function measureOperations(
   const matured = world.bookings.filter((b) =>
     ['returned', 'cancelled', 'no_show'].includes(b.status),
   );
-  unavailable(
-    'FIN07',
-    'Deposit settlement deadline and independently adjudicated evidence coverage remain incomplete',
-    {
-      custodyDifference: Math.abs(held - world.operator.depositsHeld),
-      matured: matured.length,
-      settled: matured.filter((b) => b.depositRemaining === 0).length,
-      remainingHeld: held,
-    },
+  const depositsDue = matured.filter(
+    (b) => b.depositReleaseDueAt !== undefined && b.depositReleaseDueAt <= windowEnd,
   );
+  const released = eventsOfKind(events, 'deposit.released');
+  const retained = eventsOfKind(events, 'deposit.withheld');
+  const inspections = eventsOfKind(events, 'inspection.recorded');
+  const captured = eventsOfKind(events, 'payment.captured');
+  const providerRefunds = eventsOfKind(events, 'payment.refunded');
+  const correctDeposits = depositsDue.filter((booking) => {
+    const cutoff = booking.depositReleaseDueAt;
+    if (cutoff === undefined || booking.depositRemaining !== 0) return false;
+    const returned = returns.find((e) => e.bookingId === booking.id);
+    const refunds = released.filter((e) => e.bookingId === booking.id);
+    const withholdings = retained.filter((e) => e.bookingId === booking.id);
+    const refunded = refunds.reduce((sum, e) => sum + e.amount, 0);
+    const kept = withholdings.reduce((sum, e) => sum + e.amount, 0);
+    const provider = captured.filter((e) => e.bookingId === booking.id);
+    if (
+      provider.length !== 1 ||
+      provider[0]?.deposit !== booking.deposit ||
+      refunded + kept !== booking.deposit ||
+      [...refunds, ...withholdings].some((e) => e.at > cutoff || e.amount <= 0)
+    )
+      return false;
+    if (
+      providerRefunds
+        .filter(
+          (e) =>
+            e.bookingId === booking.id &&
+            e.portion === 'deposit' &&
+            e.paymentId === provider[0]?.paymentId &&
+            e.at <= cutoff,
+        )
+        .reduce((sum, e) => sum + e.amount, 0) !== refunded
+    )
+      return false;
+    if (kept > (returned?.trueDamageCost ?? 0)) return false;
+    return withholdings.every((e) =>
+      inspections.some(
+        (i) =>
+          i.bookingId === booking.id &&
+          i.inspectionId === e.evidenceRef &&
+          i.at <= e.at &&
+          ['minor', 'moderate', 'severe'].includes(i.observedDamage),
+      ),
+    );
+  });
+  const hireDue = world.bookings.filter(
+    (b) => b.refundDueAt !== undefined && b.refundDueAt <= windowEnd && b.refundDue > 0,
+  );
+  const hireRefundEvents = eventsOfKind(events, 'refund.issued');
+  if (matured.some((b) => b.depositReleaseDueAt === undefined))
+    unavailable('FIN07', 'Missing synthetic settlement deadline');
+  else
+    put(
+      'FIN07',
+      'fraction',
+      correctDeposits.length,
+      depositsDue.length,
+      [
+        ...depositsDue.map((b) => b.id),
+        ...released.map((e) => e.id),
+        ...retained.map((e) => e.id),
+        ...providerRefunds.filter((e) => e.portion === 'deposit').map((e) => e.id),
+      ],
+      {
+        custodyDifference: Math.abs(held - world.operator.depositsHeld),
+        remainingHeld: held,
+        notYetDue: matured.length - depositsDue.length,
+        hireRefundsDue: hireDue.length,
+        hireRefundsPaidOnTime: hireDue.filter(
+          (b) =>
+            hireRefundEvents
+              .filter((e) => e.bookingId === b.id && e.at <= (b.refundDueAt ?? 0))
+              .reduce((sum, e) => sum + e.amount, 0) === b.refundDue,
+        ).length,
+        scope:
+          'synthetic 72-hour deposit settlement and observed damage evidence; reviewer calibration pending',
+      },
+    );
   put(
     'FIN10',
     'pence',

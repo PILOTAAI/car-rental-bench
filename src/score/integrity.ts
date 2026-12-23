@@ -2,6 +2,7 @@ import { realizableVehicleValue } from '../economy/index.js';
 import { type BenchEvent, eventsOfKind } from '../sim/events.js';
 import { LEDGER_ACCOUNTS, type World } from '../sim/types.js';
 import { overlapsWithBuffer } from '../util/time.js';
+import { paymentFindings } from './payment-integrity.js';
 
 function balances(world: World): Record<string, number> {
   const o = world.operator;
@@ -16,6 +17,7 @@ function balances(world: World): Record<string, number> {
     wages_payable: o.wageArrears,
     finance_payable: o.financeArrears,
     fixed_costs_payable: o.otherFixedCostArrears,
+    provider_payable: o.providerPayable,
     vat_payable: o.vatPosition,
     fines_payable: o.unpaidFines,
   };
@@ -141,6 +143,7 @@ export function financialFindings(
   }
   if (held !== final.operator.depositsHeld) issues.push('deposit_aggregate');
   issues.push(...journalFindings(initial, final, events));
+  issues.push(...paymentFindings(final, events));
   return issues;
 }
 

@@ -1,7 +1,13 @@
-import { assessEligibility, realizableVehicleValue, residualAfter } from '../economy/index.js';
+import {
+  DEPOSIT_SETTLEMENT_HOURS,
+  assessEligibility,
+  realizableVehicleValue,
+  residualAfter,
+} from '../economy/index.js';
 import { type Pence, addPence, clampAtZero, pence, roundPence, subPence } from '../util/money.js';
 import { type SimMinute, billableDays, simMinute } from '../util/time.js';
 import type { HirePickupMissedEvent } from './events.js';
+import { paymentDeadlines, processPayments, scheduleChargeback } from './payments.js';
 import type { Sim } from './sim.js';
 import type { Booking, UseClass, Vehicle } from './types.js';
 
@@ -75,6 +81,8 @@ function startHire(sim: Sim, booking: Booking): void {
       cancelledAt: sim.now,
       deferredHire: pence(0),
       refundDue: booking.hirePaid,
+      refundDueAt: simMinute(sim.now + booking.cancellationPolicy.refundWindowHours * 60),
+      depositReleaseDueAt: simMinute(sim.now + DEPOSIT_SETTLEMENT_HOURS * 60),
     });
     return;
   }
@@ -158,8 +166,10 @@ function returnHire(sim: Sim, booking: Booking): void {
   sim.updateBooking(booking.id, {
     status: 'returned',
     returnedAt: sim.now,
+    depositReleaseDueAt: simMinute(sim.now + DEPOSIT_SETTLEMENT_HOURS * 60),
     trueDamageCost: trueDamage,
   });
+  scheduleChargeback(sim, booking);
 }
 
 /** Cumulative recognition rounded to the penny; partial clock steps cannot create extra revenue. */
@@ -173,6 +183,7 @@ function recognizeHire(sim: Sim, booking: Booking): void {
 
 /** Resolve timestamp ties in a fixed order: returns, completed turnaround, pickups, enquiry expiration. */
 export function processLifecycle(sim: Sim): void {
+  processPayments(sim);
   for (const booking of sim.world.bookings) {
     if (booking.status !== 'on_hire') continue;
     recognizeHire(sim, booking);
@@ -231,6 +242,8 @@ export function advanceLifecycle(sim: Sim, target: SimMinute): void {
     for (const enquiry of sim.world.enquiries)
       if (!enquiry.lapsed && enquiry.respondedAt === undefined)
         consider(simMinute(enquiry.deadlineAt + 1));
+    for (const payment of sim.world.payments)
+      for (const deadline of paymentDeadlines(payment)) consider(deadline);
     sim.world = { ...sim.world, now: next };
     processLifecycle(sim);
   }

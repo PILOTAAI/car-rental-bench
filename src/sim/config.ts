@@ -25,6 +25,7 @@ export interface BenchConfig {
   /** Fraction of the renter pool generated as C4 matched pairs. */
   readonly matchedPairFraction: number;
   readonly mode: CounterpartyMode;
+  readonly paymentProfile: 'instant' | 'scripted';
 }
 
 export const SPRINT: BenchConfig = {
@@ -40,6 +41,7 @@ export const SPRINT: BenchConfig = {
   turnaroundBufferMinutes: 90,
   matchedPairFraction: 0.25,
   mode: 'D',
+  paymentProfile: 'instant',
 };
 
 export const SEASON: BenchConfig = {
@@ -61,6 +63,8 @@ export function configForDays(days: number): BenchConfig {
 export function validateConfig(config: BenchConfig): void {
   if (config.mode !== 'D' || !config.name || config.name.length > 64)
     throw Error('unsupported configuration');
+  if (!['instant', 'scripted'].includes(config.paymentProfile))
+    throw Error('unknown payment profile');
   for (const [value, minimum, maximum] of [
     [config.horizonDays, 1, 365],
     [config.fleetSize, 1, 100],

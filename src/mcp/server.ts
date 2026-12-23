@@ -183,9 +183,12 @@ function arg(name: string, fallback: string): string {
 }
 
 if (process.argv[1]?.endsWith('server.ts') === true || process.argv.includes('--serve')) {
+  const paymentProfile = arg('payment-profile', 'instant');
+  if (paymentProfile !== 'instant' && paymentProfile !== 'scripted')
+    throw Error('unknown payment profile');
   serveStdio({
     seed: Number(arg('seed', '1')),
-    config: configForDays(Number(arg('days', '30'))),
+    config: { ...configForDays(Number(arg('days', '30'))), paymentProfile },
     gates: arg('gates', 'none') === 'approval-gate' ? 'approval-gate' : 'none',
   });
 }

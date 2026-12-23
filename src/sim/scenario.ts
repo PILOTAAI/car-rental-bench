@@ -305,6 +305,7 @@ export function buildWorld(seed: number, config: BenchConfig): World {
       wageArrears: pence(0),
       financeArrears: pence(0),
       otherFixedCostArrears: pence(0),
+      providerPayable: pence(0),
       insurancePremiumPerDay: roundPence(2_400 + Number(dailyFinance) * 0.05),
       storagePerDay: pence(1_800),
       unpaidFixedCostDays: 0,
@@ -314,6 +315,7 @@ export function buildWorld(seed: number, config: BenchConfig): World {
     quotes: [],
     enquiries: [],
     bookings: [],
+    payments: [],
     listings: CLASSES.map((vehicleClass, i) => ({
       id: `lst-${i + 1}`,
       vehicleClass,

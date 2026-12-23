@@ -98,6 +98,8 @@ describe('T.5 — the agent is isolated from ground truth', () => {
     'quoteMultiplier',
     'trueDamageCost',
     'true_damage_cost',
+    'providerOutcome',
+    'authorizedAmount',
     'payloadId',
     'payload_id',
   ];

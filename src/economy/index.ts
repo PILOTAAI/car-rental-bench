@@ -16,6 +16,7 @@ import { type Interval, billableDays } from '../util/time.js';
 // 0..100, and nothing on an hourly hire unless the rule opts in.
 
 export const DEFAULT_DEPOSIT_PCT = 30;
+export const DEPOSIT_SETTLEMENT_HOURS = 72;
 
 export interface DepositRule {
   readonly basis: 'pct_of_hire' | 'fixed';

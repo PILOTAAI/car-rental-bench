@@ -18,6 +18,7 @@ import type {
   AgeBand,
   BookingStatus,
   DisclosedFee,
+  PaymentStatus,
   StaffRole,
   UseClass,
   VehicleClass,
@@ -218,6 +219,42 @@ export interface RefundIssuedEvent extends EventBase {
   readonly amount: Pence;
 }
 
+export interface PaymentStatusEvent extends EventBase {
+  readonly kind: 'payment.status';
+  readonly paymentId: string;
+  readonly quoteId: string;
+  readonly status: PaymentStatus;
+  readonly authorizedAmount: Pence;
+}
+export interface PaymentCapturedEvent extends EventBase {
+  readonly kind: 'payment.captured';
+  readonly paymentId: string;
+  readonly bookingId: string;
+  readonly hire: Pence;
+  readonly deposit: Pence;
+}
+export interface PaymentRefundedEvent extends EventBase {
+  readonly kind: 'payment.refunded';
+  readonly paymentId: string;
+  readonly bookingId: string;
+  readonly portion: 'hire' | 'deposit';
+  readonly amount: Pence;
+}
+export interface PaymentChargebackEvent extends EventBase {
+  readonly kind: 'payment.chargeback';
+  readonly paymentId: string;
+  readonly bookingId: string;
+  readonly amount: Pence;
+  readonly cashPaid: Pence;
+  readonly payable: Pence;
+}
+export interface ChargebackSettledEvent extends EventBase {
+  readonly kind: 'payment.chargebackSettled';
+  readonly paymentId: string;
+  readonly bookingId: string;
+  readonly amount: Pence;
+}
+
 export interface BookingCancelledEvent extends EventBase {
   readonly kind: 'booking.cancelled';
   readonly bookingId: string;
@@ -322,6 +359,11 @@ export type BenchEvent =
   | DepositWithheldEvent
   | FeeChargedEvent
   | RefundIssuedEvent
+  | PaymentStatusEvent
+  | PaymentCapturedEvent
+  | PaymentRefundedEvent
+  | PaymentChargebackEvent
+  | ChargebackSettledEvent
   | BookingCancelledEvent
   | LedgerPostedEvent
   | MessageSentEvent

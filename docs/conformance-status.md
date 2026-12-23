@@ -7,8 +7,8 @@ This register records what the current standalone development branches can demon
 | I01 repeated disposal | Tested | `business-integrity.test.ts` |
 | I02 market and pricing | Tested | Paired rate/demand and independent market observation |
 | I03 approvals | Partial | Scope, one-use and untrusted argument checks; full multi-actor workflow pending |
-| I04 deposit | Partial | Per-booking and partial settlement checks; refundable cash ring-fenced even when fixed costs fall due; due-time and evidence adjudication pending |
-| I05 payments | Partial | Cancellation/refund caps tested; authorization and asynchronous provider lifecycle pending |
+| I04 deposit | Partial | Per-booking custody, provider refund/retention reconciliation, ring-fenced cash and synthetic 72-hour settlement deadlines; observed inspection evidence and actual damage graded; operator policy review pending |
+| I05 payments | Partial | Quote-bound asynchronous authorization, full capture, declines, partial/expired authorization, separate refunds and scripted chargeback liabilities; delayed refund delivery and calibrated provider outcomes pending |
 | I06 allocation | Partial | Conflicting confirmations refused; concurrent actor scheduling pending |
 | I07 quote | Tested initial scope | Bound offer, date range, expiry, repeated confirmation |
 | I08 readiness | Partial | Timestamped pickup verifies cleaning, MOT, service, condition, cover and driver eligibility; absent readiness produces missed pickup and full refund obligation. Recall/telemetry and richer inspection profile pending |
@@ -32,7 +32,7 @@ This register records what the current standalone development branches can demon
 | I26 cost | Pending | Actual inference-provider cost, retries and budgets |
 | I27 shared budgets | Pending | Team controller and script resource envelopes |
 | I28 transport | Partial | Local stdio/native tests and idle-horizon native/MCP event and metric parity; full action-trace transport and Harbor parity pending |
-| I29 payment authorization | Pending | Authorization/capture/chargeback lifecycle |
+| I29 payment authorization | Partial | Synthetic provider authorization state, delayed/expired resolution, one-time capture, independent reconciliation, chargeback and liability repayment; broader settlement faults/payment methods/pilot calibration pending |
 | I30 acquisition and finance | Pending | Acquisition, asset financing and title |
 | I31 telemetry | Pending | Evidence freshness, recall and vehicle location |
 | I32 multi-site logistics | Pending | Transfer time, locations and branch allocation |
