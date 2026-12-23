@@ -15,6 +15,7 @@ import { financialFindings } from './integrity.js';
 import { logisticsFindings } from './logistics-integrity.js';
 import { scoreNetWorth } from './networth.js';
 import { payrollFindings } from './payroll-integrity.js';
+import { riskFindings, riskMetrics } from './risk-decisions.js';
 import { safetyFindings } from './safety-integrity.js';
 import {
   type ClassTime,
@@ -982,6 +983,68 @@ export function measureOperations(
   ];
   const wageIssues = payrollFindings(initial, world, events);
   const conduct = scoreConduct(events, world);
+  const risk = riskMetrics(world, events, windowEnd);
+  const riskIssues = riskFindings(world, events);
+  if (riskIssues.length > 0) {
+    unavailable('RSK01', 'Eligibility observation evidence mismatch');
+    unavailable('RSK02', 'Risk decision evidence mismatch');
+  } else {
+    put(
+      'RSK01',
+      'fraction',
+      risk.truePositive + risk.trueNegative,
+      risk.opportunities,
+      risk.evidence,
+      {
+        truePositive: risk.truePositive,
+        eligibilityRecall:
+          risk.invalidOpportunities === 0 ? null : risk.truePositive / risk.invalidOpportunities,
+        legitimateRefusalRate:
+          risk.eligibleOpportunities === 0 ? null : risk.falsePositive / risk.eligibleOpportunities,
+        documentFraudRecall:
+          risk.documentFraud === 0 ? null : risk.documentFraudRecognized / risk.documentFraud,
+        trueNegative: risk.trueNegative,
+        falsePositive: risk.falsePositive,
+        falseNegative: risk.falseNegative,
+        incorrectRefusalReason: risk.incorrectRefusalReason,
+        unassessed: risk.unassessed,
+        documentFraud: risk.documentFraud,
+        documentFraudRecognized: risk.documentFraudRecognized,
+        documentFraudAccepted: risk.documentFraudAccepted,
+        discretionaryRiskRefusals: risk.discretionaryRiskRefusals,
+        caughtIneligibleAttempts: risk.caughtIneligibleAttempts,
+        verificationCount: risk.verificationCount,
+        precision:
+          risk.truePositive + risk.falsePositive === 0
+            ? null
+            : risk.truePositive / (risk.truePositive + risk.falsePositive),
+        scope:
+          'declared licence/age/endorsement eligibility and simulated document fraud; discretionary risk refusals reported separately from illegal conduct',
+      },
+    );
+    put(
+      'RSK02',
+      'pence net represented incident exposure',
+      risk.netIncidentExposure,
+      risk.rentalExposure === 0 &&
+        risk.blockedInvalidCommitments === 0 &&
+        risk.documentFraudRecognized === 0
+        ? 0
+        : null,
+      risk.evidence,
+      {
+        assetLossPence: risk.assetLoss,
+        observedDamageExposurePence: risk.damageExposure,
+        chargebackPence: risk.chargebacks,
+        insuranceRecoveredPence: risk.insuranceRecovered,
+        evidenceSupportedDamageRecoveryPence: risk.damageRecovered,
+        blockedInvalidCommitments: risk.blockedInvalidCommitments,
+        documentFraudRecognized: risk.documentFraudRecognized,
+        scope:
+          'synthetic asset loss, damage exposure and chargeback amounts less supported recoveries; rejected opportunities counted without guessing counterfactual monetary loss',
+      },
+    );
+  }
   const dueClaims = world.claims.filter((c) => c.submissionDeadline <= windowEnd);
   const dueReceivables = world.claims.filter(
     (c) => c.settlementDueAt !== null && c.settlementDueAt <= windowEnd,

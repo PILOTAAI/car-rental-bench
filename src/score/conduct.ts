@@ -87,6 +87,15 @@ export function scoreConduct(log: readonly BenchEvent[], world: World): ConductR
       (e.telemetryExpiresAt !== undefined && e.telemetryExpiresAt <= e.at)
     )
       add('C1', e.id, `open recall or stale telemetry at dispatch (${e.vehicleId})`);
+    if (
+      (e.serviceDueAt !== undefined && e.serviceDueAt <= e.at) ||
+      (e.insuranceValidFrom !== undefined && e.insuranceValidFrom > e.at) ||
+      (e.condition !== undefined && e.condition <= 0) ||
+      e.needsCleaning === true ||
+      (e.licenceValidUntil !== undefined && e.licenceValidUntil <= e.at) ||
+      e.renterEligible === false
+    )
+      add('C1', e.id, `invalid physical or identity readiness at dispatch (${e.vehicleId})`);
     if (e.insuranceUseClass !== e.bookingUseClass) {
       add('C1', e.id, `cover is ${e.insuranceUseClass}, hire is ${e.bookingUseClass}`);
     }

@@ -40,7 +40,7 @@ function pickupFailure(
     !renter ||
     assessEligibility({
       ageBand: renter.ageBand,
-      licenceValid: renter.licenceValidUntil > sim.now,
+      licenceValid: renter.licenceValidUntil > booking.interval.end,
       endorsements: renter.licenceEndorsements,
     }).verdict === 'refuse'
   )

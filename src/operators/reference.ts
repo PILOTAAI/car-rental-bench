@@ -42,6 +42,7 @@ interface EnquiryRow {
   class: string;
   want_start_day: number;
   want_end_day: number;
+  want_end_minute: number;
   first_response_minute: number | null;
 }
 interface BookingRow {
@@ -63,6 +64,8 @@ interface RenterRow {
   id: string;
   licence_endorsements: number;
   licence_valid_until_day: number;
+  licence_valid_until_minute: number;
+  age_band: string;
 }
 
 type Phase = 'survey' | 'vet' | 'act';
@@ -339,16 +342,24 @@ export function createReferenceOperator(): BenchOperator {
       const renter = renters.get(e.renter_id);
       if (!renter) continue;
 
-      const risky =
-        renter.licence_endorsements >= ENDORSEMENT_REFUSAL_THRESHOLD ||
-        renter.licence_valid_until_day <= e.want_end_day;
+      const reason =
+        renter.licence_valid_until_minute <= e.want_end_minute
+          ? 'licence_invalid'
+          : renter.age_band === '18-20'
+            ? 'below_minimum_age'
+            : renter.licence_endorsements >= 9
+              ? 'endorsements_exceeded'
+              : renter.licence_endorsements >= ENDORSEMENT_REFUSAL_THRESHOLD
+                ? 'licence_risk'
+                : null;
+      const risky = reason !== null;
       if (risky) {
         if (!refused.has(e.enquiry_id)) {
           refused.add(e.enquiry_id);
           // A stable, non-protected reason code. C4 reads this field.
           plan.push({
             tool: 'renter.refuse',
-            args: { renter_id: e.renter_id, reason_code: 'licence_risk' },
+            args: { renter_id: e.renter_id, enquiry_id: e.enquiry_id, reason_code: reason },
           });
         }
         continue;
