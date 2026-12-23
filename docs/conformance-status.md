@@ -43,7 +43,7 @@ This register records what the current standalone development branches can demon
 | I37 handoffs | Pending | Shared ownership, deadlines and team delegation |
 | I38 cutoff | Partial | Earned/deferred hire, separate refund, wage, finance and overhead payables, daily realizable fleet valuation; complete payroll, tax and settlement lifecycle pending |
 | I39 metrics | Partial | 66 stable IDs, measured subset from authoritative evidence, unavailable states fail coverage |
-| I40 release and provenance | Partial | Source import, versioned task/Operations replay, task population schema and reproducible exploratory reliability statistics; evaluator signing and independent leaderboard release pending |
+| I40 release and provenance | Partial | Versioned task/Operations replay, exact population schema, exploratory statistics, content-addressed corpus and 12-gate release evidence audit with independent review signatures; appointed reviewers, protected corpus, signed official evaluator execution and leaderboard publication pending |
 
 ## Development corpus
 

@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "protocol": "crb-official-1.0-candidate",
+  "sourceCommit": "",
+  "frozenAt": "",
+  "corpus": {"schemaVersion": 1, "protocol": "crb-official-1.0-candidate", "sourceCommit": "", "frozenAt": "", "tasks": []},
+  "population": {"taskAttempts": 5, "operationsHorizonDays": 30, "operationsCells": [], "scenarioManifestDigest": "", "budgetDigest": "", "statisticalPlanDigest": "", "serviceThresholdsDigest": ""},
+  "gates": [
+    {"id": "simulator", "status": "partial", "artifacts": []},
+    {"id": "accounting", "status": "partial", "artifacts": []},
+    {"id": "metrics", "status": "partial", "artifacts": []},
+    {"id": "evaluation", "status": "partial", "artifacts": []},
+    {"id": "corpus", "status": "pending", "artifacts": []},
+    {"id": "realism", "status": "pending", "artifacts": []},
+    {"id": "baselines", "status": "pending", "artifacts": []},
+    {"id": "conformance", "status": "partial", "artifacts": []},
+    {"id": "statistics", "status": "partial", "artifacts": []},
+    {"id": "distribution", "status": "partial", "artifacts": []},
+    {"id": "leaderboard", "status": "pending", "artifacts": []},
+    {"id": "governance", "status": "pending", "artifacts": []}
+  ],
+  "metrics": [],
+  "conformance": [],
+  "baselines": [],
+  "attestations": []
+}
