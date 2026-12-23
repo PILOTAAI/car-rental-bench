@@ -178,9 +178,18 @@ function returnHire(sim: Sim, booking: Booking): void {
 
 /** Cumulative recognition rounded to the penny; partial clock steps cannot create extra revenue. */
 function recognizeHire(sim: Sim, booking: Booking): void {
-  const elapsed = Math.max(0, Math.min(sim.now, booking.interval.end) - booking.interval.start);
-  const duration = booking.interval.end - booking.interval.start;
-  const earned = pence(Number((BigInt(booking.hirePaid) * BigInt(elapsed)) / BigInt(duration)));
+  const earned = pence(
+    booking.hireSegments.reduce((total, segment) => {
+      const elapsed = Math.max(0, Math.min(sim.now, segment.interval.end) - segment.interval.start);
+      return (
+        total +
+        Number(
+          (BigInt(segment.amount) * BigInt(elapsed)) /
+            BigInt(segment.interval.end - segment.interval.start),
+        )
+      );
+    }, 0),
+  );
   const due = pence(Math.max(0, earned - (booking.hirePaid - booking.deferredHire)));
   sim.earnHire(booking.id, due);
 }

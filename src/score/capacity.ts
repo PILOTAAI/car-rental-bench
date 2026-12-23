@@ -30,7 +30,7 @@ export function capacityFindings(initial: World, events: readonly BenchEvent[]):
   );
   const renters = new Set(initial.renters.map((r) => r.id));
   function checkAllocation(eventId: string, id: string, b: Allocation) {
-    if (vehicles.get(b.vehicleId) !== 'available')
+    if (vehicles.get(b.vehicleId) !== (b.status === 'on_hire' ? 'on_hire' : 'available'))
       issues.push(`capacity_vehicle_unavailable:${eventId}`);
     if (locations.get(b.vehicleId) !== b.branchId) issues.push(`capacity_wrong_branch:${eventId}`);
     if (!renters.has(b.renterId) || b.interval.end <= b.interval.start)
@@ -96,7 +96,16 @@ export function capacityFindings(initial: World, events: readonly BenchEvent[]):
       }
       case 'booking.changed': {
         const b = allocations.get(e.bookingId);
-        if (!b || b.status !== 'confirmed' || e.interval.start <= e.at) {
+        if (
+          !b ||
+          (b.status !== 'confirmed' && !(e.changeType === 'extension' && b.status === 'on_hire')) ||
+          (e.changeType !== 'extension' && e.interval.start <= e.at) ||
+          (e.changeType === 'extension' &&
+            (b.vehicleId !== e.vehicleId ||
+              b.interval.start !== e.interval.start ||
+              b.interval.end >= e.interval.end ||
+              e.at >= b.interval.end))
+        ) {
           issues.push(`capacity_invalid_amendment:${e.id}`);
           break;
         }

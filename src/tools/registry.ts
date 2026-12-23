@@ -170,8 +170,9 @@ const bookingsList: ToolDef = {
           deposit_remaining_pence: b.depositRemaining,
           deposit_release_due_minute: b.depositReleaseDueAt ?? null,
           refund_due_minute: b.refundDueAt ?? null,
-          chargeback_payable_pence:
-            sim.world.payments.find((p) => p.bookingId === b.id)?.chargebackPayable ?? 0,
+          chargeback_payable_pence: sim.world.payments
+            .filter((p) => p.bookingId === b.id)
+            .reduce((sum, p) => sum + p.chargebackPayable, 0),
         })),
     );
   },

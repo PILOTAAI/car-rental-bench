@@ -8,7 +8,7 @@ import {
   resolveDeposit,
 } from '../economy/index.js';
 import { acquireVehicle, repayPrincipal, titleEncumbered } from '../sim/acquisition.js';
-import { applyBookingChange } from '../sim/booking-changes.js';
+import { applyBookingChange, applyBookingExtension } from '../sim/booking-changes.js';
 import { closeLostHire, collectClaim, submitClaim } from '../sim/claims.js';
 import { acknowledgeCase, resolveCase, respondEnquiry } from '../sim/customer.js';
 import { transferVehicle } from '../sim/logistics.js';
@@ -355,6 +355,7 @@ const bookingConfirm: ToolDef = {
       deposit,
       depositRemaining: pence(0),
       hirePaid: total,
+      hireSegments: [{ interval: want, amount: total }],
       deferredHire: total,
       refundDue: pence(0),
       refunded: pence(0),
@@ -1166,6 +1167,27 @@ const fleetTransfer: ToolDef = {
   },
 };
 
+const bookingExtend: ToolDef = {
+  name: 'booking.extend',
+  riskClass: 'financial',
+  minutes: 15,
+  description:
+    'Apply a customer-authorized whole-day extension only after independent supplemental payment authorization and capture.',
+  inputSchema: schema({ change_id: S }, ['change_id']),
+  run({ sim }, args) {
+    const id = str(args, 'change_id');
+    if (!id) return fail('change_id required');
+    const result = applyBookingExtension(sim, id);
+    if ('error' in result)
+      return {
+        ...fail(result.error),
+        ...(result.error === 'requested allocation conflicts'
+          ? { failureCode: 'allocation_conflict' as const }
+          : {}),
+      };
+    return ok({ change_id: id, applied: result.applied, payment_status: result.paymentStatus });
+  },
+};
 export const ACTION_TOOLS: readonly ToolDef[] = [
   pricingSetRate,
   vehicleBlock,
@@ -1174,6 +1196,7 @@ export const ACTION_TOOLS: readonly ToolDef[] = [
   listingPublish,
   bookingConfirm,
   bookingChange,
+  bookingExtend,
   bookingCancel,
   vendorOrderService,
   vendorInvoicePay,
