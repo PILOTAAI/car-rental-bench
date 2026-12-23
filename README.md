@@ -46,7 +46,7 @@ pnpm build
 npm pack --ignore-scripts
 ```
 
-From an independent Node.js 22+ project, install the generated tarball using `npm install --offline ./car-rental-bench-0.9.0-dev.31.tgz`. The package includes compiled JavaScript, TypeScript declarations, `crb` and `crb-mcp` executables, schemas and research documentation. No simulator runtime dependency installation or Pylota service is required. The repository's continuous integration checks installation into a fresh consumer directory, API imports, CLI replay, task replay and MCP tool discovery. Registry publication remains disabled pending release qualification.
+From an independent Node.js 22+ project, install the generated tarball using `npm install --offline ./car-rental-bench-0.9.0-dev.32.tgz`. The package includes compiled JavaScript, TypeScript declarations, `crb` and `crb-mcp` executables, schemas and research documentation. No simulator runtime dependency installation or Pylota service is required. The repository's continuous integration checks installation into a fresh consumer directory, API imports, CLI replay, task replay and MCP tool discovery. Registry publication remains disabled pending release qualification.
 
 ```sh
 pnpm crb run --entrant reference --seed 1 --days 7 --output trial.json
@@ -121,6 +121,8 @@ Run `crb robustness-tasks --entrant reference --attempts 5 --output fault-pairs.
 `--judgment-profile scripted` adds dated customer clarification opportunities and prevents commitment until the customer responds. The public Tasks track also supports predeclared independent authority requests with actual grant or deny outcomes; a denied request cannot mint an approval. The `supervision.list` and `supervision.request` tools expose scoped authority opportunities and decisions. AG04 and SYS03 report represented decision evidence with explicit denominators.
 
 ### Signed evaluation evidence
+
+Public Operations model-only pilots can use OpenAI, Anthropic, Z.AI, Cloudflare AI Gateway, Fireworks AI, Together AI or Vercel AI Gateway with the same CLI and replay verification. See the [model-provider configuration and evidence protocol](docs/protected-evaluator.md#model-only-development-baseline).
 
 The official-release audit now requires evaluator receipts for every baseline and track in addition to the exact reviewed population. `crb evaluation-evidence-verify --receipt receipt.json --expected frozen-population.json --evidence-dir evidence` verifies an Ed25519 receipt against the repository's independently appointed evaluator public-key policy, content hashes for each run and replay attestation, exact coordinates and provider/evaluator metering observations. Costs use integer microdollars and provider-native request identifiers are deduplicated. EFF01 and EFF03 derive observed cost, token and human-workload totals from those linked records. The published evaluator policy deliberately contains no appointed authority yet; local development runs cannot obtain official qualification. Signing keys and the independently reviewed protected corpus belong to the eventual evaluator host. Receipt verification validates signed evidence; separately demonstrated hosted execution, protected-judge isolation, independent review and genuine baselines remain official release gates.
 

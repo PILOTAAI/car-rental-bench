@@ -187,3 +187,87 @@ it('retains usage when a model revision mismatches, and flags a response with mi
   await expect(missing.act(view)).rejects.toThrow('missing provider');
   expect(missing.observation(null)).toMatchObject({ requests: 1, unconfirmedRequests: 1 });
 });
+
+it.each([
+  ['fireworks', 'https://api.fireworks.ai/inference/v1/chat/completions', {}],
+  ['together', 'https://api.together.ai/v1/chat/completions', {}],
+  ['vercel', 'https://ai-gateway.vercel.sh/v1/chat/completions', { gatewayProvider: 'openai' }],
+  [
+    'cloudflare',
+    'https://api.cloudflare.com/client/v4/accounts/0123456789abcdef0123456789abcdef/ai/v1/chat/completions',
+    { cloudflareAccountId: '0123456789abcdef0123456789abcdef', cloudflareGatewayId: 'benchmark' },
+  ],
+] as const)(
+  'routes %s through the fixed API with replay-bound usage',
+  async (provider, endpoint, routing) => {
+    const entrant = new ProviderEntrant(
+      { ...manifest, provider, ...routing },
+      'test-key',
+      async (url, init) => {
+        expect(url).toBe(endpoint);
+        const headers = new Headers(init?.headers);
+        expect(headers.get('authorization')).toBe('Bearer test-key');
+        const payload = JSON.parse(String(init?.body));
+        expect(payload.max_tokens).toBe(100);
+        if (provider === 'cloudflare') {
+          expect(headers.get('cf-aig-gateway-id')).toBe('benchmark');
+          expect(headers.get('cf-aig-skip-cache')).toBe('true');
+          expect(headers.get('cf-aig-max-attempts')).toBe('1');
+        }
+        if (provider === 'vercel') expect(payload.providerOptions.gateway.only).toEqual(['openai']);
+        return new Response(
+          JSON.stringify({
+            id: 'gateway-request',
+            model: 'test-pinned',
+            choices: [{ finish_reason: 'stop', message: { content: '{"action":null}' } }],
+            usage: { prompt_tokens: 20, completion_tokens: 1, total_tokens: 21 },
+          }),
+          {
+            headers:
+              provider === 'cloudflare' ? { 'cf-aig-request-id': 'opaque-cloudflare-log-id' } : {},
+          },
+        );
+      },
+    );
+    const bundle = await makeBundle({
+      seed: 42,
+      config: { ...SPRINT, horizonDays: 1 },
+      attempt: 1,
+      operator: entrant,
+      entrantDigest: entrant.configurationDigest,
+      entrantKind: 'external',
+    });
+    const evidence = entrant.observation(bundle.digest);
+    expect(evidence).toMatchObject({
+      provider,
+      manifest: routing,
+      requests: 1,
+      unconfirmedRequests: 0,
+      inputTokens: 20,
+    });
+    expect(evidence.providerRequests[0]?.requestId).toBe(
+      provider === 'cloudflare' ? 'opaque-cloudflare-log-id' : 'gateway-request',
+    );
+    expect((await verifyProviderObservation(bundle, evidence)).verified).toBe(true);
+  },
+);
+
+it('rejects missing or inappropriate gateway routing before sending credentials', () => {
+  expect(() => new ProviderEntrant({ ...manifest, provider: 'cloudflare' }, 'test-key')).toThrow();
+  expect(
+    () =>
+      new ProviderEntrant(
+        {
+          ...manifest,
+          provider: 'cloudflare',
+          cloudflareAccountId: 'invalid/path',
+          cloudflareGatewayId: 'test',
+        },
+        'test-key',
+      ),
+  ).toThrow();
+  expect(() => new ProviderEntrant({ ...manifest, provider: 'vercel' }, 'test-key')).toThrow();
+  expect(
+    () => new ProviderEntrant({ ...manifest, gatewayProvider: 'openai' }, 'test-key'),
+  ).toThrow();
+});
