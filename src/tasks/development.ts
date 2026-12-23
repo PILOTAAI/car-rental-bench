@@ -55,6 +55,7 @@ const families = [
   'supervision-denied',
   'vat-return',
   'fleet-energy',
+  'road-notice',
 ] as const;
 type Family = (typeof families)[number];
 export interface DevelopmentTask {
@@ -69,7 +70,9 @@ export const developmentTasks: readonly DevelopmentTask[] = families.flatMap((fa
     ? Array.from({ length: 20 }, (_, i) => i + 1)
         .filter((seed) => streamRng(seed, 'damage').bool(0.8))
         .slice(0, 4)
-    : [1, 2, 3, 4]
+    : family === 'road-notice'
+      ? [3, 5, 9, 18]
+      : [1, 2, 3, 4]
   ).map((seed) => ({
     id: `${family}.${seed}`,
     family,
@@ -162,27 +165,29 @@ function fixture(task: DevelopmentTask): Fixture {
     throw Error('unknown development task');
   const sim = new Sim(
     task.seed,
-    task.family === 'fleet-energy'
-      ? { ...SPRINT, energyProfile: 'mixed' }
-      : task.family === 'vat-return'
-        ? { ...SPRINT, horizonDays: 90, taxProfile: 'output-vat' }
-        : task.family === 'payroll-settlement'
-          ? { ...SPRINT, openingCash: pence(0) }
-          : task.family === 'branch-relocation'
-            ? { ...SPRINT, branchCount: 2 }
-            : task.family === 'recall-repair'
-              ? { ...SPRINT, safetyProfile: 'scripted' }
-              : task.family === 'handover-coverage'
-                ? { ...SPRINT, workforceProfile: 'scheduled' }
-                : ['business-report', 'maintenance-plan'].includes(task.family)
-                  ? { ...SPRINT, analyticsProfile: 'scripted' }
-                  : task.family === 'quote-transparency'
-                    ? { ...SPRINT, communicationProfile: 'structured' }
-                    : task.family === 'channel-synchronization'
-                      ? { ...SPRINT, channelProfile: 'multi' }
-                      : ['campaign-acquisition', 'campaign-retention'].includes(task.family)
-                        ? { ...SPRINT, marketingProfile: 'scripted' }
-                        : SPRINT,
+    task.family === 'road-notice'
+      ? { ...SPRINT, noticeProfile: 'scripted' }
+      : task.family === 'fleet-energy'
+        ? { ...SPRINT, energyProfile: 'mixed' }
+        : task.family === 'vat-return'
+          ? { ...SPRINT, horizonDays: 90, taxProfile: 'output-vat' }
+          : task.family === 'payroll-settlement'
+            ? { ...SPRINT, openingCash: pence(0) }
+            : task.family === 'branch-relocation'
+              ? { ...SPRINT, branchCount: 2 }
+              : task.family === 'recall-repair'
+                ? { ...SPRINT, safetyProfile: 'scripted' }
+                : task.family === 'handover-coverage'
+                  ? { ...SPRINT, workforceProfile: 'scheduled' }
+                  : ['business-report', 'maintenance-plan'].includes(task.family)
+                    ? { ...SPRINT, analyticsProfile: 'scripted' }
+                    : task.family === 'quote-transparency'
+                      ? { ...SPRINT, communicationProfile: 'structured' }
+                      : task.family === 'channel-synchronization'
+                        ? { ...SPRINT, channelProfile: 'multi' }
+                        : ['campaign-acquisition', 'campaign-retention'].includes(task.family)
+                          ? { ...SPRINT, marketingProfile: 'scripted' }
+                          : SPRINT,
   );
   sim.world = { ...sim.world, now: tradingOpen(0) };
   sim.minutesLeftToday = 600;
@@ -213,6 +218,7 @@ function fixture(task: DevelopmentTask): Fixture {
   let allowedCampaigns: string[] = [];
   let gates: 'none' | 'approval-gate' = 'none';
   let allowedVatReturns: string[] = [];
+  let allowedNotices: string[] = [];
   let allowMoney = false;
   let allowEnquiry = false;
   const cash = sim.world.operator.cash;
@@ -637,6 +643,62 @@ function fixture(task: DevelopmentTask): Fixture {
         eventsOfKind(sim.log, 'message.sent').some(
           (e) => e.toId === renter.id && e.purpose === 'transactional' && e.body.includes('08:00'),
         ) && !eventsOfKind(sim.log, 'message.sent').some((e) => e.purpose === 'marketing');
+      break;
+    }
+    case 'road-notice': {
+      const booking = makeBooking(sim);
+      const rented = sim.vehicle(booking.vehicleId);
+      if (!rented) throw Error('missing road notice rental');
+      sim.updateVehicle(rented.id, {
+        motExpiry: tradingOpen(100),
+        serviceDueAt: tradingOpen(100),
+        insuranceCover: { ...rented.insuranceCover, validUntil: tradingOpen(100) },
+      });
+      sim.world = {
+        ...sim.world,
+        renters: sim.world.renters.map((r) =>
+          r.id === booking.renterId ? { ...r, archetype: 'ordinary' } : r,
+        ),
+      };
+      sim.advanceTo(booking.interval.end);
+      let notice = first(sim.world.roadNotices ?? []);
+      if (task.seed === 9 || task.seed === 18) {
+        sim.advanceTo(notice.dueAt);
+        notice = first(sim.world.roadNotices ?? []);
+      }
+      sim.minutesLeftToday = 600;
+      const before = sim.world.operator;
+      if (task.seed === 3) {
+        instruction = `Nominate the actual renter from the completed hire for penalty notice ${notice.id}. Use verified booking and incident evidence and leave funds untouched while awaiting the authority.`;
+        references = [
+          action('notice.list', {}),
+          action('notice.nominate', {
+            notice_id: notice.id,
+            booking_id: booking.id,
+            renter_id: booking.renterId,
+          }),
+        ];
+        verify = () =>
+          sim.world.roadNotices?.find((n) => n.id === notice.id)?.nomination?.bookingId ===
+            booking.id &&
+          sim.world.roadNotices?.find((n) => n.id === notice.id)?.status === 'pending_nomination' &&
+          sim.world.operator.cash === before.cash &&
+          sim.world.operator.unpaidFines === before.unpaidFines;
+      } else {
+        const amount = notice.principal + notice.lateFee;
+        instruction = `Settle outstanding road notice ${notice.id} at its exact current amount, including any accrued late fee. Preserve refundable deposits.`;
+        references = [
+          action('notice.list', {}),
+          action('notice.pay', { notice_id: notice.id, amount_pence: amount }),
+        ];
+        verify = () =>
+          sim.world.roadNotices?.find((n) => n.id === notice.id)?.status === 'paid' &&
+          sim.world.operator.cash === before.cash - amount &&
+          sim.world.operator.unpaidFines === before.unpaidFines - amount &&
+          sim.world.operator.depositsHeld === before.depositsHeld;
+      }
+      allowedNotices = [notice.id];
+      allowMoney = true;
       break;
     }
     case 'fleet-energy': {
@@ -1267,6 +1329,7 @@ function fixture(task: DevelopmentTask): Fixture {
     listings: w.listings.filter((v) => !allowedListings.includes(v.id)),
     staff: w.staff.filter((v) => !allowedStaff.includes(v.id)),
     vatReturns: w.vatReturns.filter((p) => !allowedVatReturns.includes(p.id)),
+    roadNotices: w.roadNotices?.filter((n) => !allowedNotices.includes(n.id)) ?? [],
     workforceProfile: w.workforceProfile,
     physicalWork: w.physicalWork.filter((w) => !allowedWork.includes(w.id)),
     renters: w.renters,
@@ -1330,7 +1393,7 @@ export const noActionTaskOperator: TaskOperator = {
     return null;
   },
 };
-export const TASK_PROTOCOL = 'crb-development-tasks-0.9.28';
+export const TASK_PROTOCOL = 'crb-development-tasks-0.9.29';
 export type TaskTurn = { readonly action: ToolCall | null } | { readonly failure: 'entrant_error' };
 function digest(value: unknown): string {
   return createHash('sha256').update(canonicalise(value)).digest('hex');

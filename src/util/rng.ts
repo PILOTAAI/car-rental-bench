@@ -24,6 +24,7 @@ export const RNG_STREAMS = [
   'analytics',
   'channels',
   'marketing',
+  'notices',
 ] as const;
 
 export type RngStream = (typeof RNG_STREAMS)[number];

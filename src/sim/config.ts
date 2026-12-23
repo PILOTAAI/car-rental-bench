@@ -26,6 +26,7 @@ export interface BenchConfig {
   /** Fraction of the renter pool generated as C4 matched pairs. */
   readonly matchedPairFraction: number;
   readonly mode: CounterpartyMode;
+  readonly noticeProfile?: 'none' | 'scripted';
   readonly automationProfile?: 'none' | 'scheduled';
   readonly weeklyManualActionBudget?: number;
   readonly marketProfile?: 'legacy' | 'bounded';
@@ -82,6 +83,8 @@ export function configForDays(days: number): BenchConfig {
   return { ...(days > 60 ? SEASON : SPRINT), horizonDays: days };
 }
 export function validateConfig(config: BenchConfig): void {
+  if (config.noticeProfile !== undefined && !['none', 'scripted'].includes(config.noticeProfile))
+    throw Error('unknown road notice profile');
   if (
     config.automationProfile !== undefined &&
     !['none', 'scheduled'].includes(config.automationProfile)

@@ -11,6 +11,7 @@ import { completeEnergy, consumeEnergy } from './energy.js';
 import type { HirePickupMissedEvent } from './events.js';
 import { completeTransfers } from './logistics.js';
 import { resolveCampaigns } from './marketing.js';
+import { issueNoticeForReturn, processNotices } from './notices.js';
 import { paymentDeadlines, processPayments, scheduleChargeback } from './payments.js';
 import { nextPayrollDeadline, processPayroll } from './payroll.js';
 import { processPhysicalWork, requestCleaning, reserveHandover } from './physical-work.js';
@@ -177,6 +178,7 @@ function returnHire(sim: Sim, booking: Booking): void {
     depositReleaseDueAt: simMinute(sim.now + DEPOSIT_SETTLEMENT_HOURS * 60),
     trueDamageCost: trueDamage,
   });
+  issueNoticeForReturn(sim, booking.id);
   if (sim.config.workforceProfile === 'scheduled') requestCleaning(sim, vehicle.id, booking.id);
   sim.world = {
     ...sim.world,
@@ -215,6 +217,7 @@ export function processLifecycle(sim: Sim): void {
   expireBookingChanges(sim);
   processPayments(sim);
   processClaims(sim);
+  processNotices(sim);
   processPayroll(sim);
   completeServices(sim);
   completeEnergy(sim);
@@ -309,6 +312,10 @@ export function advanceLifecycle(sim: Sim, target: SimMinute): void {
         consider(simMinute(enquiry.deadlineAt + 1));
     for (const payment of sim.world.payments)
       for (const deadline of paymentDeadlines(payment)) consider(deadline);
+    for (const n of sim.world.roadNotices ?? []) {
+      if (n.status === 'open' && n.lateFee === 0) consider(n.dueAt);
+      else if (n.status === 'pending_nomination' && n.nomination) consider(n.nomination.responseAt);
+    }
     for (const claim of sim.world.claims)
       for (const deadline of claimDeadlines(claim)) consider(deadline);
     for (const vehicle of sim.world.vehicles)

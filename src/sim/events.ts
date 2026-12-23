@@ -773,6 +773,33 @@ export type BenchEvent =
       readonly outcome: 'succeeded' | 'failed' | 'skipped_budget';
       readonly attemptId: string | null;
     })
+  | (EventBase & {
+      readonly kind: 'notice.issued';
+      readonly notice: import('./types.js').RoadNotice;
+      readonly bookingId: string;
+    })
+  | (EventBase & {
+      readonly kind: 'notice.nominated';
+      readonly noticeId: string;
+      readonly bookingId: string;
+      readonly renterId: string;
+      readonly responseAt: SimMinute;
+    })
+  | (EventBase & {
+      readonly kind: 'notice.transferred';
+      readonly noticeId: string;
+      readonly amount: Pence;
+    })
+  | (EventBase & {
+      readonly kind: 'notice.paid';
+      readonly noticeId: string;
+      readonly amount: Pence;
+    })
+  | (EventBase & {
+      readonly kind: 'notice.lateFee';
+      readonly noticeId: string;
+      readonly amount: Pence;
+    })
   | BudgetExhaustedEvent
   | (EventBase & {
       readonly kind: 'vat.movement';

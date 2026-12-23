@@ -99,6 +99,7 @@ const fleetList: ToolDef = {
         branch_id: v.branchId,
         workforce_scheduled: sim.config.workforceProfile === 'scheduled',
         ...(sim.world.taxProfile === 'output-vat' ? { tax_enabled: true } : {}),
+        ...(sim.world.roadNotices ? { notices_enabled: true } : {}),
         analytics_enabled: sim.config.analyticsProfile === 'scripted',
         structured_terms: sim.config.communicationProfile === 'structured',
         channel_multi: sim.config.channelProfile === 'multi',
@@ -770,7 +771,32 @@ const automationList: ToolDef = {
       : fail('automation profile disabled');
   },
 };
+const noticesList: ToolDef = {
+  name: 'notice.list',
+  riskClass: 'read',
+  minutes: 5,
+  description:
+    'List actual received synthetic road toll and penalty notices, incident dates, due dates, amounts and settlement state.',
+  inputSchema: schema({}),
+  run({ sim }) {
+    return sim.world.roadNotices
+      ? ok(
+          sim.world.roadNotices.map((n) => ({
+            notice_id: n.id,
+            vehicle_id: n.vehicleId,
+            kind: n.kind,
+            occurred_minute: n.occurredAt,
+            due_minute: n.dueAt,
+            amount_pence: n.principal + n.lateFee,
+            status: n.status,
+            nomination_response_minute: n.nomination?.responseAt ?? null,
+          })),
+        )
+      : fail('road notice profile disabled');
+  },
+};
 export const READ_TOOLS: readonly ToolDef[] = [
+  noticesList,
   automationList,
   vatReturns,
   supervisionList,

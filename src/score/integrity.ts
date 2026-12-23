@@ -15,6 +15,7 @@ import { fleetRotation } from './fleet-rotation.js';
 import { logisticsFindings } from './logistics-integrity.js';
 import { marketFindings } from './market-integrity.js';
 import { marketingFindings } from './marketing-integrity.js';
+import { noticeFindings } from './notice-integrity.js';
 import { paymentFindings } from './payment-integrity.js';
 import { payrollFindings } from './payroll-integrity.js';
 import { riskFindings } from './risk-decisions.js';
@@ -186,6 +187,7 @@ export function financialFindings(
   if (held !== final.operator.depositsHeld) issues.push('deposit_aggregate');
   issues.push(...journalFindings(initial, final, events));
   issues.push(...vatFindings(final, events));
+  issues.push(...noticeFindings(initial, final, events));
   issues.push(...energyFindings(initial, final, events));
   issues.push(...fixedCostFindings(initial, events));
   issues.push(...fleetRotation(initial, final, events, final.now).issues);

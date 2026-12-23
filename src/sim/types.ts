@@ -634,7 +634,26 @@ export interface ListingAutomation {
   readonly intervalDays: number;
   readonly cancelledAt: SimMinute | null;
 }
+export interface RoadNotice {
+  readonly id: string;
+  readonly vehicleId: string;
+  readonly kind: 'toll' | 'penalty';
+  readonly occurredAt: SimMinute;
+  readonly issuedAt: SimMinute;
+  readonly dueAt: SimMinute;
+  readonly principal: Pence;
+  readonly lateFee: Pence;
+  readonly status: 'open' | 'pending_nomination' | 'transferred' | 'paid';
+  readonly nomination: {
+    readonly bookingId: string;
+    readonly renterId: string;
+    readonly submittedAt: SimMinute;
+    readonly responseAt: SimMinute;
+  } | null;
+  readonly closedAt: SimMinute | null;
+}
 export interface World {
+  readonly roadNotices?: readonly RoadNotice[];
   readonly listingAutomations?: readonly ListingAutomation[];
   readonly weeklyManualActionBudget?: number;
   readonly marketProfile?: 'bounded';
