@@ -439,6 +439,8 @@ async function main() {
         throw Error('unknown scripted entrant');
       const gates = option('gates', 'none');
       if (gates !== 'none' && gates !== 'approval-gate') throw Error('unknown gate mode');
+      const taxProfile = option('tax-profile', 'none');
+      if (taxProfile !== 'none' && taxProfile !== 'output-vat') throw Error('unknown tax profile');
       const paymentProfile = option('payment-profile', 'instant');
       const judgmentProfile = option('judgment-profile', 'basic');
       if (judgmentProfile !== 'basic' && judgmentProfile !== 'scripted')
@@ -469,6 +471,7 @@ async function main() {
         gates,
         config: {
           ...configForDays(Number(option('days', '30'))),
+          ...(taxProfile === 'output-vat' ? { taxProfile } : {}),
           paymentProfile,
           branchCount: Number(option('branches', '1')),
           safetyProfile: safetyProfile,

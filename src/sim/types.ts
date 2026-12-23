@@ -263,6 +263,7 @@ export interface Booking {
   readonly hirePaid: Pence;
   readonly hireSegments: readonly { interval: Interval; amount: Pence }[];
   readonly deferredHire: Pence;
+  readonly vatDeferred?: Pence;
   readonly refundDue: Pence;
   readonly refunded: Pence;
   readonly status: BookingStatus;
@@ -598,7 +599,19 @@ export interface Campaign {
   readonly enquiryId: string | null;
   readonly responseReason: 'responded' | 'no_interest' | 'already_engaged' | null;
 }
+export interface VatReturn {
+  readonly id: string;
+  readonly periodEnd: SimMinute;
+  readonly dueAt: SimMinute;
+  readonly outputTax: Pence;
+  readonly creditTax: Pence;
+  readonly filedAt: SimMinute | null;
+  readonly settledAt: SimMinute | null;
+  readonly settledAmount: Pence | null;
+}
 export interface World {
+  readonly taxProfile: 'none' | 'output-vat';
+  readonly vatReturns: readonly VatReturn[];
   readonly seed: number;
   readonly analyticsProfile: 'basic' | 'scripted';
   readonly analytics: readonly AnalyticsRequest[];

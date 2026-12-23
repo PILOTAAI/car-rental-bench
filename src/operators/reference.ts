@@ -24,6 +24,7 @@ interface VehicleRow {
   branch_id: string;
   workforce_scheduled: boolean;
   analytics_enabled: boolean;
+  tax_enabled?: boolean;
   structured_terms: boolean;
   channel_multi: boolean;
   marketing_enabled: boolean;
@@ -83,6 +84,15 @@ export function createReferenceOperator(): BenchOperator {
   let vehicles: VehicleRow[] = [];
   let enquiries: EnquiryRow[] = [];
   let bookings: BookingRow[] = [];
+  let vat: {
+    period_id: string;
+    closed: boolean;
+    output_tax_pence: number;
+    credit_tax_pence: number;
+    net_amount_pence: number;
+    filed_at: number | null;
+    settled_at: number | null;
+  }[] = [];
   const renters = new Map<string, RenterRow>();
   const refused = new Set<string>();
   let cases: CustomerCaseRow[] = [];
@@ -167,6 +177,7 @@ export function createReferenceOperator(): BenchOperator {
           };
         }),
       );
+    else if (call.tool === 'vat.returns' && rows) vat = rows as typeof vat;
     else if (call.tool === 'enquiries.list' && rows) enquiries = rows as EnquiryRow[];
     else if (call.tool === 'enquiry.clarify' && typeof view.lastResult === 'object') {
       const data = view.lastResult as {
@@ -207,6 +218,7 @@ export function createReferenceOperator(): BenchOperator {
   function vetPlan(): ToolCall[] {
     const seen = new Set<string>();
     const plan: ToolCall[] = [];
+    if (vehicles.some((v) => v.tax_enabled)) plan.push({ tool: 'vat.returns', args: {} });
     if (vehicles.some((v) => v.workforce_scheduled)) plan.push({ tool: 'staff.rota', args: {} });
     if (vehicles.some((v) => v.analytics_enabled))
       plan.push({ tool: 'analytics.requests', args: {} });
@@ -228,6 +240,21 @@ export function createReferenceOperator(): BenchOperator {
   function actPlan(today: number, horizonDays: number): ToolCall[] {
     const plan: ToolCall[] = [];
     const plannedVehicles = new Set<string>();
+    for (const period of vat.filter((p) => p.closed && p.settled_at === null)) {
+      if (period.filed_at === null)
+        plan.push({
+          tool: 'vat.fileReturn',
+          args: {
+            period_id: period.period_id,
+            output_tax_pence: period.output_tax_pence,
+            credit_tax_pence: period.credit_tax_pence,
+          },
+        });
+      plan.push({
+        tool: 'vat.settleReturn',
+        args: { period_id: period.period_id, net_amount_pence: period.net_amount_pence },
+      });
+    }
     if (marketing) {
       let remaining = marketing.remaining_budget_pence;
       for (const offer of marketing.offers)

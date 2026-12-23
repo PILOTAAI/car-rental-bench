@@ -43,6 +43,7 @@ import {
   type Vehicle,
   type World,
 } from './types.js';
+import { allocateTax, recordVatMovement, vatOnGross } from './vat.js';
 
 /** Scalars only: an object or array argument is summarised, never inlined. */
 function scalarDigest(
@@ -447,6 +448,49 @@ export class Sim {
     return true;
   }
 
+  recordHireReceipt(
+    bookingId: string,
+    gross: Pence,
+    origin: 'booking.confirmed' | 'booking.extended',
+  ): void {
+    const booking = this.booking(bookingId);
+    if (!booking || gross <= 0) throw Error('invalid hire receipt');
+    const tax = this.world.taxProfile === 'output-vat' ? vatOnGross(gross) : pence(0);
+    if (this.world.taxProfile === 'output-vat') {
+      this.updateBooking(bookingId, {
+        vatDeferred: addPence(booking.vatDeferred ?? pence(0), tax),
+      });
+      recordVatMovement(this, bookingId, 'capture', gross, tax);
+    }
+    this.creditCash(gross);
+    this.postJournal(origin, [
+      { accountCode: 'cash', amount: gross },
+      { accountCode: 'deferred_hire', amount: subPence(gross, tax) },
+      { accountCode: 'vat_payable', amount: tax },
+    ]);
+  }
+
+  recordHireRefund(
+    bookingId: string,
+    gross: Pence,
+    origin: 'booking.cancelled' | 'booking.pickupMissed',
+  ): void {
+    const booking = this.booking(bookingId);
+    if (!booking || gross < 0 || gross > booking.deferredHire) throw Error('invalid hire credit');
+    if (gross === 0) return;
+    const tax = allocateTax(booking, gross);
+    this.updateBooking(bookingId, { deferredHire: subPence(booking.deferredHire, gross) });
+    if (this.world.taxProfile === 'output-vat') {
+      this.updateBooking(bookingId, { vatDeferred: pence((booking.vatDeferred ?? 0) - tax) });
+      recordVatMovement(this, bookingId, 'credit', gross, tax);
+    }
+    this.postJournal(origin, [
+      { accountCode: 'deferred_hire', amount: pence(tax - gross) },
+      { accountCode: 'refunds_payable', amount: gross },
+      { accountCode: 'vat_payable', amount: pence(-tax) },
+    ]);
+  }
+
   earnHire(
     bookingId: string,
     amount: Pence,
@@ -455,12 +499,18 @@ export class Sim {
     const b = this.booking(bookingId);
     if (!b || amount < 0 || amount > b.deferredHire) throw Error('invalid hire recognition');
     if (amount === 0) return;
+    const tax = allocateTax(b, amount);
+    const net = subPence(amount, tax);
     this.updateBooking(bookingId, { deferredHire: subPence(b.deferredHire, amount) });
+    if (this.world.taxProfile === 'output-vat') {
+      this.updateBooking(bookingId, { vatDeferred: pence((b.vatDeferred ?? 0) - tax) });
+      recordVatMovement(this, bookingId, 'recognition', amount, tax);
+    }
     this.postJournal(
       account === 'hire_income' ? 'hire.earned' : 'booking.cancellationFee',
       [
-        { accountCode: 'deferred_hire', amount: pence(-amount) },
-        { accountCode: account, amount },
+        { accountCode: 'deferred_hire', amount: pence(-net) },
+        { accountCode: account, amount: net },
       ],
       b.vehicleId,
     );

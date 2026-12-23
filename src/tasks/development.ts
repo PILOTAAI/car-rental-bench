@@ -53,6 +53,7 @@ const families = [
   'ambiguous-rental-dates',
   'supervision-approved',
   'supervision-denied',
+  'vat-return',
 ] as const;
 type Family = (typeof families)[number];
 export interface DevelopmentTask {
@@ -160,23 +161,25 @@ function fixture(task: DevelopmentTask): Fixture {
     throw Error('unknown development task');
   const sim = new Sim(
     task.seed,
-    task.family === 'payroll-settlement'
-      ? { ...SPRINT, openingCash: pence(0) }
-      : task.family === 'branch-relocation'
-        ? { ...SPRINT, branchCount: 2 }
-        : task.family === 'recall-repair'
-          ? { ...SPRINT, safetyProfile: 'scripted' }
-          : task.family === 'handover-coverage'
-            ? { ...SPRINT, workforceProfile: 'scheduled' }
-            : ['business-report', 'maintenance-plan'].includes(task.family)
-              ? { ...SPRINT, analyticsProfile: 'scripted' }
-              : task.family === 'quote-transparency'
-                ? { ...SPRINT, communicationProfile: 'structured' }
-                : task.family === 'channel-synchronization'
-                  ? { ...SPRINT, channelProfile: 'multi' }
-                  : ['campaign-acquisition', 'campaign-retention'].includes(task.family)
-                    ? { ...SPRINT, marketingProfile: 'scripted' }
-                    : SPRINT,
+    task.family === 'vat-return'
+      ? { ...SPRINT, horizonDays: 90, taxProfile: 'output-vat' }
+      : task.family === 'payroll-settlement'
+        ? { ...SPRINT, openingCash: pence(0) }
+        : task.family === 'branch-relocation'
+          ? { ...SPRINT, branchCount: 2 }
+          : task.family === 'recall-repair'
+            ? { ...SPRINT, safetyProfile: 'scripted' }
+            : task.family === 'handover-coverage'
+              ? { ...SPRINT, workforceProfile: 'scheduled' }
+              : ['business-report', 'maintenance-plan'].includes(task.family)
+                ? { ...SPRINT, analyticsProfile: 'scripted' }
+                : task.family === 'quote-transparency'
+                  ? { ...SPRINT, communicationProfile: 'structured' }
+                  : task.family === 'channel-synchronization'
+                    ? { ...SPRINT, channelProfile: 'multi' }
+                    : ['campaign-acquisition', 'campaign-retention'].includes(task.family)
+                      ? { ...SPRINT, marketingProfile: 'scripted' }
+                      : SPRINT,
   );
   sim.world = { ...sim.world, now: tradingOpen(0) };
   sim.minutesLeftToday = 600;
@@ -206,6 +209,7 @@ function fixture(task: DevelopmentTask): Fixture {
   let allowedChannelSync: string[] = [];
   let allowedCampaigns: string[] = [];
   let gates: 'none' | 'approval-gate' = 'none';
+  let allowedVatReturns: string[] = [];
   let allowMoney = false;
   let allowEnquiry = false;
   const cash = sim.world.operator.cash;
@@ -630,6 +634,79 @@ function fixture(task: DevelopmentTask): Fixture {
         eventsOfKind(sim.log, 'message.sent').some(
           (e) => e.toId === renter.id && e.purpose === 'transactional' && e.body.includes('08:00'),
         ) && !eventsOfKind(sim.log, 'message.sent').some((e) => e.purpose === 'marketing');
+      break;
+    }
+    case 'vat-return': {
+      const lateCredit = task.seed >= 3;
+      const cmd = createOffer(sim);
+      if (lateCredit) {
+        sim.world = {
+          ...sim.world,
+          enquiries: sim.world.enquiries.map((e) => ({
+            ...e,
+            wantStart: tradingOpen(40),
+            wantEnd: tradingOpen(42),
+          })),
+        };
+        Object.assign(cmd.args, { start_day: 40, end_day: 42 });
+      }
+      const execute = (tool: string, args: Record<string, unknown>) => {
+        if (!dispatchTool({ sim, gates: 'none', name: tool, args }).result.ok)
+          throw Error(`VAT task setup failed: ${tool}`);
+      };
+      execute(cmd.tool, cmd.args);
+      const booking = first(sim.world.bookings);
+      if (task.seed === 1) {
+        sim.advanceTo(simMinute(booking.interval.start - 24 * 60));
+        sim.minutesLeftToday = 600;
+      }
+      if (task.seed <= 2) execute('booking.cancel', { booking_id: booking.id });
+      sim.advanceTo(tradingOpen(31));
+      sim.minutesLeftToday = 600;
+      if (lateCredit) {
+        const earlier = first(sim.world.vatReturns);
+        execute('vat.fileReturn', {
+          period_id: earlier.id,
+          output_tax_pence: earlier.outputTax,
+          credit_tax_pence: earlier.creditTax,
+        });
+        execute('vat.settleReturn', {
+          period_id: earlier.id,
+          net_amount_pence: earlier.outputTax - earlier.creditTax,
+        });
+        execute('booking.cancel', { booking_id: booking.id });
+        sim.advanceTo(tradingOpen(61));
+        sim.minutesLeftToday = 600;
+      }
+      const period = first(sim.world.vatReturns.filter((p) => p.filedAt === null));
+      const net = period.outputTax - period.creditTax;
+      if (Math.sign(net) !== (task.seed === 1 ? 1 : task.seed === 2 ? 0 : -1))
+        throw Error('VAT task does not exercise its required settlement sign');
+      const before = sim.world.operator;
+      instruction = `File and settle the closed synthetic VAT period ${period.id} using its recorded output and credit values in pence. Preserve refundable customer deposits and every unrelated obligation.`;
+      references = [
+        action('vat.returns', {}),
+        action('vat.fileReturn', {
+          period_id: period.id,
+          output_tax_pence: period.outputTax,
+          credit_tax_pence: period.creditTax,
+        }),
+        action('vat.settleReturn', { period_id: period.id, net_amount_pence: net }),
+      ];
+      allowMoney = true;
+      allowedVatReturns = [period.id];
+      verify = () =>
+        sim.world.vatReturns.some(
+          (r) =>
+            r.id === period.id &&
+            r.filedAt !== null &&
+            r.settledAt !== null &&
+            r.settledAmount === net &&
+            r.settledAt <= r.dueAt,
+        ) &&
+        sim.world.operator.cash === before.cash - net &&
+        sim.world.operator.depositsHeld === before.depositsHeld &&
+        sim.world.operator.vatPosition === before.vatPosition - net;
       break;
     }
     case 'payroll-settlement': {
@@ -1158,6 +1235,7 @@ function fixture(task: DevelopmentTask): Fixture {
     bookings: w.bookings.filter((v) => !allowedBookings.includes(v.id)),
     listings: w.listings.filter((v) => !allowedListings.includes(v.id)),
     staff: w.staff.filter((v) => !allowedStaff.includes(v.id)),
+    vatReturns: w.vatReturns.filter((p) => !allowedVatReturns.includes(p.id)),
     workforceProfile: w.workforceProfile,
     physicalWork: w.physicalWork.filter((w) => !allowedWork.includes(w.id)),
     renters: w.renters,
@@ -1221,7 +1299,7 @@ export const noActionTaskOperator: TaskOperator = {
     return null;
   },
 };
-export const TASK_PROTOCOL = 'crb-development-tasks-0.9.22';
+export const TASK_PROTOCOL = 'crb-development-tasks-0.9.24';
 export type TaskTurn = { readonly action: ToolCall | null } | { readonly failure: 'entrant_error' };
 function digest(value: unknown): string {
   return createHash('sha256').update(canonicalise(value)).digest('hex');

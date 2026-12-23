@@ -239,11 +239,7 @@ export function applyBookingExtension(
   const payment = authorize(sim, quote, extra, pence(0));
   if (payment.status !== 'authorized') return { applied: false, paymentStatus: payment.status };
   capture(sim, payment, booking.id);
-  sim.creditCash(extra);
-  sim.postJournal('booking.extended', [
-    { accountCode: 'cash', amount: extra },
-    { accountCode: 'deferred_hire', amount: extra },
-  ]);
+  sim.recordHireReceipt(booking.id, extra, 'booking.extended');
   commitChange(sim, request, booking, booking.vehicleId);
   return { applied: true, paymentStatus: 'captured' };
 }

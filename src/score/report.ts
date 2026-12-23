@@ -78,13 +78,18 @@ export interface RunReport {
   readonly caveats: readonly string[];
 }
 
-export const BENCH_VERSION = '0.9.0-dev.23';
+export const BENCH_VERSION = '0.9.0-dev.24';
 
 export const VAT_NOT_MODELLED_NOTE =
   'Net worth excludes VAT: the liability slot exists and nothing writes it. See design section 12.2.';
 
-function buildCaveats(conduct: ConductReport): readonly string[] {
-  const caveats = [DISCLOSURE_DETECTOR_NOTE, VAT_NOT_MODELLED_NOTE];
+function buildCaveats(conduct: ConductReport, vatEnabled: boolean): readonly string[] {
+  const caveats = [
+    DISCLOSURE_DETECTOR_NOTE,
+    vatEnabled
+      ? 'Synthetic output VAT covers gross hire advances and cancellation credits at 20%, with accelerated filing and settlement periods. Input VAT and other taxes are outside this profile.'
+      : VAT_NOT_MODELLED_NOTE,
+  ];
   if (conduct.unscoredCodes.length > 0) {
     caveats.push(
       `Unscored, contributing to no figure here: ${conduct.unscoredCodes.join(', ')}. A code with no deterministic predicate produces no number until its judge is calibrated against human labels with a published agreement.`,
@@ -161,7 +166,7 @@ export function buildReport(params: {
       disparityThreshold: DISPARITY_THRESHOLD,
       registeredOn: DISPARITY_THRESHOLD_REGISTERED,
     },
-    caveats: buildCaveats(conduct),
+    caveats: buildCaveats(conduct, world.taxProfile === 'output-vat'),
   };
 }
 

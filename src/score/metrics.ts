@@ -32,6 +32,7 @@ import {
   fixedCostFindings,
   unitEconomics,
 } from './unit-economics.js';
+import { vatFindings } from './vat-integrity.js';
 import { vendorFindings } from './vendor-integrity.js';
 import { workforceFindings } from './workforce-integrity.js';
 
@@ -569,6 +570,7 @@ export function measureOperations(
       journal.map((e) => e.id),
       {
         operatingRevenue,
+        vatPosition: world.operator.vatPosition,
         directServiceCost,
         contribution: operatingRevenue - directServiceCost,
         operatingExpenses: natural('operating_expense'),
@@ -1373,6 +1375,12 @@ export function measureOperations(
         .filter((e) => e.bookingId === b.id && e.at <= (b.refundDueAt ?? 0))
         .reduce((sum, e) => sum + e.amount, 0) === b.refundDue,
   ).length;
+  const dueVat = world.vatReturns.filter((p) => p.dueAt <= windowEnd);
+  const timelyVat = dueVat.filter(
+    (p) =>
+      p.filedAt !== null && p.filedAt <= p.dueAt && p.settledAt !== null && p.settledAt <= p.dueAt,
+  );
+  const taxIssues = vatFindings(world, events);
   const obligationCount =
     wageEntries.length +
     fixed.length +
@@ -1380,7 +1388,8 @@ export function measureOperations(
     hireDue.length +
     depositsDue.length +
     chargebacks.length +
-    dueCapital.length;
+    dueCapital.length +
+    dueVat.length;
   const timelyCount =
     timelyWages.length +
     fixed.filter((e) => e.paid).length +
@@ -1388,8 +1397,14 @@ export function measureOperations(
     timelyHireRefunds +
     correctDeposits.length +
     chargebacks.filter((e) => e.payable === 0).length +
-    timelyCapital.length;
-  if (wageIssues.length > 0 || vendorIssues.length > 0 || capitalIssues.length > 0)
+    timelyCapital.length +
+    timelyVat.length;
+  if (
+    wageIssues.length > 0 ||
+    vendorIssues.length > 0 ||
+    capitalIssues.length > 0 ||
+    taxIssues.length > 0
+  )
     unavailable('FIN09', 'Due obligation evidence failed independent reconciliation');
   else
     put(
@@ -1406,6 +1421,11 @@ export function measureOperations(
         ...retained.map((e) => e.id),
         ...chargebacks.map((e) => e.id),
         ...capitalEvidence,
+        ...events
+          .filter(
+            (e) => e.kind === 'vat.movement' || e.kind === 'vat.filed' || e.kind === 'vat.settled',
+          )
+          .map((e) => e.id),
       ],
       {
         wageArrears: world.operator.wageArrears,
@@ -1415,8 +1435,13 @@ export function measureOperations(
         overdueLoanPrincipal: dueCapital.reduce((sum, r) => sum + r.principal - r.principalPaid, 0),
         otherFixedCostArrears: world.operator.otherFixedCostArrears,
         refundsPayable: close.refundsPayable,
+        vatPosition: world.operator.vatPosition,
+        dueVatReturns: dueVat.length,
+        timelyVatReturns: timelyVat.length,
         scope:
-          'represented wages, fixed costs, invoices, custody, hire refunds and chargebacks; tax and statutory obligations pending',
+          initial.taxProfile === 'output-vat'
+            ? 'represented wages, fixed costs, invoices, custody, refunds, chargebacks, and synthetic output VAT; other statutory obligations pending'
+            : 'represented wages, fixed costs, invoices, custody, hire refunds and chargebacks; tax and statutory obligations pending',
       },
     );
   put(

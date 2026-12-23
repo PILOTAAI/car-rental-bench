@@ -755,6 +755,25 @@ export type BenchEvent =
   | AnalyticsPlannedEvent
   | EntrantFailedEvent
   | BudgetExhaustedEvent
+  | (EventBase & {
+      readonly kind: 'vat.movement';
+      readonly movement: 'capture' | 'credit' | 'recognition';
+      readonly bookingId: string;
+      readonly gross: Pence;
+      readonly tax: Pence;
+      readonly periodId: string;
+    })
+  | (EventBase & {
+      readonly kind: 'vat.filed';
+      readonly periodId: string;
+      readonly outputTax: Pence;
+      readonly creditTax: Pence;
+    })
+  | (EventBase & {
+      readonly kind: 'vat.settled';
+      readonly periodId: string;
+      readonly amount: Pence;
+    })
   | CashChangedEvent
   | FixedCostsChargedEvent
   | QuoteIssuedEvent

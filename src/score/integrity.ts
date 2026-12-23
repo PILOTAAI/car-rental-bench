@@ -18,6 +18,7 @@ import { riskFindings } from './risk-decisions.js';
 import { safetyFindings } from './safety-integrity.js';
 import { transparencyFindings } from './transparency-integrity.js';
 import { fixedCostFindings } from './unit-economics.js';
+import { vatFindings } from './vat-integrity.js';
 import { vendorFindings } from './vendor-integrity.js';
 import { workforceFindings } from './workforce-integrity.js';
 
@@ -28,7 +29,10 @@ function balances(world: World): Record<string, number> {
     fleet_assets: world.vehicles.reduce((sum, vehicle) => sum + realizableVehicleValue(vehicle), 0),
     receivables: o.receivables,
     deposits_held: o.depositsHeld,
-    deferred_hire: world.bookings.reduce((sum, b) => sum + b.deferredHire, 0),
+    deferred_hire: world.bookings.reduce(
+      (sum, b) => sum + b.deferredHire - (b.vatDeferred ?? 0),
+      0,
+    ),
     refunds_payable: world.bookings.reduce((sum, b) => sum + b.refundDue - b.refunded, 0),
     claims_outstanding: o.outstandingClaims,
     wages_payable: o.wageArrears,
@@ -176,6 +180,7 @@ export function financialFindings(
   }
   if (held !== final.operator.depositsHeld) issues.push('deposit_aggregate');
   issues.push(...journalFindings(initial, final, events));
+  issues.push(...vatFindings(final, events));
   issues.push(...fixedCostFindings(initial, events));
   issues.push(...fleetRotation(initial, final, events, final.now).issues);
   issues.push(...acquisitionFindings(initial, final, events));

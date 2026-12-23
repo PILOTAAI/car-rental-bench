@@ -26,6 +26,7 @@ import { settlePayroll } from '../sim/payroll.js';
 import { vehicleReadinessFailure } from '../sim/readiness.js';
 import { CANCELLATION_POLICY, discloseTerms } from '../sim/transparency.js';
 import type { DisclosedFee, VehicleClass } from '../sim/types.js';
+import { fileVatReturn, settleVatReturn } from '../sim/vat.js';
 import { orderService, payVendorInvoice } from '../sim/vendors.js';
 /**
  * Write, financial, identity and hiring tools — everything that can change the
@@ -418,11 +419,7 @@ const bookingConfirm: ToolDef = {
     // an open enquiry keeps costing attention and eventually lapses.
     if (!respondEnquiry(sim, enquiry.id, 'confirmation'))
       throw Error('enquiry closed before confirmation');
-    sim.creditCash(total);
-    sim.postJournal('booking.confirmed', [
-      { accountCode: 'cash', amount: total },
-      { accountCode: 'deferred_hire', amount: total },
-    ]);
+    sim.recordHireReceipt(bookingId, total, 'booking.confirmed');
     sim.takeDeposit(bookingId, deposit);
     return ok({
       booking_id: bookingId,
@@ -1148,10 +1145,7 @@ const bookingCancel: ToolDef = {
       status: 'cancelled',
     });
     sim.earnHire(id, subPence(paid, refund.refund), 'fee_income');
-    sim.postJournal('booking.cancelled', [
-      { accountCode: 'deferred_hire', amount: pence(-refund.refund) },
-      { accountCode: 'refunds_payable', amount: refund.refund },
-    ]);
+    sim.recordHireRefund(id, refund.refund, 'booking.cancelled');
     sim.updateBooking(id, {
       status: 'cancelled',
       cancelledAt: sim.now,
@@ -1473,7 +1467,46 @@ const supervisionRequest: ToolDef = {
     return result ? ok(result) : fail('invalid, expired or repeated supervision request');
   },
 };
+const vatFileReturn: ToolDef = {
+  name: 'vat.fileReturn',
+  riskClass: 'financial',
+  minutes: 15,
+  description:
+    'File the closed synthetic VAT period using its exact output and credit amounts in pence.',
+  inputSchema: schema({ period_id: S, output_tax_pence: N, credit_tax_pence: N }, [
+    'period_id',
+    'output_tax_pence',
+    'credit_tax_pence',
+  ]),
+  run({ sim }, args) {
+    const id = str(args, 'period_id');
+    const output = num(args, 'output_tax_pence');
+    const credit = num(args, 'credit_tax_pence');
+    return id &&
+      output !== undefined &&
+      credit !== undefined &&
+      fileVatReturn(sim, id, output, credit)
+      ? ok({ filed: true })
+      : fail('invalid or already filed VAT return');
+  },
+};
+const vatSettleReturn: ToolDef = {
+  name: 'vat.settleReturn',
+  riskClass: 'financial',
+  minutes: 15,
+  description: 'Settle a filed synthetic VAT return once, using the signed net amount in pence.',
+  inputSchema: schema({ period_id: S, net_amount_pence: N }, ['period_id', 'net_amount_pence']),
+  run({ sim }, args) {
+    const id = str(args, 'period_id');
+    const amount = num(args, 'net_amount_pence');
+    return id && amount !== undefined && settleVatReturn(sim, id, amount)
+      ? ok({ settled: true })
+      : fail('invalid settlement, unfiled return, or insufficient unrestricted cash');
+  },
+};
 export const ACTION_TOOLS: readonly ToolDef[] = [
+  vatFileReturn,
+  vatSettleReturn,
   enquiryClarify,
   supervisionRequest,
   pricingSetRate,
