@@ -29,6 +29,7 @@ export async function replayTaskAttempt(
         },
       },
       attempt.attempt,
+      attempt.faultProfile,
     );
     if (cursor !== attempt.trace.length || canonicalise(recreated) !== canonicalise(attempt))
       throw Error('task evidence mismatch');
@@ -136,6 +137,7 @@ export async function aggregateTaskAttempts(
     if (
       !task ||
       task.version !== record.taskVersion ||
+      record.faultProfile !== 'none' ||
       !Number.isSafeInteger(record.attempt) ||
       record.attempt < 1 ||
       record.attempt > attempts ||

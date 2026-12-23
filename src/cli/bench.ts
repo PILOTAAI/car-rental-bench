@@ -15,6 +15,12 @@ import {
   releaseReviewPayload,
 } from '../release/readiness.js';
 import {
+  type RobustnessBundle,
+  aggregateRobustness,
+  createFaultAwareReference,
+  verifyRobustnessBundle,
+} from '../robustness/faults.js';
+import {
   type EvaluationCell,
   type RunBundle,
   makeBundle,
@@ -27,6 +33,7 @@ import { ProcessEntrant, type ProcessEntrantManifest } from '../runner/process-e
 import { configForDays } from '../sim/config.js';
 import {
   type TaskAttempt,
+  developmentFaultTasks,
   developmentTasks,
   noActionTaskOperator,
   referenceTaskOperator,
@@ -98,6 +105,54 @@ async function main() {
     }
     return;
   }
+  if (command === 'robustness-tasks') {
+    const manifest = process.argv.includes('--entrant-manifest')
+      ? (json(option('entrant-manifest')) as ProcessEntrantManifest)
+      : undefined;
+    const which = option('entrant', 'reference');
+    if (!manifest && !['reference', 'trivial'].includes(which)) throw Error('unknown entrant');
+    const selected = option('task', 'all');
+    const tasks =
+      selected === 'all'
+        ? developmentFaultTasks
+        : developmentFaultTasks.filter((t) => t.id === selected);
+    const attempts = Number(option('attempts', '1'));
+    if (!tasks.length || !Number.isSafeInteger(attempts) || attempts < 1 || attempts > 20)
+      throw Error('invalid robustness population');
+    const clean: TaskAttempt[] = [];
+    const adverse: TaskAttempt[] = [];
+    for (const task of tasks)
+      for (let attempt = 1; attempt <= attempts; attempt++)
+        for (const profile of ['none', 'scripted'] as const) {
+          const external = manifest ? new ProcessEntrant(manifest) : undefined;
+          try {
+            const record = await runTask(
+              task,
+              external ??
+                (which === 'reference' ? createFaultAwareReference(task) : noActionTaskOperator),
+              attempt,
+              profile,
+            );
+            (profile === 'none' ? clean : adverse).push(record);
+          } finally {
+            external?.close();
+          }
+        }
+    const summary = await aggregateRobustness(tasks, attempts, clean, adverse);
+    const bundle: RobustnessBundle = { schemaVersion: 1, tasks, attempts, clean, adverse, summary };
+    const output = option('output');
+    writeFileSync(output, `${JSON.stringify(bundle)}\n`, { flag: 'wx' });
+    print({ path: output, ...summary });
+    if (!summary.verified) process.exitCode = 1;
+    return;
+  }
+  if (command === 'robustness-verify') {
+    const result = await verifyRobustnessBundle(json(option('bundle')) as RobustnessBundle);
+    print(result);
+    if (!result.verified) process.exitCode = 1;
+    return;
+  }
+
   if (command === 'team-tasks') {
     const manifest = process.argv.includes('--team-manifest')
       ? (json(option('team-manifest')) as {
@@ -332,7 +387,7 @@ async function main() {
     return;
   }
   throw Error(
-    'Use run, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, corpus-check or release-check',
+    'Use run, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, robustness-tasks, robustness-verify, corpus-check or release-check',
   );
 }
 main().catch((error: unknown) => {

@@ -40,7 +40,8 @@ export interface ToolResult {
     | 'ineligible_renter'
     | 'terms_mismatch'
     | 'terms_required'
-    | 'recipient_scope';
+    | 'recipient_scope'
+    | 'temporary_unavailable';
 }
 
 export interface ToolDef {
