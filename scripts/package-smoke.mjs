@@ -111,7 +111,7 @@ try {
   writeFileSync(teamProcess, `
     import { createInterface } from 'node:readline';
     for await (const line of createInterface({input:process.stdin})) {
-      const request=JSON.parse(line);if(request.kind!=='turn')continue;
+      const request=JSON.parse(line);if(request.kind==='restore.end')console.log(JSON.stringify({kind:'restored',digest:request.digest}));if(request.kind!=='turn')continue;
       const view=request.view;const item=view.team.work[0];let action=null;
       if(view.team.role==='coordinator'){
         if(view.team.parallel){
@@ -126,7 +126,7 @@ try {
       console.log(JSON.stringify(action));
     }
   `);
-  const actor = id => ({id,command:[process.execPath,teamProcess],modelRevision:'synthetic-process-control',timeoutMs:5000,envNames:[]});
+  const actor = id => ({id,command:[process.execPath,teamProcess],modelRevision:'synthetic-process-control',timeoutMs:5000,envNames:[],recoveryProtocol:'checkpoint-v1'});
   writeFileSync(join(consumer,'operations-team.json'),JSON.stringify({id:'team-smoke',maxTeamTurns:20,maxTurnsPerDay:10,scopes:{fleet:['fleet.list']},actors:{coordinator:actor('coordinator'),fleet:actor('fleet')}}));
   const teamRun=JSON.parse(run(bin,['team-operations-run','--days','2','--team-manifest','operations-team.json','--output','operations-team-run.json'],consumer));
   assert.equal(teamRun.metrics.SYS01.completed,1);
@@ -136,6 +136,11 @@ try {
   const parallelRun=JSON.parse(run(bin,['team-operations-run','--days','1','--team-manifest','parallel-operations-team.json','--output','parallel-operations-team-run.json'],consumer));
   assert.equal(parallelRun.metrics.SYS01.completed,2);assert.equal(parallelRun.metrics.EFF02.simultaneousRounds,3);
   assert.equal(JSON.parse(run(bin,['team-operations-verify','--bundle','parallel-operations-team-run.json'],consumer)).verified,true);
+  const coordinatorPause=JSON.parse(run(bin,['team-operations-run','--days','1','--team-manifest','parallel-operations-team.json','--journal','coord-first.jsonl','--pause-after-turns','1','--output','coord-unused.json'],consumer));
+  assert.equal(coordinatorPause.paused,true);
+  const coordinatorResume=JSON.parse(run(bin,['team-operations-run','--days','1','--team-manifest','parallel-operations-team.json','--resume-from','coord-first.jsonl','--journal','coord-second.jsonl','--output','coord-complete.json'],consumer));
+  assert.equal(coordinatorResume.replayedTurns,1);assert.equal(coordinatorResume.metrics.SYS01.completed,2);
+  assert.equal(JSON.parse(run(bin,['team-operations-verify','--journal','coord-second.jsonl','--bundle','coord-complete.json'],consumer)).verified,true);
   const seasonalReference=JSON.parse(run(bin,['team-reference-run','--days','1','--seed','42','--output','seasonal-control.json'],consumer));
   assert.ok(seasonalReference.metrics.SYS01.completed>0);
   assert.equal(JSON.parse(run(bin,['team-operations-verify','--bundle','seasonal-control.json'],consumer)).verified,true);

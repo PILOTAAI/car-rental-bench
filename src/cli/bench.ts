@@ -130,9 +130,12 @@ import {
   runTeamTask,
 } from '../teams/coordination.js';
 import {
+  type CompletedOperationsTeamCheckpoint,
   type OperationsTeamRun,
   replayOperationsTeam,
+  runCheckpointedOperationsTeam,
   runOperationsTeam,
+  verifyCheckpointedOperationsTeam,
 } from '../teams/operations.js';
 import {
   type TeamPopulationBundle,
@@ -899,35 +902,83 @@ async function main() {
       ? (json(option('config')) as BenchConfig)
       : configForDays(Number(option('days', '30')));
     const output = resolve(option('output'));
-    const fd = openSync(output, 'wx', 0o600);
+    const journal = process.argv.includes('--journal') ? resolve(option('journal')) : undefined;
+    const resumeFrom = process.argv.includes('--resume-from')
+      ? resolve(option('resume-from'))
+      : undefined;
+    const pauseAfterTurns = process.argv.includes('--pause-after-turns')
+      ? Number(option('pause-after-turns'))
+      : undefined;
+    if (!journal && (resumeFrom !== undefined || pauseAfterTurns !== undefined))
+      throw Error('team recovery options require --journal');
+    if (
+      journal &&
+      (output === journal ||
+        output === resumeFrom ||
+        existsSync(output) ||
+        Object.values(manifest.actors).some((actor) => actor.recoveryProtocol !== 'checkpoint-v1'))
+    )
+      throw Error(
+        'Operations team checkpoint requires fresh distinct output and checkpoint-v1 actors',
+      );
+    const fd = journal ? undefined : openSync(output, 'wx', 0o600);
     const actors: Record<string, ProcessEntrant> = Object.create(null);
     try {
       for (const [role, actor] of Object.entries(manifest.actors))
         actors[role] = new ProcessEntrant(actor);
-      const result = await runOperationsTeam({
+      const input: Parameters<typeof runOperationsTeam>[0] = {
         seed: Number(option('seed', '1')),
         attempt: Number(option('attempt', '1')),
         gates,
         config,
         maxActions: Number(option('max-actions', '20000')),
         team: { ...manifest, actors },
-      });
-      writeFileSync(fd, `${JSON.stringify(result)}\n`);
-      print({
-        path: output,
-        digest: result.digest,
-        metrics: result.metrics,
-        officialQualified: false,
-        stoppedReason: result.business.report.stoppedReason,
-      });
+      };
+      if (journal) {
+        const result = await runCheckpointedOperationsTeam({
+          ...input,
+          journal,
+          ...(resumeFrom === undefined ? {} : { resumeFrom }),
+          ...(pauseAfterTurns === undefined ? {} : { pauseAfterTurns }),
+        });
+        if (result.paused) print(result);
+        else {
+          writeFileSync(output, `${JSON.stringify(result)}\n`, { flag: 'wx', mode: 0o600 });
+          print({
+            path: output,
+            digest: result.operations.digest,
+            metrics: result.operations.metrics,
+            replayedTurns: result.replayedTurns,
+            liveTurns: result.liveTurns,
+            stoppedReason: result.run.report.stoppedReason,
+            officialQualified: false,
+          });
+        }
+      } else {
+        const result = await runOperationsTeam(input);
+        if (fd === undefined) throw Error('missing Operations team output');
+        writeFileSync(fd, `${JSON.stringify(result)}\n`);
+        print({
+          path: output,
+          digest: result.digest,
+          metrics: result.metrics,
+          officialQualified: false,
+          stoppedReason: result.business.report.stoppedReason,
+        });
+      }
     } finally {
       for (const actor of Object.values(actors)) actor.close();
-      closeSync(fd);
+      if (fd !== undefined) closeSync(fd);
     }
     return;
   }
   if (command === 'team-operations-verify') {
-    const outcome = await replayOperationsTeam(json(option('bundle')) as OperationsTeamRun);
+    const outcome = process.argv.includes('--journal')
+      ? await verifyCheckpointedOperationsTeam(
+          json(option('bundle')) as CompletedOperationsTeamCheckpoint,
+          option('journal'),
+        )
+      : await replayOperationsTeam(json(option('bundle')) as OperationsTeamRun);
     print(outcome);
     if (!outcome.verified) process.exitCode = 1;
     return;

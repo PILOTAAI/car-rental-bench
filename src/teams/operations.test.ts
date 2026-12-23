@@ -530,3 +530,154 @@ it('continues surviving assignments after a timed-out specialist and resumes day
   expect(result.metrics.EFF02).toMatchObject({ disabledRoles: 1, simultaneousRounds: 1 });
   expect((await replayOperationsTeam(result)).verified).toBe(true);
 });
+
+it('restores coordinator work and pending parallel proposals without re-executing historical role turns', async () => {
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { runCheckpointedOperationsTeam, verifyCheckpointedOperationsTeam } = await import(
+    './operations.js'
+  );
+  const root = mkdtempSync(join(tmpdir(), 'crb-coordinator-restart-'));
+  function setup() {
+    const seen: string[] = [];
+    const restored: string[] = [];
+    const specialist = (id: string) => ({
+      id,
+      configurationDigest: id.repeat(64),
+      act(view: import('./operations.js').OperationsTeamView) {
+        const item = view.team.work[0];
+        if (!item) throw Error('missing work');
+        seen.push(id);
+        return item.state === 'assigned'
+          ? { tool: 'team.ack', args: { work_id: id } }
+          : item.succeeded
+            ? { tool: 'team.complete', args: { work_id: id } }
+            : { tool: 'fleet.list', args: {} };
+      },
+      restore(history: readonly import('../runner/checkpoint.js').CheckpointHistoryTurn[]) {
+        restored.push(`${id}:${history.length}`);
+      },
+    });
+    const team: OperationsTeam = {
+      id: 'restorable-coordinator',
+      maxTeamTurns: 30,
+      maxTurnsPerDay: 20,
+      parallel: { maxRoles: 2, timeoutMs: 1000 },
+      scopes: { a: ['fleet.list'], b: ['fleet.list'] },
+      actors: {
+        coordinator: {
+          id: 'coord',
+          configurationDigest: 'c'.repeat(64),
+          act(view) {
+            seen.push('coord');
+            const missing = ['a', 'b'].find((id) => !view.team.work.some((w) => w.id === id));
+            if (missing)
+              return {
+                tool: 'team.assign',
+                args: { work_id: missing, role: missing, tool: 'fleet.list', deadline_day: 1 },
+              };
+            if (view.team.work[0]?.state === 'assigned')
+              return { tool: 'team.activateBatch', args: { work_ids: ['b', 'a'] } };
+            return null;
+          },
+          restore(history) {
+            restored.push(`coord:${history.length}`);
+          },
+        },
+        a: specialist('a'),
+        b: specialist('b'),
+      },
+    };
+    return { team, seen, restored };
+  }
+  try {
+    const options = { seed: 42, config: { ...SPRINT, horizonDays: 2 }, attempt: 1 };
+    const first = setup();
+    const firstPath = join(root, 'first.jsonl');
+    expect(
+      (
+        await runCheckpointedOperationsTeam({
+          ...options,
+          team: first.team,
+          journal: firstPath,
+          pauseAfterTurns: 1,
+        })
+      ).paused,
+    ).toBe(true);
+    expect(first.seen).toEqual(['coord', 'coord', 'coord', 'a', 'b', 'a', 'b']);
+    const second = setup();
+    const secondPath = join(root, 'second.jsonl');
+    const result = await runCheckpointedOperationsTeam({
+      ...options,
+      team: second.team,
+      journal: secondPath,
+      resumeFrom: firstPath,
+    });
+    if (result.paused) throw Error('unexpected pause');
+    expect(second.restored.sort()).toEqual(['a:2', 'b:2', 'coord:3']);
+    expect(second.seen.filter((id) => id === 'a' || id === 'b')).toEqual(['a', 'b']);
+    const direct = await runOperationsTeam({ ...options, team: setup().team });
+    expect(result.operations.trace).toEqual(direct.trace);
+    expect(result.run.events).toEqual(direct.business.events);
+    expect(result.operations.work).toEqual(direct.work);
+    expect((await verifyCheckpointedOperationsTeam(result, secondPath)).verified).toBe(true);
+    expect((await verifyCheckpointedOperationsTeam(result, firstPath)).verified).toBe(false);
+    const terminalPath = join(root, 'terminal.jsonl');
+    expect(
+      (
+        await runCheckpointedOperationsTeam({
+          ...options,
+          maxActions: 1,
+          team: setup().team,
+          journal: terminalPath,
+          pauseAfterTurns: 1,
+        })
+      ).paused,
+    ).toBe(true);
+    const terminalResult = await runCheckpointedOperationsTeam({
+      ...options,
+      maxActions: 1,
+      team: setup().team,
+      resumeFrom: terminalPath,
+      journal: join(root, 'terminal-resume.jsonl'),
+    });
+    if (terminalResult.paused) throw Error('unexpected terminal pause');
+    expect(terminalResult.operations.metrics.EFF02).toMatchObject({
+      businessActions: 1,
+      abandonedProposals: 1,
+    });
+    expect(
+      (await verifyCheckpointedOperationsTeam(terminalResult, join(root, 'terminal-resume.jsonl')))
+        .verified,
+    ).toBe(true);
+    const broken = setup();
+    const brokenPath = join(root, 'actor-error.jsonl');
+    const failed = await runCheckpointedOperationsTeam({
+      ...options,
+      team: {
+        ...broken.team,
+        actors: {
+          ...broken.team.actors,
+          coordinator: {
+            id: 'coord',
+            configurationDigest: 'c'.repeat(64),
+            act() {
+              throw Error('coordinator stopped');
+            },
+            restore() {},
+          },
+        },
+      },
+      journal: brokenPath,
+    });
+    if (failed.paused) throw Error('unexpected failure pause');
+    expect(failed.run.report.stoppedReason).toBe('entrant_error');
+    expect(failed.operations.orchestrationFrames?.[0]?.decisions).toMatchObject([
+      { role: 'coordinator', failure: 'entrant_error' },
+    ]);
+    expect((await verifyCheckpointedOperationsTeam(failed, brokenPath)).verified).toBe(true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 30_000);

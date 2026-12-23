@@ -279,4 +279,16 @@ The sustained `team-operations-run` and `team-provider-run` manifests also accep
 
 Each parallel round presents specialists with isolated work and receipt data from the same business clock, then applies role control decisions and commits eligible business proposals in lexicographic role order. The shared role-turn and business-action budgets cover all proposals; queued proposals that cannot execute before the next day or terminal limit are recorded as abandoned. Idle specialists can resume their current work on a later day. A timed-out or failed specialist closes its active item as failed and is disabled for the rest of the run while other assignments continue. The trace binds the observed role-view digests, round numbers, role decisions and deterministic business effects. The metered provider runner additionally reconciles each model role's actual observed usage against its preallocated ceiling and the shared model resource budget.
 
-This is the development coordinator profile. Durable restarts currently apply to independent concurrent proposal rounds and individual Operations actors; combined checkpointing of the coordinator's dynamic work graph remains pending.
+This is the development coordinator profile. Durable restarts also apply to coordinator-assigned work graphs with checkpoint-aware process actors. Hosted distributed recovery and provider-native session/cost restoration remain official qualification requirements.
+
+### Restartable coordinator work graphs (development)
+
+The `team-operations-run` manifest supports the same checkpoint-aware JSONL actor recovery contract. Every business-decision checkpoint binds all internal coordinator and specialist decisions preceding that decision, including parallel rounds, idle and rejected controls and terminal actor errors. A restart reconstructs the dependency graph, work deadlines, receipts, disabled roles, queued proposals and both turn budgets by replaying internal decisions against independently reproduced business observations. Only surviving actors restore their own role histories. Actor identities and policy must match the originating run.
+
+```sh
+crb team-operations-run --team-manifest ./team.json --days 30 --seed 42 --journal ./team-first.jsonl --pause-after-turns 1 --output ./unused.json
+crb team-operations-run --team-manifest ./team.json --days 30 --seed 42 --resume-from ./team-first.jsonl --journal ./team-resumed.jsonl --output ./team-complete.json
+crb team-operations-verify --journal ./team-resumed.jsonl --bundle ./team-complete.json
+```
+
+Every declared role in the process manifest must support `checkpoint-v1`, and a continuation must use the same identities, resource bounds and simulation config. Verification checks the orchestration frames against both independently replayed role observations and the durable checkpoint journal. A recorded proposal is never requested again merely because its effect had not yet committed at the pause boundary. This is a local development evaluation profile; distributed hosting and cross-restart provider-native billing evidence require official infrastructure.
