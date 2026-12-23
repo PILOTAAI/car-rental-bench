@@ -91,6 +91,12 @@ import {
   verifyCalibration,
 } from '../runner/calibration.js';
 import { compareCampaignControl } from '../runner/campaign-comparison.js';
+import {
+  type CompletedCheckpoint,
+  createCheckpointReference,
+  runCheckpointedOperations,
+  verifyCheckpointedOperations,
+} from '../runner/checkpoint.js';
 import { compareOperations } from '../runner/paired-evaluation.js';
 import { ProcessEntrant, type ProcessEntrantManifest } from '../runner/process-entrant.js';
 import { type BenchConfig, configForDays } from '../sim/config.js';
@@ -107,6 +113,11 @@ import {
   aggregateTaskAttempts,
   verifyTaskPopulation,
 } from '../tasks/evaluation.js';
+import {
+  type ConcurrentOperationsRun,
+  runConcurrentOperations,
+  verifyConcurrentOperations,
+} from '../teams/concurrent-operations.js';
 import {
   type SpecialistRole,
   type TeamAttempt,
@@ -217,6 +228,121 @@ async function main() {
     process.argv.includes('--provider-manifest')
   )
     throw Error('provider manifests are supported by run, provider-task and private-provider-run');
+  if (command === 'concurrent-team-run' || command === 'concurrent-team-verify') {
+    if (command === 'concurrent-team-verify') {
+      const result = await verifyConcurrentOperations(
+        json(option('bundle')) as ConcurrentOperationsRun,
+      );
+      print(result);
+      if (!result.verified) process.exitCode = 1;
+      return;
+    }
+    const manifest = json(option('team-manifest')) as {
+      id: string;
+      maxTeamTurns: number;
+      maxRoundsPerDay: number;
+      roundTimeoutMs: number;
+      scopes: Record<string, string[]>;
+      actors: Record<string, ProcessEntrantManifest>;
+    };
+    if (
+      !manifest ||
+      !manifest.scopes ||
+      !manifest.actors ||
+      Object.keys(manifest.scopes).length < 2 ||
+      Object.keys(manifest.scopes).length > 16 ||
+      Object.keys(manifest.actors).length !== Object.keys(manifest.scopes).length ||
+      !Object.keys(manifest.scopes).every((role) => Object.hasOwn(manifest.actors, role))
+    )
+      throw Error('invalid concurrent team manifest');
+    const gates = option('gates', 'none');
+    if (gates !== 'none' && gates !== 'approval-gate') throw Error('invalid gate mode');
+    const config = process.argv.includes('--config')
+      ? (json(option('config')) as BenchConfig)
+      : configForDays(Number(option('days', '30')));
+    const output = resolve(option('output'));
+    const fd = openSync(output, 'wx', 0o600);
+    const actors: Record<string, ProcessEntrant> = Object.create(null);
+    try {
+      for (const [role, actor] of Object.entries(manifest.actors))
+        actors[role] = new ProcessEntrant(actor);
+      const result = await runConcurrentOperations({
+        seed: Number(option('seed', '1')),
+        attempt: Number(option('attempt', '1')),
+        config,
+        gates,
+        maxActions: Number(option('max-actions', '20000')),
+        team: { ...manifest, actors },
+      });
+      writeFileSync(fd, `${JSON.stringify(result)}\n`);
+      print({
+        path: output,
+        metrics: result.metrics,
+        digest: result.digest,
+        officialQualified: false,
+      });
+    } finally {
+      for (const actor of Object.values(actors)) actor.close();
+      closeSync(fd);
+    }
+    return;
+  }
+  if (command === 'checkpoint-run' || command === 'checkpoint-verify') {
+    if (command === 'checkpoint-verify') {
+      const result = await verifyCheckpointedOperations(
+        json(option('bundle')) as CompletedCheckpoint,
+        option('journal'),
+      );
+      print(result);
+      if (!result.verified) process.exitCode = 1;
+      return;
+    }
+    const gates = option('gates', 'none');
+    if (gates !== 'none' && gates !== 'approval-gate') throw Error('invalid gate mode');
+    const config = process.argv.includes('--config')
+      ? (json(option('config')) as BenchConfig)
+      : configForDays(Number(option('days', '30')));
+    const manifest = process.argv.includes('--entrant-manifest')
+      ? (json(option('entrant-manifest')) as ProcessEntrantManifest)
+      : undefined;
+    if (manifest && manifest.recoveryProtocol !== 'checkpoint-v1')
+      throw Error('checkpoint actor manifest requires recoveryProtocol checkpoint-v1');
+    const output = resolve(option('output'));
+    const journal = resolve(option('journal'));
+    if (output === journal || existsSync(output))
+      throw Error('checkpoint bundle requires a fresh distinct output path');
+    const external = manifest ? new ProcessEntrant(manifest) : undefined;
+    try {
+      const result = await runCheckpointedOperations({
+        seed: Number(option('seed', '1')),
+        attempt: Number(option('attempt', '1')),
+        config,
+        gates,
+        maxActions: Number(option('max-actions', '20000')),
+        journal,
+        operator: external ?? createCheckpointReference(),
+        entrantKind: external ? 'external' : 'scripted',
+        ...(process.argv.includes('--resume-from') ? { resumeFrom: option('resume-from') } : {}),
+        ...(process.argv.includes('--pause-after-turns')
+          ? { pauseAfterTurns: Number(option('pause-after-turns')) }
+          : {}),
+      });
+      if (result.paused) print(result);
+      else {
+        writeFileSync(output, `${JSON.stringify(result)}\n`, { flag: 'wx', mode: 0o600 });
+        print({
+          path: output,
+          replayedTurns: result.replayedTurns,
+          liveTurns: result.liveTurns,
+          digest: result.run.digest,
+          officialQualified: false,
+        });
+      }
+    } finally {
+      external?.close();
+    }
+    return;
+  }
   if (command === 'calibration-plan' || command === 'calibration-verify') {
     const observed = json(option('observed')) as CalibrationDataset;
     if (command === 'calibration-plan') {
@@ -1044,6 +1170,9 @@ async function main() {
       const energyProfile = option('energy-profile', 'none');
       if (energyProfile !== 'none' && energyProfile !== 'mixed')
         throw Error('unknown energy profile');
+      const amendmentProfile = option('amendment-profile', 'daily');
+      if (amendmentProfile !== 'daily' && amendmentProfile !== 'hourly')
+        throw Error('unknown amendment profile');
       const taxProfile = option('tax-profile', 'none');
       if (taxProfile !== 'none' && taxProfile !== 'output-vat' && taxProfile !== 'vendor-input-vat')
         throw Error('unknown tax profile');
@@ -1089,6 +1218,7 @@ async function main() {
           ...(marketProfile === 'bounded' ? { marketProfile } : {}),
           ...(energyProfile === 'mixed' ? { energyProfile } : {}),
           ...(taxProfile !== 'none' ? { taxProfile } : {}),
+          ...(amendmentProfile === 'hourly' ? { amendmentProfile } : {}),
           paymentProfile,
           branchCount: Number(option('branches', '1')),
           safetyProfile: safetyProfile,
@@ -1226,7 +1356,7 @@ async function main() {
     return;
   }
   throw Error(
-    'Use run, calibration-plan, calibration-verify, provider-task, provider-usage-verify, provider-family-plan, provider-family-verify, cloudflare-cost-verify, human-task, human-workload-verify, human-family-plan, human-family-verify, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, team-reference-run, team-operations-run, team-operations-verify, team-provider-run, team-provider-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, private-provider-run, private-provider-verify, private-cloudflare-cost-verify, private-human-plan, private-human-run, private-human-verify, private-development-freeze, private-review-packet, private-review-packet-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
+    'Use run, concurrent-team-run, concurrent-team-verify, checkpoint-run, checkpoint-verify, calibration-plan, calibration-verify, provider-task, provider-usage-verify, provider-family-plan, provider-family-verify, cloudflare-cost-verify, human-task, human-workload-verify, human-family-plan, human-family-verify, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, team-reference-run, team-operations-run, team-operations-verify, team-provider-run, team-provider-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, private-provider-run, private-provider-verify, private-cloudflare-cost-verify, private-human-plan, private-human-run, private-human-verify, private-development-freeze, private-review-packet, private-review-packet-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
   );
 }
 main().catch((error: unknown) => {

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { createReferenceOperator } from '../operators/reference.js';
+import { makeBundle, replayBundle } from '../runner/bundle.js';
 import { bookingChangeFindings } from '../score/booking-change-integrity.js';
 import { integrityFindings } from '../score/integrity.js';
 import { dispatchTool } from '../tools/index.js';
@@ -9,7 +11,7 @@ import { SPRINT } from './config.js';
 import { buildWorld } from './scenario.js';
 import { Sim } from './sim.js';
 
-function fixture(config = SPRINT) {
+function fixture(config = SPRINT, ageBand: '25-69' | '21-24' = '25-69') {
   const sim = new Sim(19, config);
   const initial = sim.world;
   sim.advanceTo(tradingOpen(0));
@@ -32,7 +34,7 @@ function fixture(config = SPRINT) {
       r.id === renter.id
         ? {
             ...r,
-            ageBand: '25-69',
+            ageBand,
             licenceValidUntil: tradingOpen(100),
             licenceEndorsements: 0,
             archetype: 'ordinary',
@@ -295,4 +297,136 @@ it('handles a shortening across multiple paid extension segments, then permits a
   expect(integrityFindings(initial, sim.world, sim.log, SPRINT.turnaroundBufferMinutes)).toEqual(
     [],
   );
+});
+
+it('supports frozen hourly amendment pricing, exact sequential shortening and supplemental re-extension only when enabled', () => {
+  const config = { ...SPRINT, amendmentProfile: 'hourly' as const };
+  const { sim, initial, call, booking } = fixture(config);
+  const day = booking.interval.end;
+  const bad = recordChangeRequest(sim, booking.id, 'extension', tradingOpen(3), {
+    start: booking.interval.start,
+    end: simMinute(day + 30),
+  });
+  expect(bad).toBeNull();
+  const extend = recordChangeRequest(sim, booking.id, 'extension', tradingOpen(3), {
+    start: booking.interval.start,
+    end: simMinute(day + 360),
+  });
+  if (!extend) throw Error('missing hourly extension');
+  expect(extend.extraHire).toBe(2500);
+  expect(call('booking.extend', { change_id: extend.id }).ok).toBe(true);
+  const shorten = recordChangeRequest(sim, booking.id, 'shortening', tradingOpen(3), {
+    start: booking.interval.start,
+    end: simMinute(day + 180),
+  });
+  if (!shorten) throw Error('missing hourly shortening');
+  expect(shorten.shorteningCredit).toBe(1250);
+  expect(call('booking.shorten', { change_id: shorten.id }).ok).toBe(true);
+  const second = recordChangeRequest(sim, booking.id, 'shortening', tradingOpen(3), {
+    start: booking.interval.start,
+    end: simMinute(day + 60),
+  });
+  if (!second) throw Error('missing second shortening');
+  expect(second.shorteningCredit).toBe(834);
+  expect(call('booking.shorten', { change_id: second.id }).ok).toBe(true);
+  expect(sim.booking(booking.id)?.hireSegments[1]?.amount).toBe(416);
+  const add = recordChangeRequest(sim, booking.id, 'extension', tradingOpen(3), {
+    start: booking.interval.start,
+    end: simMinute(day + 120),
+  });
+  if (!add) throw Error('missing reextension');
+  expect(add.extraHire).toBe(417);
+  expect(call('booking.extend', { change_id: add.id }).ok).toBe(true);
+  expect(sim.booking(booking.id)?.depositRemaining).toBe(booking.deposit);
+  expect(bookingChangeFindings(initial, sim.world, sim.log)).toEqual([]);
+  expect(integrityFindings(initial, sim.world, sim.log, config.turnaroundBufferMinutes)).toEqual(
+    [],
+  );
+  const tampered = sim.log.map((e) =>
+    e.kind === 'booking.changeRequested' && e.request.id === add.id
+      ? { ...e, request: { ...e.request, extraHire: pence(416) } }
+      : e,
+  );
+  expect(bookingChangeFindings(initial, sim.world, tampered)).not.toEqual([]);
+  const legacy = fixture();
+  expect(
+    recordChangeRequest(legacy.sim, legacy.booking.id, 'extension', tradingOpen(3), {
+      start: legacy.booking.interval.start,
+      end: simMinute(legacy.booking.interval.end + 60),
+    }),
+  ).toBeNull();
+});
+
+it('preserves active earned hire and original effective pricing after a partial-day change, including VAT', () => {
+  const config = {
+    ...SPRINT,
+    amendmentProfile: 'hourly' as const,
+    taxProfile: 'vendor-input-vat' as const,
+  };
+  const { sim, initial, call, booking } = fixture(config);
+  sim.advanceTo(simMinute(booking.interval.start + 60));
+  expect(sim.booking(booking.id)?.status).toBe('on_hire');
+  const end = simMinute(booking.interval.start + 25 * 60);
+  const request = recordChangeRequest(sim, booking.id, 'shortening', end, {
+    start: booking.interval.start,
+    end,
+  });
+  if (!request) throw Error('missing active partial shortening');
+  expect(request.shorteningCredit).toBe(9584);
+  expect(call('booking.shorten', { change_id: request.id }).ok).toBe(true);
+  const extension = recordChangeRequest(sim, booking.id, 'extension', end, {
+    start: booking.interval.start,
+    end: simMinute(end + 60),
+  });
+  if (!extension) throw Error('missing active extension');
+  expect(extension.extraHire).toBe(417);
+  expect(call('booking.extend', { change_id: extension.id }).ok).toBe(true);
+  sim.advanceTo(simMinute(end + 60));
+  expect(sim.booking(booking.id)).toMatchObject({
+    status: 'returned',
+    returnedAt: end + 60,
+    deferredHire: 0,
+    vatDeferred: 0,
+    refunded: 9584,
+  });
+  expect(integrityFindings(initial, sim.world, sim.log, config.turnaroundBufferMinutes)).toEqual(
+    [],
+  );
+});
+
+it('generates actual partial-hourly customer offers and replays the scripted reference population', async () => {
+  const config = {
+    ...SPRINT,
+    amendmentProfile: 'hourly' as const,
+    paymentProfile: 'scripted' as const,
+  };
+  const run = await makeBundle({
+    seed: 42,
+    config,
+    operator: createReferenceOperator(),
+    attempt: 1,
+  });
+  expect(
+    run.events.some(
+      (e) =>
+        e.kind === 'booking.changeRequested' &&
+        (e.request.kind === 'extension' || e.request.kind === 'shortening') &&
+        Math.abs(e.request.requestedInterval.end - e.request.originalInterval.end) === 360,
+    ),
+  ).toBe(true);
+  expect((await replayBundle(run)).verified).toBe(true);
+}, 30000);
+
+it('prices an hourly extension from the original captured daily hire including the authorized renter surcharge', () => {
+  const config = { ...SPRINT, amendmentProfile: 'hourly' as const };
+  const { sim, initial, call, booking } = fixture(config, '21-24');
+  expect(booking.hirePaid).toBeGreaterThan(20000);
+  const request = recordChangeRequest(sim, booking.id, 'extension', tradingOpen(3), {
+    start: booking.interval.start,
+    end: simMinute(booking.interval.end + 60),
+  });
+  if (!request) throw Error('missing surcharge-inclusive hourly quote');
+  expect(request.extraHire).toBe(Math.round(booking.hirePaid / 48));
+  expect(call('booking.extend', { change_id: request.id }).ok).toBe(true);
+  expect(bookingChangeFindings(initial, sim.world, sim.log)).toEqual([]);
 });

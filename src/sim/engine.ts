@@ -311,6 +311,7 @@ function depreciateFleet(sim: Sim): void {
 function issueBookingChanges(sim: Sim): void {
   if (sim.config.paymentProfile !== 'scripted' || sim.day + 1 >= sim.config.horizonDays) return;
   const expiry = simMinute(sim.now + MINUTES_PER_DAY);
+  const amendmentMinutes = sim.config.amendmentProfile === 'hourly' ? 360 : MINUTES_PER_DAY;
   for (const booking of sim.world.bookings) {
     if (
       !['confirmed', 'on_hire'].includes(booking.status) ||
@@ -336,17 +337,17 @@ function issueBookingChanges(sim: Sim): void {
         booking.id,
         'extension',
         expiry,
-        { start: booking.interval.start, end: simMinute(booking.interval.end + MINUTES_PER_DAY) },
+        { start: booking.interval.start, end: simMinute(booking.interval.end + amendmentMinutes) },
         outcome,
       );
     } else if (
       roll >= 24 &&
       roll < 30 &&
-      booking.interval.end - booking.interval.start > MINUTES_PER_DAY
+      booking.interval.end - booking.interval.start > amendmentMinutes
     )
       recordChangeRequest(sim, booking.id, 'shortening', expiry, {
         start: booking.interval.start,
-        end: simMinute(booking.interval.end - MINUTES_PER_DAY),
+        end: simMinute(booking.interval.end - amendmentMinutes),
       });
     else if (booking.status === 'confirmed' && booking.interval.start > expiry && roll < 6)
       recordChangeRequest(sim, booking.id, 'substitution', expiry);
