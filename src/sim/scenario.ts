@@ -13,6 +13,7 @@ import { type Rng, streamRng } from '../util/rng.js';
 import { MINUTES_PER_DAY, type SimMinute, simMinute } from '../util/time.js';
 import { capitalOffers } from './acquisition.js';
 import type { BenchConfig } from './config.js';
+import { vehicleReadinessFailure } from './readiness.js';
 import type {
   AgeBand,
   Candidate,
@@ -311,6 +312,28 @@ export function buildWorld(seed: number, config: BenchConfig): World {
     analyticsProfile: config.analyticsProfile,
     analytics: [],
     communicationProfile: config.communicationProfile,
+    channelProfile: config.channelProfile,
+    channelSync: [],
+    channelListings:
+      config.channelProfile === 'multi'
+        ? Array.from({ length: config.branchCount }, (_, i) => `branch-${i + 1}`).flatMap(
+            (branchId) =>
+              CLASSES.map((vehicleClass) => ({
+                id: `broker-${branchId}-${vehicleClass}`,
+                vehicleClass,
+                branchId,
+                ratePerDay: CLASS_BASE_RATE_PER_DAY[vehicleClass],
+                availableCount: vehicles.filter(
+                  (v) =>
+                    v.branchId === branchId &&
+                    v.vehicleClass === vehicleClass &&
+                    vehicleReadinessFailure(v, now) === null,
+                ).length,
+                publishedAt: now,
+                requestId: null,
+              })),
+          )
+        : [],
     disclosures: [],
     feedback: [],
     now,

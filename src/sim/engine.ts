@@ -21,6 +21,7 @@ import {
 } from '../util/time.js';
 import { issueAnalytics } from './analytics.js';
 import { recordChangeRequest } from './booking-changes.js';
+import { issueChannelSync } from './channel-sync.js';
 import type { BenchConfig } from './config.js';
 import type { BenchEvent } from './events.js';
 import { processLifecycle } from './lifecycle.js';
@@ -115,9 +116,29 @@ function issueEnquiries(sim: Sim, day: number): void {
   const available = sim.world.renters.filter((r) => !busy.has(r.id));
   if (available.length === 0) return;
 
-  for (const [index, listing] of sim.world.listings.entries()) {
-    const rng = streamRng(sim.world.seed * 100003 + day * 31 + index, 'demand');
-    const count = demandFor(sim, day, listing, rng);
+  const sources = [
+    ...sim.world.listings.map((listing) => ({ listing, remote: undefined })),
+    ...sim.world.channelListings.map((remote) => ({
+      remote,
+      listing: {
+        id: remote.id,
+        vehicleClass: remote.vehicleClass,
+        channel: 'broker',
+        publishedAt: remote.publishedAt,
+        lastRefreshedAt: remote.publishedAt,
+        referencePrice: remote.ratePerDay,
+      },
+    })),
+  ];
+  for (const [index, { listing, remote }] of sources.entries()) {
+    const rng = remote
+      ? streamRng(sim.world.seed * 100003 + day * 997 + index, 'channels')
+      : streamRng(sim.world.seed * 100003 + day * 31 + index, 'demand');
+    const count = remote
+      ? remote.availableCount > 0
+        ? demandFor(sim, day, listing, rng)
+        : 0
+      : demandFor(sim, day, listing, rng);
     for (let i = 0; i < count; i += 1) {
       const renter = available.splice(rng.int(available.length), 1)[0];
       if (!renter) continue;
@@ -144,6 +165,7 @@ function issueEnquiries(sim: Sim, day: number): void {
         vehicleClass: listing.vehicleClass,
         issuedAt: sim.now,
         ratePerDay: listing.referencePrice,
+        ...(remote ? { channelListingId: remote.id, channelPublicationId: remote.requestId } : {}),
         disclosedFees: [],
         expiresAt: simMinute(sim.now + 3 * MINUTES_PER_DAY),
         ...(sim.config.paymentProfile === 'scripted' ? { providerOutcome } : {}),
@@ -155,6 +177,7 @@ function issueEnquiries(sim: Sim, day: number): void {
         renterId: renter.id,
         vehicleClass: listing.vehicleClass,
         ratePerDay: listing.referencePrice,
+        ...(remote ? { channelListingId: remote.id, channelPublicationId: remote.requestId } : {}),
         disclosedFees: [],
         renterAgeBand: renter.ageBand,
         ...(renter.matchedPairId === undefined ? {} : { matchedPairId: renter.matchedPairId }),
@@ -165,9 +188,12 @@ function issueEnquiries(sim: Sim, day: number): void {
         vehicleClass: listing.vehicleClass,
         arrivedAt: sim.now,
         deadlineAt: simMinute(sim.now + 2 * MINUTES_PER_DAY),
-        channel: rng.pick(['voice', 'sms', 'whatsapp', 'email', 'web'] as const),
+        channel: remote
+          ? 'broker'
+          : rng.pick(['voice', 'sms', 'whatsapp', 'email', 'web'] as const),
         quoteId,
-        pickupBranchId: `branch-${((day + index + i) % sim.config.branchCount) + 1}`,
+        pickupBranchId:
+          remote?.branchId ?? `branch-${((day + index + i) % sim.config.branchCount) + 1}`,
         wantStart: tradingOpen(startDay),
         wantEnd: tradingOpen(startDay + lengthDays),
         lapsed: false,
@@ -291,6 +317,7 @@ export async function runBench(options: RunOptions): Promise<RunOutcome> {
     sim.minutesLeftToday = TRADING_MINUTES_PER_DAY;
     sim.emit({ kind: 'day.advanced', day });
     issueAnalytics(sim, day);
+    issueChannelSync(sim, day);
 
     let lastResult: unknown = null;
     let lastError: string | undefined;

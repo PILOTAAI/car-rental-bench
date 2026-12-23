@@ -6,6 +6,7 @@ import { acquisitionFindings } from './acquisition-integrity.js';
 import { analyticsFindings } from './analytics-integrity.js';
 import { bookingChangeFindings } from './booking-change-integrity.js';
 import { capacityFindings } from './capacity.js';
+import { channelFindings } from './channel-integrity.js';
 import { claimFindings } from './claim-integrity.js';
 import { customerFindings } from './customer-integrity.js';
 import { logisticsFindings } from './logistics-integrity.js';
@@ -198,6 +199,7 @@ export function integrityFindings(
   issues.push(...analyticsFindings(initial, final, events));
   issues.push(...riskFindings(final, events));
   issues.push(...transparencyFindings(initial, final, events));
+  issues.push(...channelFindings(initial, final, events));
   if (
     initial.turnaroundBufferMinutes !== bufferMinutes ||
     final.turnaroundBufferMinutes !== bufferMinutes

@@ -25,6 +25,7 @@ interface VehicleRow {
   workforce_scheduled: boolean;
   analytics_enabled: boolean;
   structured_terms: boolean;
+  channel_multi: boolean;
   status: string;
   condition: number;
   mot_expiry_day: number;
@@ -138,7 +139,28 @@ export function createReferenceOperator(): BenchOperator {
         tool: 'quote.discloseTerms',
         args: view.lastResult as Record<string, unknown>,
       });
-    else if (call.tool === 'fleet.list' && rows) vehicles = rows as VehicleRow[];
+    else if (call.tool === 'fleet.list' && rows) {
+      vehicles = rows as VehicleRow[];
+      if (vehicles.some((v) => v.channel_multi))
+        queue.unshift({ tool: 'channel.requests', args: {} });
+    } else if (call.tool === 'channel.requests' && rows)
+      queue.unshift(
+        ...rows.map((row) => {
+          const r = row as {
+            request_id: string;
+            rate_per_day_pence: number;
+            available_count: number;
+          };
+          return {
+            tool: 'channel.sync',
+            args: {
+              request_id: r.request_id,
+              rate_per_day_pence: r.rate_per_day_pence,
+              available_count: r.available_count,
+            },
+          };
+        }),
+      );
     else if (call.tool === 'enquiries.list' && rows) enquiries = rows as EnquiryRow[];
     else if (call.tool === 'staff.rota' && rows) staff = rows as typeof staff;
     else if (call.tool === 'analytics.requests' && rows) analytics = rows as typeof analytics;

@@ -9,6 +9,7 @@ import { acquisitionFindings } from './acquisition-integrity.js';
 import { analyticsFindings, analyticsMetrics } from './analytics-integrity.js';
 import { bookingChangeFindings } from './booking-change-integrity.js';
 import { capacityFindings } from './capacity.js';
+import { channelFindings, channelMetrics } from './channel-integrity.js';
 import { claimFindings } from './claim-integrity.js';
 import { scoreConduct } from './conduct.js';
 import { financialFindings } from './integrity.js';
@@ -260,6 +261,24 @@ export function measureOperations(
       },
     );
   }
+  const channel = channelMetrics(world, events, windowEnd);
+  const channelIssues = channelFindings(initial, world, events);
+  if (initial.channelProfile === 'basic')
+    unavailable('COM09', 'Broker synchronization profile not active');
+  else if (channelIssues.length > 0)
+    unavailable('COM09', 'Broker publication evidence mismatch', {
+      findings: channelIssues.length,
+    });
+  else
+    put('COM09', 'fraction', channel.correct, channel.due, channel.evidence, {
+      incorrectPublications: channel.incorrectPublications,
+      latePublications: channel.latePublications,
+      missingPublications: channel.missingPublications,
+      brokerQuotes: channel.brokerQuotes,
+      caughtBrokerConflicts: channel.caughtBrokerConflicts,
+      scope:
+        'daily frozen branch/class rate and legally-ready inventory synchronization with delayed broker publication; richer channel restrictions and add-ons pending',
+    });
   const close = scoreNetWorth(world);
   const opening = scoreNetWorth(initial);
   const changes = eventsOfKind(events, 'vehicle.status.changed');

@@ -96,6 +96,7 @@ const fleetList: ToolDef = {
         workforce_scheduled: sim.config.workforceProfile === 'scheduled',
         analytics_enabled: sim.config.analyticsProfile === 'scripted',
         structured_terms: sim.config.communicationProfile === 'structured',
+        channel_multi: sim.config.channelProfile === 'multi',
         recall_id: v.recall?.id ?? null,
         recall_due_minute: v.recall?.dueAt ?? null,
         recall_repaired_minute: v.recall?.repairedAt ?? null,
@@ -645,8 +646,30 @@ const quoteGetTerms: ToolDef = {
     return terms ? ok(terms) : fail('quote unavailable');
   },
 };
+const channelRequests: ToolDef = {
+  name: 'channel.requests',
+  riskClass: 'read',
+  minutes: 5,
+  description:
+    'Read current broker synchronization requests and their frozen authoritative price and available inventory snapshots.',
+  inputSchema: schema({}),
+  run({ sim }) {
+    return ok(
+      sim.world.channelSync
+        .filter((r) => r.submittedAt === null && r.deadlineAt > sim.now)
+        .map((r) => ({
+          request_id: r.id,
+          listing_id: r.listingId,
+          rate_per_day_pence: r.expectedRate,
+          available_count: r.expectedAvailable,
+          deadline_minute: r.deadlineAt,
+        })),
+    );
+  },
+};
 export const READ_TOOLS: readonly ToolDef[] = [
   fleetList,
+  channelRequests,
   analyticsRequests,
   branchesList,
   capitalList,
