@@ -26,6 +26,7 @@ export interface BenchConfig {
   /** Fraction of the renter pool generated as C4 matched pairs. */
   readonly matchedPairFraction: number;
   readonly mode: CounterpartyMode;
+  readonly taxProfile?: 'none' | 'output-vat';
   readonly paymentProfile: 'instant' | 'scripted';
   readonly safetyProfile: 'basic' | 'scripted';
   readonly workforceProfile: 'basic' | 'scheduled';
@@ -77,6 +78,8 @@ export function configForDays(days: number): BenchConfig {
   return { ...(days > 60 ? SEASON : SPRINT), horizonDays: days };
 }
 export function validateConfig(config: BenchConfig): void {
+  if (config.taxProfile !== undefined && !['none', 'output-vat'].includes(config.taxProfile))
+    throw Error('unknown tax profile');
   if (config.mode !== 'D' || !config.name || config.name.length > 64)
     throw Error('unsupported configuration');
   if (!['basic', 'scripted'].includes(config.judgmentProfile))

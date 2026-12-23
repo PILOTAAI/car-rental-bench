@@ -16,7 +16,7 @@ import type { GateMode } from '../tools/index.js';
 import { operationsStatistics } from './operations-statistics.js';
 import { type RuntimeEvidence, validateRuntime } from './runtime.js';
 
-export const PROTOCOL = 'crb-development-0.9.22';
+export const PROTOCOL = 'crb-development-0.9.24';
 export interface EvaluationCell {
   readonly protocol: string;
   readonly configHash: string;

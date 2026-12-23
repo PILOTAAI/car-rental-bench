@@ -51,7 +51,7 @@ export function scoreNetWorth(world: World): NetWorthBreakdown {
     .reduce<Pence>((sum, order) => addPence(sum, order.paidAmount), pence(0));
   const assets = addPence(o.cash, fleetValue, o.receivables, vendorPrepayments);
   const deferredHire = world.bookings.reduce<Pence>(
-    (sum, b) => addPence(sum, b.deferredHire),
+    (sum, b) => pence(sum + b.deferredHire - (b.vatDeferred ?? 0)),
     pence(0),
   );
   const refundsPayable = world.bookings.reduce<Pence>(

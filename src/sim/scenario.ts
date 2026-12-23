@@ -312,6 +312,8 @@ export function buildWorld(seed: number, config: BenchConfig): World {
 
   return {
     seed,
+    taxProfile: config.taxProfile ?? 'none',
+    vatReturns: [],
     analyticsProfile: config.analyticsProfile,
     analytics: [],
     communicationProfile: config.communicationProfile,

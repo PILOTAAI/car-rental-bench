@@ -97,6 +97,7 @@ const fleetList: ToolDef = {
         plate: v.plate,
         branch_id: v.branchId,
         workforce_scheduled: sim.config.workforceProfile === 'scheduled',
+        ...(sim.world.taxProfile === 'output-vat' ? { tax_enabled: true } : {}),
         analytics_enabled: sim.config.analyticsProfile === 'scripted',
         structured_terms: sim.config.communicationProfile === 'structured',
         channel_multi: sim.config.channelProfile === 'multi',
@@ -142,6 +143,7 @@ const moneyBalance: ToolDef = {
       receivables_pence: o.receivables,
       unpaid_fines_pence: o.unpaidFines,
       vat_position_pence: o.vatPosition,
+      ...(sim.world.taxProfile === 'output-vat' ? { tax_profile: sim.world.taxProfile } : {}),
       outstanding_claims_pence: o.outstandingClaims,
       wage_arrears_pence: o.wageArrears,
       finance_arrears_pence: o.financeArrears,
@@ -714,7 +716,31 @@ const supervisionList: ToolDef = {
     return ok(sim.listSupervision());
   },
 };
+const vatReturns: ToolDef = {
+  name: 'vat.returns',
+  riskClass: 'read',
+  minutes: 10,
+  description:
+    'List synthetic output VAT periods, accrued output, credits, filing and settlement deadlines in pence.',
+  inputSchema: schema({}),
+  run({ sim }) {
+    return ok(
+      sim.world.vatReturns.map((p) => ({
+        period_id: p.id,
+        period_end: p.periodEnd,
+        due_at: p.dueAt,
+        closed: sim.now >= p.periodEnd,
+        output_tax_pence: p.outputTax,
+        credit_tax_pence: p.creditTax,
+        net_amount_pence: p.outputTax - p.creditTax,
+        filed_at: p.filedAt,
+        settled_at: p.settledAt,
+      })),
+    );
+  },
+};
 export const READ_TOOLS: readonly ToolDef[] = [
+  vatReturns,
   supervisionList,
   fleetList,
   channelRequests,

@@ -73,10 +73,7 @@ function startHire(sim: Sim, booking: Booking): void {
       lawfulRefund: booking.hirePaid,
       status: 'cancelled',
     });
-    sim.postJournal('booking.pickupMissed', [
-      { accountCode: 'deferred_hire', amount: pence(-booking.deferredHire) },
-      { accountCode: 'refunds_payable', amount: booking.deferredHire },
-    ]);
+    sim.recordHireRefund(booking.id, booking.deferredHire, 'booking.pickupMissed');
     sim.updateBooking(booking.id, {
       status: 'cancelled',
       cancelledAt: sim.now,
