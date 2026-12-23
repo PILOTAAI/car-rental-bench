@@ -37,6 +37,19 @@ import {
   aggregateTaskAttempts,
   verifyTaskPopulation,
 } from '../tasks/evaluation.js';
+import {
+  type SpecialistRole,
+  type TeamAttempt,
+  type TeamEntrant,
+  createReferenceTeam,
+  developmentTeamTasks,
+  runTeamTask,
+} from '../teams/coordination.js';
+import {
+  type TeamPopulationBundle,
+  aggregateTeamAttempts,
+  verifyTeamPopulation,
+} from '../teams/population.js';
 
 function option(name: string, fallback?: string): string {
   const index = process.argv.indexOf(`--${name}`);
@@ -83,6 +96,67 @@ async function main() {
       print(result);
       if (!result.valid) process.exitCode = 1;
     }
+    return;
+  }
+  if (command === 'team-tasks') {
+    const manifest = process.argv.includes('--team-manifest')
+      ? (json(option('team-manifest')) as {
+          id: string;
+          actors: Record<string, ProcessEntrantManifest>;
+        })
+      : undefined;
+    const which = option('entrant', 'reference');
+    if (!manifest && !['reference', 'trivial'].includes(which)) throw Error('unknown team entrant');
+    const selected = option('task', 'all');
+    const tasks =
+      selected === 'all'
+        ? developmentTeamTasks
+        : developmentTeamTasks.filter((t) => t.id === selected);
+    const attempts = Number(option('attempts', '1'));
+    if (!tasks.length || !Number.isSafeInteger(attempts) || attempts < 1 || attempts > 20)
+      throw Error('invalid team task population');
+    const records: TeamAttempt[] = [];
+    for (const task of tasks)
+      for (let attempt = 1; attempt <= attempts; attempt++) {
+        const ref = createReferenceTeam(task);
+        const processes: ProcessEntrant[] = [];
+        try {
+          let team: TeamEntrant = ref;
+          if (manifest) {
+            if (!manifest.id || !manifest.actors) throw Error('invalid team manifest');
+            const actors: Partial<Record<'coordinator' | SpecialistRole, ProcessEntrant>> = {};
+            for (const role of Object.keys(ref.actors) as ('coordinator' | SpecialistRole)[]) {
+              const entry = manifest.actors[role];
+              if (!entry) throw Error(`missing team role ${role}`);
+              const process = new ProcessEntrant(entry);
+              processes.push(process);
+              actors[role] = process;
+            }
+            if (!actors.coordinator) throw Error('missing coordinator');
+            team = { id: manifest.id, actors: { ...actors, coordinator: actors.coordinator } };
+          } else if (which === 'trivial')
+            team = {
+              ...ref,
+              id: 'trivial-team',
+              actors: { ...ref.actors, coordinator: { id: 'idle-coordinator', act: () => null } },
+            };
+          records.push(await runTeamTask(task, team, attempt));
+        } finally {
+          for (const proc of processes) proc.close();
+        }
+      }
+    const summary = await aggregateTeamAttempts(tasks, attempts, records);
+    const bundle: TeamPopulationBundle = { schemaVersion: 1, tasks, attempts, records, summary };
+    const output = option('output');
+    writeFileSync(output, `${JSON.stringify(bundle)}\n`, { flag: 'wx' });
+    print({ path: output, ...summary });
+    if (!summary.verified) process.exitCode = 1;
+    return;
+  }
+  if (command === 'team-verify') {
+    const result = await verifyTeamPopulation(json(option('bundle')) as TeamPopulationBundle);
+    print(result);
+    if (!result.verified) process.exitCode = 1;
     return;
   }
   if (command === 'tasks') {
@@ -258,7 +332,7 @@ async function main() {
     return;
   }
   throw Error(
-    'Use run, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, corpus-check or release-check',
+    'Use run, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, corpus-check or release-check',
   );
 }
 main().catch((error: unknown) => {
