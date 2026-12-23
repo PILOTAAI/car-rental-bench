@@ -122,3 +122,16 @@ The verifier rejects incomplete or duplicate cells, unexpected or missing entran
 Every model-only task or Operations CLI result reports the provider, declared model identifier, observed requests, input, output, cache read/write tokens and estimated inference cost in USD and integer microdollars. `provider-family-verify` aggregates these independently replayed observations by declared entrant and reports spend on failed tasks and cost per attempted and successful task. A model with no successful task has a null success-cost denominator.
 
 `cloudflare-cost-verify` also emits exact reconciled gateway costs grouped both by requested model label and by frozen entrant configuration, with observed serving providers and returned identifiers. It includes total attempted cost, spending on failed or revision-rejected attempts, cost per attempt, cost per successful task and cost per completed Operations episode. Outcome cost includes the cost of unsuccessful attempts in the numerator, and unavailable denominators are null. Actual gateway USD aggregates preserve the recorded precision, and per-outcome averages are rounded to 12 decimal places. Direct providers and other gateways use the declared-rate native-token estimate until a separately verified billing export is supplied. These development results cover the model-inference component of EFF01.
+
+### Matched human workflow-family development study
+
+Obtain informed consent and assign each participant an opaque reference, keeping their identity and recruitment record in the evaluator's independent records. Pre-register a JSON array of participant references and the number of attempts per family. The plan selects the same first public variant used for the model family comparison, balances assignment across the declared participant roster, and requires different participants for repeat attempts of a task.
+
+```sh
+crb human-family-plan --participants ./participants.json --attempts 1 > ./human-plan.json
+crb human-task --participant-ref participant-001 --task price.1 --attempt 1 \
+  --participant-consent-confirmed --output ./price-1.json --workload-output ./price-1-workload.json
+crb human-family-verify --plan ./human-plan.json --population ./human-population.json
+```
+
+The population is a JSON array of `{ "record": "relative/task.json", "workload": "relative/workload.json" }` entries, one for every planned assignment. The verifier checks the exact plan digest, task version, participant assignment, attempt coordinate, individual replay and observed interaction time. It reports family and participant coverage, success rates, failed-attempt workload, time per task and time per successful task (null when there are no successful outcomes). Repeated attempts of a task require distinct participants. The profile compares public development trials only. Actual participant recruitment, consent records, observed compensation or labor cost, controlled protected task administration and independent approval remain separate official evaluation requirements.

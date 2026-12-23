@@ -121,6 +121,10 @@ try {
   const familyPlan = JSON.parse(run(bin, ['provider-family-plan'], consumer));
   assert.equal(familyPlan.tasks.length, 40);
   assert.equal(new Set(familyPlan.tasks.map(task => task.family)).size, 40);
+  writeFileSync(join(consumer, 'participants.json'), JSON.stringify(['participant-a','participant-b']));
+  const humanPlan = JSON.parse(run(bin, ['human-family-plan','--participants','participants.json','--attempts','2'], consumer));
+  assert.equal(humanPlan.cells.length, 80);
+  assert.equal(new Set(humanPlan.cells.filter(cell => cell.taskId === humanPlan.cells[0].taskId).map(cell => cell.participantRef)).size, 2);
   const sidecar = join(consumer, 'node_modules', '.bin', 'crb-mcp');
   const toolList = JSON.parse(
     run(sidecar, ['--days', '1'], consumer, '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n'),
