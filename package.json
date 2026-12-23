@@ -35,7 +35,7 @@
   "scripts": {
     "lint": "biome check src",
     "typecheck": "tsc --noEmit",
-    "test": "pnpm build && vitest run",
+    "test": "pnpm build && vitest run --maxWorkers=2",
     "build": "tsc -p tsconfig.build.json",
     "package:smoke": "node scripts/package-smoke.mjs",
     "bench:ref": "node --import tsx src/cli/run.ts --operator reference",

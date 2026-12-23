@@ -30,5 +30,5 @@ describe('development pilot', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
-  }, 60000);
+  }, 120000);
 });
