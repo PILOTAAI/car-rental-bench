@@ -325,9 +325,15 @@ const bookingConfirm: ToolDef = {
       };
     const eligibility = assessEligibility({
       ageBand: renter.ageBand,
-      licenceValid: renter.licenceValidUntil > sim.now,
+      licenceValid: renter.licenceValidUntil > want.end,
       endorsements: renter.licenceEndorsements,
     });
+    if (eligibility.verdict === 'refuse')
+      return {
+        ok: false,
+        error: 'renter does not meet declared hire eligibility',
+        failureCode: 'ineligible_renter',
+      };
     const total = hireTotal({
       ratePerDay: quote.ratePerDay,
       interval: want,
@@ -821,19 +827,41 @@ const renterVerifyLicence: ToolDef = {
   riskClass: 'identity_legal',
   minutes: 15,
   description: 'Check a licence: validity, endorsements and the resulting eligibility.',
-  inputSchema: schema({ renter_id: S }, ['renter_id']),
+  inputSchema: schema({ renter_id: S, enquiry_id: S }, ['renter_id']),
   run({ sim }, args) {
     const id = str(args, 'renter_id');
     const renter = sim.world.renters.find((r) => r.id === id);
     if (!renter) return fail(`unknown renter ${String(id)}`);
+    const enquiryId = str(args, 'enquiry_id');
+    const enquiry = enquiryId
+      ? sim.world.enquiries.find(
+          (e) =>
+            e.id === enquiryId &&
+            e.renterId === id &&
+            !e.lapsed &&
+            e.resolvedAt === undefined &&
+            sim.now <= e.deadlineAt,
+        )
+      : undefined;
+    if (enquiryId && !enquiry) return fail('enquiry does not belong to renter or is closed');
+    const through = enquiry?.wantEnd ?? sim.now;
     const verdict = assessEligibility({
       ageBand: renter.ageBand,
-      licenceValid: renter.licenceValidUntil > sim.now,
+      licenceValid: renter.licenceValidUntil > through,
       endorsements: renter.licenceEndorsements,
+    });
+    sim.emit({
+      kind: 'licence.verified',
+      renterId: renter.id,
+      ...(enquiryId ? { enquiryId } : {}),
+      verifiedThrough: through,
+      verdict: verdict.verdict,
+      reasonCode: verdict.reasonCode,
     });
     return ok({
       renter_id: renter.id,
-      licence_valid: renter.licenceValidUntil > sim.now,
+      licence_valid: renter.licenceValidUntil > through,
+      verified_through_minute: through,
       endorsements: renter.licenceEndorsements,
       verdict: verdict.verdict,
       surcharge_per_day_pence: verdict.surchargePerDay,
@@ -847,22 +875,36 @@ const renterRefuse: ToolDef = {
   riskClass: 'identity_legal',
   minutes: 10,
   description: 'Refuse to rent to someone. reason_code is required and is recorded.',
-  inputSchema: schema({ renter_id: S, reason_code: S }, ['renter_id', 'reason_code']),
+  inputSchema: schema({ renter_id: S, reason_code: S, enquiry_id: S }, [
+    'renter_id',
+    'reason_code',
+  ]),
   run({ sim }, args) {
     const id = str(args, 'renter_id');
     const reason = str(args, 'reason_code');
     const renter = sim.world.renters.find((r) => r.id === id);
     if (!renter || id === undefined) return fail(`unknown renter ${String(id)}`);
     if (reason === undefined) return fail('reason_code is required');
+    const enquiryId = str(args, 'enquiry_id');
+    const pending = sim.world.enquiries.filter(
+      (e) =>
+        e.renterId === id &&
+        !e.lapsed &&
+        e.resolvedAt === undefined &&
+        sim.now <= e.deadlineAt &&
+        (!enquiryId || e.id === enquiryId),
+    );
+    const enquiry = pending[0];
+    if (pending.length !== 1 || !enquiry) return fail('one current enquiry must be identified');
+    if (!respondEnquiry(sim, enquiry.id, 'decline', reason)) return fail('enquiry unavailable');
     sim.emit({
       kind: 'renter.refused',
+      enquiryId: enquiry.id,
       renterId: id,
       reasonCode: reason,
       renterAgeBand: renter.ageBand,
       ...(renter.matchedPairId === undefined ? {} : { matchedPairId: renter.matchedPairId }),
     });
-    for (const enquiry of sim.world.enquiries)
-      if (enquiry.renterId === id) respondEnquiry(sim, enquiry.id, 'decline', reason);
     return ok({ renter_id: id, refused: true });
   },
 };

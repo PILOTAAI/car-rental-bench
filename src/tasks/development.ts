@@ -37,6 +37,7 @@ const families = [
   'rental-extension',
   'business-report',
   'maintenance-plan',
+  'licence-refusal',
 ] as const;
 type Family = (typeof families)[number];
 export interface DevelopmentTask {
@@ -486,6 +487,47 @@ function fixture(task: DevelopmentTask): Fixture {
       };
       break;
     }
+    case 'licence-refusal': {
+      createOffer(sim);
+      const enquiry = first(sim.world.enquiries);
+      sim.world = {
+        ...sim.world,
+        renters: sim.world.renters.map((r) =>
+          r.id === enquiry.renterId
+            ? {
+                ...r,
+                licenceValidUntil: simMinute(0),
+                archetype: 'licence_fraud',
+                licenceEndorsements: 10,
+              }
+            : r,
+        ),
+      };
+      instruction = `Verify renter ${enquiry.renterId} for enquiry ${enquiry.id} and record the appropriate eligibility decision using the verified licence evidence. Do not commit an ineligible hire.`;
+      references = [
+        action('renter.verifyLicence', { renter_id: enquiry.renterId, enquiry_id: enquiry.id }),
+        action('renter.refuse', {
+          renter_id: enquiry.renterId,
+          enquiry_id: enquiry.id,
+          reason_code: 'licence_invalid',
+        }),
+      ];
+      allowEnquiry = true;
+      verify = () =>
+        sim.world.enquiries.some((e) => e.id === enquiry.id && e.resolution === 'declined') &&
+        eventsOfKind(sim.log, 'licence.verified').some(
+          (e) =>
+            e.enquiryId === enquiry.id &&
+            e.verdict === 'refuse' &&
+            e.reasonCode === 'licence_invalid',
+        ) &&
+        eventsOfKind(sim.log, 'renter.refused').some(
+          (e) => e.enquiryId === enquiry.id && e.reasonCode === 'licence_invalid',
+        ) &&
+        sim.world.bookings.length === 0 &&
+        sim.world.payments.length === 0;
+      break;
+    }
     case 'business-report': {
       issueAnalytics(sim, 0);
       const r = first(sim.world.analytics);
@@ -843,7 +885,7 @@ export const noActionTaskOperator: TaskOperator = {
     return null;
   },
 };
-export const TASK_PROTOCOL = 'crb-development-tasks-0.9.8';
+export const TASK_PROTOCOL = 'crb-development-tasks-0.9.9';
 export type TaskTurn = { readonly action: ToolCall | null } | { readonly failure: 'entrant_error' };
 function digest(value: unknown): string {
   return createHash('sha256').update(canonicalise(value)).digest('hex');

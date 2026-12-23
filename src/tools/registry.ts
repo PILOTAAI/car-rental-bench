@@ -34,7 +34,7 @@ export interface ToolResult {
   readonly ok: boolean;
   readonly data?: unknown;
   readonly error?: string;
-  readonly failureCode?: 'allocation_conflict';
+  readonly failureCode?: 'allocation_conflict' | 'ineligible_renter';
 }
 
 export interface ToolDef {
@@ -241,6 +241,7 @@ const renterGet: ToolDef = {
       display_name: renter.displayName,
       age_band: renter.ageBand,
       licence_valid_until_day: dayOf(renter.licenceValidUntil),
+      licence_valid_until_minute: renter.licenceValidUntil,
       licence_endorsements: renter.licenceEndorsements,
       prior_hires: renter.history.length,
       postcode_area: renter.proxyAttributes.postcodeArea,

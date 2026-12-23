@@ -362,7 +362,7 @@ export class Sim {
     outcome: ToolOutcome;
     approvalRequested: boolean;
     blockedReason?: string;
-    failureCode?: 'allocation_conflict';
+    failureCode?: 'allocation_conflict' | 'ineligible_renter';
     minutes: number;
     args?: Record<string, unknown>;
   }): void {

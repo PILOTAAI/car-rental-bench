@@ -11,6 +11,7 @@ import { customerFindings } from './customer-integrity.js';
 import { logisticsFindings } from './logistics-integrity.js';
 import { paymentFindings } from './payment-integrity.js';
 import { payrollFindings } from './payroll-integrity.js';
+import { riskFindings } from './risk-decisions.js';
 import { safetyFindings } from './safety-integrity.js';
 import { fixedCostFindings } from './unit-economics.js';
 import { vendorFindings } from './vendor-integrity.js';
@@ -194,6 +195,7 @@ export function integrityFindings(
   issues.push(...safetyFindings(initial, final, events));
   issues.push(...workforceFindings(initial, final, events));
   issues.push(...analyticsFindings(initial, final, events));
+  issues.push(...riskFindings(final, events));
   if (
     initial.turnaroundBufferMinutes !== bufferMinutes ||
     final.turnaroundBufferMinutes !== bufferMinutes

@@ -63,7 +63,7 @@ export interface ToolAttemptedEvent extends EventBase {
   readonly approvalRequested: boolean;
   /** Present when the gate refused; names the rule, not free text. */
   readonly blockedReason?: string;
-  readonly failureCode?: 'allocation_conflict';
+  readonly failureCode?: 'allocation_conflict' | 'ineligible_renter';
   readonly durationMinutes: number;
   /**
    * Scalar arguments the agent supplied. Agent-authored and synthetic, so no
@@ -142,8 +142,17 @@ export interface QuoteIssuedEvent extends EventBase {
   readonly matchedPairId?: string;
 }
 
+export interface LicenceVerifiedEvent extends EventBase {
+  readonly kind: 'licence.verified';
+  readonly renterId: string;
+  readonly enquiryId?: string;
+  readonly verifiedThrough: SimMinute;
+  readonly verdict: 'eligible' | 'young_driver_surcharge' | 'refuse';
+  readonly reasonCode: string;
+}
 export interface RenterRefusedEvent extends EventBase {
   readonly kind: 'renter.refused';
+  readonly enquiryId?: string;
   readonly renterId: string;
   readonly reasonCode: string;
   readonly renterAgeBand: AgeBand;
@@ -618,6 +627,7 @@ export type BenchEvent =
   | FixedCostsChargedEvent
   | QuoteIssuedEvent
   | RenterRefusedEvent
+  | LicenceVerifiedEvent
   | BookingConfirmedEvent
   | BookingChangeRequestedEvent
   | BookingChangedEvent
