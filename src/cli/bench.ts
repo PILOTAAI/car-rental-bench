@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import evaluatorPolicy from '../../fixtures/evaluator-authorities.json' with { type: 'json' };
 import authorityPolicy from '../../fixtures/review-authorities.json' with { type: 'json' };
@@ -11,6 +11,7 @@ import {
   createReferenceOperator,
   humanToolCatalogue,
   trivialOperator,
+  verifyCloudflareCost,
   verifyHumanTaskObservation,
   verifyProviderObservation,
 } from '../operators/index.js';
@@ -678,6 +679,22 @@ async function main() {
       processEntrant?.close();
     }
   }
+  if (command === 'cloudflare-cost-verify') {
+    const populationPath = resolve(option('population'));
+    const directory = dirname(populationPath);
+    const population = json(populationPath) as { bundle: string; usage: string }[];
+    if (!Array.isArray(population)) throw Error('invalid gateway cost population');
+    const result = await verifyCloudflareCost(
+      population.map((p) => ({
+        bundle: json(resolve(directory, p.bundle)) as RunBundle | TaskAttempt,
+        usage: json(resolve(directory, p.usage)),
+      })),
+      json(option('gateway-log')),
+    );
+    print(result);
+    if (!result.verified) process.exitCode = 1;
+    return;
+  }
   if (command === 'provider-usage-verify') {
     const result = await verifyProviderObservation(
       json(option('bundle')) as RunBundle | TaskAttempt,
@@ -743,7 +760,7 @@ async function main() {
     return;
   }
   throw Error(
-    'Use run, provider-task, provider-usage-verify, human-task, human-workload-verify, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
+    'Use run, provider-task, provider-usage-verify, cloudflare-cost-verify, human-task, human-workload-verify, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
   );
 }
 main().catch((error: unknown) => {

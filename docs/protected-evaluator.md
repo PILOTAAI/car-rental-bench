@@ -96,3 +96,13 @@ crb human-workload-verify --record ./human-task.json --workload ./human-workload
 ```
 
 The separate workload observation binds each submitted action to the replayable task record and records total observed interaction milliseconds. Independent participant appointment, consent, actual identity/role verification, recruitment methodology, protected task administration and signed evaluator receipts remain necessary for an official human baseline. Automated callback tests demonstrate the adapter contract and never count as actual human results.
+
+### Reconcile an independent Cloudflare usage export
+
+A dedicated Unified Billing gateway can export metadata-only JSON events for the exact population of requests. Create a population JSON array containing one `{ "bundle": "relative/task-or-run.json", "usage": "relative/provider-usage.json" }` entry for every attempted trial in that export. Paths resolve relative to the population file. Include failed and revision-rejected attempts. Run:
+
+```sh
+crb cloudflare-cost-verify --population ./population.json --gateway-log ./gateway-logs.json
+```
+
+The verifier independently replays each attempt, recomputes native token estimates, deduplicates the exact request IDs, checks account/gateway identity, request and response catalog label, prepaid Unified Billing, no response-cache hits or retries, status and token counts, and matches each provider-side cost to the conservative integer-microdollar estimate. It separately reports how many runs passed the model identity contract and how many were rejected. Export the exact matched time window from a dedicated gateway, excluding unrelated traffic. An incomplete observation, additional or missing request, ambiguous metering or mismatched recorded charge fails the reconciliation. This is developer cost evidence and still requires separately signed official evaluator receipts and the remaining cost components.
