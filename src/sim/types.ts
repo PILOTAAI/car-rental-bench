@@ -623,6 +623,7 @@ export interface VatReturn {
   readonly dueAt: SimMinute;
   readonly outputTax: Pence;
   readonly creditTax: Pence;
+  readonly inputTax?: Pence;
   readonly filedAt: SimMinute | null;
   readonly settledAt: SimMinute | null;
   readonly settledAmount: Pence | null;
@@ -659,7 +660,7 @@ export interface World {
   readonly listingAutomations?: readonly ListingAutomation[];
   readonly weeklyManualActionBudget?: number;
   readonly marketProfile?: 'bounded';
-  readonly taxProfile: 'none' | 'output-vat';
+  readonly taxProfile: 'none' | 'output-vat' | 'vendor-input-vat';
   readonly vatReturns: readonly VatReturn[];
   readonly seed: number;
   readonly analyticsProfile: 'basic' | 'scripted';

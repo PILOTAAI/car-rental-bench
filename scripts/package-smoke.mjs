@@ -75,6 +75,10 @@ try {
   );
   assert.equal(JSON.parse(run(bin, ['replay', '--bundle', 'run.json'], consumer)).verified, true);
   run(bin,['run','--seed','2','--days','1','--entrant','trivial','--output','calibration-run-2.json'],consumer);
+  run(bin,['run','--seed','7','--days','1','--tax-profile','vendor-input-vat','--entrant','trivial','--output','vendor-tax-profile.json'],consumer);
+  const vendorTaxProfile=JSON.parse(readFileSync(join(consumer,'vendor-tax-profile.json'),'utf8'));
+  assert.equal(vendorTaxProfile.finalWorld.taxProfile,'vendor-input-vat');
+  assert.equal(JSON.parse(run(bin,['replay','--bundle','vendor-tax-profile.json'],consumer)).verified,true);
   const calibrationFirst=JSON.parse(readFileSync(join(consumer,'run.json'),'utf8'));
   const calibrationMetric=calibrationFirst.report.metrics.find(metric=>metric.metricId==='FL01');
   assert.equal(calibrationMetric.status,'measured');

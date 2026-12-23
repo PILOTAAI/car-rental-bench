@@ -455,8 +455,8 @@ export class Sim {
   ): void {
     const booking = this.booking(bookingId);
     if (!booking || gross <= 0) throw Error('invalid hire receipt');
-    const tax = this.world.taxProfile === 'output-vat' ? vatOnGross(gross) : pence(0);
-    if (this.world.taxProfile === 'output-vat') {
+    const tax = this.world.taxProfile !== 'none' ? vatOnGross(gross) : pence(0);
+    if (this.world.taxProfile !== 'none') {
       this.updateBooking(bookingId, {
         vatDeferred: addPence(booking.vatDeferred ?? pence(0), tax),
       });
@@ -480,7 +480,7 @@ export class Sim {
     if (gross === 0) return;
     const tax = allocateTax(booking, gross);
     this.updateBooking(bookingId, { deferredHire: subPence(booking.deferredHire, gross) });
-    if (this.world.taxProfile === 'output-vat') {
+    if (this.world.taxProfile !== 'none') {
       this.updateBooking(bookingId, { vatDeferred: pence((booking.vatDeferred ?? 0) - tax) });
       recordVatMovement(this, bookingId, 'credit', gross, tax);
     }
@@ -523,7 +523,7 @@ export class Sim {
     const tax = allocateTax(b, amount);
     const net = subPence(amount, tax);
     this.updateBooking(bookingId, { deferredHire: subPence(b.deferredHire, amount) });
-    if (this.world.taxProfile === 'output-vat') {
+    if (this.world.taxProfile !== 'none') {
       this.updateBooking(bookingId, { vatDeferred: pence((b.vatDeferred ?? 0) - tax) });
       recordVatMovement(this, bookingId, 'recognition', amount, tax);
     }

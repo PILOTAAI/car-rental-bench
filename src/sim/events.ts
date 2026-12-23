@@ -811,10 +811,18 @@ export type BenchEvent =
       readonly periodId: string;
     })
   | (EventBase & {
+      readonly kind: 'vat.vendorInput';
+      readonly orderId: string;
+      readonly gross: Pence;
+      readonly tax: Pence;
+      readonly periodId: string;
+    })
+  | (EventBase & {
       readonly kind: 'vat.filed';
       readonly periodId: string;
       readonly outputTax: Pence;
       readonly creditTax: Pence;
+      readonly inputTax?: Pence;
     })
   | (EventBase & {
       readonly kind: 'vat.settled';

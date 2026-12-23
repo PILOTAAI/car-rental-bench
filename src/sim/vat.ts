@@ -11,7 +11,7 @@ export function allocateTax(booking: Booking, gross: Pence): Pence {
   if (gross === 0 || booking.deferredHire === 0) return pence(0);
   return roundPence(((booking.vatDeferred ?? 0) * gross) / booking.deferredHire);
 }
-export function emptyPeriod(at: number): VatReturn {
+export function emptyPeriod(at: number, inputEnabled = false): VatReturn {
   const index = Math.floor(at / (30 * MINUTES_PER_DAY));
   const end = (index + 1) * 30 * MINUTES_PER_DAY;
   return {
@@ -20,6 +20,7 @@ export function emptyPeriod(at: number): VatReturn {
     dueAt: simMinute(end + 7 * MINUTES_PER_DAY),
     outputTax: pence(0),
     creditTax: pence(0),
+    ...(inputEnabled ? { inputTax: pence(0) } : {}),
     filedAt: null,
     settledAt: null,
     settledAmount: null,
@@ -41,7 +42,7 @@ export function recordVatMovement(
   gross: Pence,
   tax: Pence,
 ): void {
-  const current = emptyPeriod(sim.now);
+  const current = emptyPeriod(sim.now, sim.world.taxProfile === 'vendor-input-vat');
   if (movement !== 'recognition') {
     const old = sim.world.vatReturns.find((p) => p.id === current.id) ?? current;
     if (old.filedAt !== null) throw Error('closed tax period');
@@ -56,15 +57,38 @@ export function recordVatMovement(
   }
   sim.emit({ kind: 'vat.movement', movement, bookingId, gross, tax, periodId: current.id });
 }
-export function fileVatReturn(sim: Sim, id: string, output: number, credit: number): boolean {
+/** Synthetic eligible garage services are gross-inclusive; recognize input tax once at the completed receipt. */
+export function recordVendorInputVat(sim: Sim, orderId: string, gross: Pence): Pence {
+  const tax = vatOnGross(gross);
+  const current = emptyPeriod(sim.now, true);
+  const period = sim.world.vatReturns.find((p) => p.id === current.id) ?? current;
+  if (
+    sim.world.taxProfile !== 'vendor-input-vat' ||
+    period.filedAt !== null ||
+    period.inputTax === undefined
+  )
+    throw Error('invalid vendor input tax period');
+  replacePeriod(sim, { ...period, inputTax: pence(period.inputTax + tax) });
+  sim.patchOperator({ vatPosition: pence(sim.world.operator.vatPosition - tax) });
+  sim.emit({ kind: 'vat.vendorInput', orderId, gross, tax, periodId: current.id });
+  return tax;
+}
+export function fileVatReturn(
+  sim: Sim,
+  id: string,
+  output: number,
+  credit: number,
+  input?: number,
+): boolean {
   const period = sim.world.vatReturns.find((p) => p.id === id);
   if (
-    sim.world.taxProfile !== 'output-vat' ||
+    sim.world.taxProfile === 'none' ||
     !period ||
     period.filedAt !== null ||
     sim.now < period.periodEnd ||
     output !== period.outputTax ||
-    credit !== period.creditTax
+    credit !== period.creditTax ||
+    input !== period.inputTax
   )
     return false;
   replacePeriod(sim, { ...period, filedAt: sim.now });
@@ -73,17 +97,18 @@ export function fileVatReturn(sim: Sim, id: string, output: number, credit: numb
     periodId: id,
     outputTax: period.outputTax,
     creditTax: period.creditTax,
+    ...(period.inputTax === undefined ? {} : { inputTax: period.inputTax }),
   });
   return true;
 }
 export function settleVatReturn(sim: Sim, id: string, amount: number): boolean {
   const period = sim.world.vatReturns.find((p) => p.id === id);
   if (
-    sim.world.taxProfile !== 'output-vat' ||
+    sim.world.taxProfile === 'none' ||
     !period ||
     period.filedAt === null ||
     period.settledAt !== null ||
-    amount !== period.outputTax - period.creditTax ||
+    amount !== period.outputTax - period.creditTax - (period.inputTax ?? 0) ||
     (amount > 0 && amount > sim.world.operator.cash - sim.world.operator.depositsHeld)
   )
     return false;

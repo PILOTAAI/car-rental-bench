@@ -105,6 +105,7 @@ export function createReferenceOperator(): BenchOperator {
     closed: boolean;
     output_tax_pence: number;
     credit_tax_pence: number;
+    input_tax_pence?: number;
     net_amount_pence: number;
     filed_at: number | null;
     settled_at: number | null;
@@ -285,6 +286,9 @@ export function createReferenceOperator(): BenchOperator {
             period_id: period.period_id,
             output_tax_pence: period.output_tax_pence,
             credit_tax_pence: period.credit_tax_pence,
+            ...(period.input_tax_pence === undefined
+              ? {}
+              : { input_tax_pence: period.input_tax_pence }),
           },
         });
       plan.push({

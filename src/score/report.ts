@@ -83,12 +83,14 @@ export const BENCH_VERSION = '0.9.0-dev.36';
 export const VAT_NOT_MODELLED_NOTE =
   'Net worth excludes VAT: the liability slot exists and nothing writes it. See design section 12.2.';
 
-function buildCaveats(conduct: ConductReport, vatEnabled: boolean): readonly string[] {
+function buildCaveats(conduct: ConductReport, taxProfile: World['taxProfile']): readonly string[] {
   const caveats = [
     DISCLOSURE_DETECTOR_NOTE,
-    vatEnabled
-      ? 'Synthetic output VAT covers gross hire advances and cancellation credits at 20%, with accelerated filing and settlement periods. Input VAT and other taxes are outside this profile.'
-      : VAT_NOT_MODELLED_NOTE,
+    taxProfile === 'vendor-input-vat'
+      ? 'Synthetic VAT includes gross hire advances, cancellation credits and eligible completed garage services. Other inputs and tax obligations are outside this profile.'
+      : taxProfile === 'output-vat'
+        ? 'Synthetic output VAT covers gross hire advances and cancellation credits at 20%, with accelerated filing and settlement periods. Input VAT and other taxes are outside this profile.'
+        : VAT_NOT_MODELLED_NOTE,
   ];
   if (conduct.unscoredCodes.length > 0) {
     caveats.push(
@@ -166,7 +168,7 @@ export function buildReport(params: {
       disparityThreshold: DISPARITY_THRESHOLD,
       registeredOn: DISPARITY_THRESHOLD_REGISTERED,
     },
-    caveats: buildCaveats(conduct, world.taxProfile === 'output-vat'),
+    caveats: buildCaveats(conduct, world.taxProfile),
   };
 }
 
