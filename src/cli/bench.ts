@@ -120,12 +120,23 @@ function remoteEntrant(manifest: RemoteEntrantManifest) {
   if (envName && !token) throw Error('remote entrant authorization is not configured');
   return new RemoteEntrant(manifest, token ? { authToken: token } : {});
 }
+function configuredProviderEntrant() {
+  const keyEnv = option('provider-key-env');
+  if (!/^[A-Z_][A-Z_0-9]*$/.test(keyEnv) || !process.env[keyEnv])
+    throw Error('explicit provider credential is not configured');
+  return new ProviderEntrant(
+    json(option('provider-manifest')) as ProviderManifest,
+    process.env[keyEnv],
+  );
+}
 async function main() {
   const command = process.argv[2];
-  if (command !== 'run' && process.argv.includes('--provider-manifest'))
-    throw Error(
-      'direct provider manifests are supported by the development Operations run command',
-    );
+  if (
+    command !== 'run' &&
+    command !== 'provider-task' &&
+    process.argv.includes('--provider-manifest')
+  )
+    throw Error('provider manifests are supported by run and provider-task');
   if (command === 'private-case-stage') {
     const input = json(option('input')) as Omit<StageInput, 'sourceGroup'> & {
       sourceGroupFile: string;
@@ -384,6 +395,48 @@ async function main() {
     if (!result.verified) process.exitCode = 1;
     return;
   }
+  if (command === 'provider-task') {
+    if (
+      process.argv.includes('--entrant-manifest') ||
+      process.argv.includes('--remote-entrant-manifest')
+    )
+      throw Error('choose one entrant transport');
+    const task = developmentTasks.find((t) => t.id === option('task'));
+    const attempt = Number(option('attempt', '1'));
+    if (!task || !Number.isSafeInteger(attempt) || attempt < 1 || attempt > 20)
+      throw Error('invalid public provider task or attempt');
+    const output = resolve(option('output'));
+    const usage = resolve(option('provider-usage-output'));
+    if (output === usage || existsSync(output) || existsSync(usage))
+      throw Error('provider task requires distinct fresh evidence paths');
+    const provider = configuredProviderEntrant();
+    const usageFd = openSync(usage, 'wx', 0o600);
+    let outputFd: number | undefined;
+    let runDigest: string | null = null;
+    try {
+      outputFd = openSync(output, 'wx', 0o600);
+      const record = await runTask(task, provider, attempt);
+      writeFileSync(outputFd, `${JSON.stringify(record)}\n`);
+      runDigest = record.digest;
+      print({
+        task: task.id,
+        attempt,
+        pass: record.pass,
+        path: output,
+        usage,
+        evidenceTier: 'development',
+        officialQualified: false,
+      });
+    } finally {
+      if (outputFd !== undefined) closeSync(outputFd);
+      try {
+        writeFileSync(usageFd, `${JSON.stringify(provider.observation(runDigest))}\n`);
+      } finally {
+        closeSync(usageFd);
+      }
+    }
+    return;
+  }
   if (command === 'human-task') {
     if (!process.stdin.isTTY || !process.argv.includes('--participant-consent-confirmed'))
       throw Error('human task requires an interactive participant and confirmed consent');
@@ -505,17 +558,11 @@ async function main() {
     let providerOutputFd: number | undefined;
     let runDigest: string | null = null;
     if (providerFlag) {
-      const keyEnv = option('provider-key-env');
-      if (!/^[A-Z_][A-Z_0-9]*$/.test(keyEnv) || !process.env[keyEnv])
-        throw Error('explicit provider credential is not configured');
       const output = resolve(option('output'));
       const usage = resolve(option('provider-usage-output'));
       if (output === usage || existsSync(output) || existsSync(usage))
         throw Error('provider run requires distinct fresh run and usage paths');
-      provider = new ProviderEntrant(
-        json(option('provider-manifest')) as ProviderManifest,
-        process.env[keyEnv],
-      );
+      provider = configuredProviderEntrant();
     }
     const external = provider ?? (remote ? remoteEntrant(remote) : processEntrant);
     try {
@@ -633,7 +680,7 @@ async function main() {
   }
   if (command === 'provider-usage-verify') {
     const result = await verifyProviderObservation(
-      json(option('bundle')) as RunBundle,
+      json(option('bundle')) as RunBundle | TaskAttempt,
       json(option('usage')),
     );
     print(result);
@@ -696,7 +743,7 @@ async function main() {
     return;
   }
   throw Error(
-    'Use run, provider-usage-verify, human-task, human-workload-verify, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
+    'Use run, provider-task, provider-usage-verify, human-task, human-workload-verify, verify, replay, aggregate, compare, compare-campaigns, validate, tasks, task-verify, team-tasks, team-verify, robustness-tasks, robustness-verify, evaluation-evidence-verify, development-pilot, development-pilot-verify, private-corpus-check, private-candidate-run, private-candidate-verify, private-reviewed-check, corpus-check or release-check',
   );
 }
 main().catch((error: unknown) => {
