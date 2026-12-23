@@ -4,6 +4,7 @@ import { LEDGER_ACCOUNTS, type World } from '../sim/types.js';
 import { overlapsWithBuffer } from '../util/time.js';
 import { customerFindings } from './customer-integrity.js';
 import { paymentFindings } from './payment-integrity.js';
+import { payrollFindings } from './payroll-integrity.js';
 import { vendorFindings } from './vendor-integrity.js';
 
 function balances(world: World): Record<string, number> {
@@ -151,6 +152,7 @@ export function financialFindings(
   issues.push(...journalFindings(initial, final, events));
   issues.push(...paymentFindings(final, events));
   issues.push(...vendorFindings(final, events));
+  issues.push(...payrollFindings(initial, final, events));
   return issues;
 }
 

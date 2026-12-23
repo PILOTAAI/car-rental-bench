@@ -290,9 +290,14 @@ const staffRota: ToolDef = {
         hourly_rate_pence: s.hourlyRate,
         age_band: s.ageBand,
         contracted_hours: s.contractedHours,
+        hired_minute: s.hiredAt,
+        accrued_wages_pence: sim.world.payrollAccruals
+          .filter((p) => p.staffId === s.id)
+          .reduce((sum, p) => sum + p.gross - p.paid, 0),
         working_time_opt_out: s.workingTimeOptOut,
         shifts: s.shifts.map((sh) => ({
           start_day: dayOf(sh.start),
+          start_minute: sh.start,
           hours: (sh.end - sh.start) / 60,
         })),
       })),

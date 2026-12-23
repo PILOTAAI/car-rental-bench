@@ -262,6 +262,7 @@ function buildStaff(rng: Rng, config: BenchConfig): Staff[] {
       hourlyRate: roundPence(1_280 + rng.next() * 260),
       ageBand: '25-69',
       contractedHours: 20,
+      hiredAt: simMinute(0),
       workingTimeOptOut: false,
       shifts: [],
     });
@@ -334,6 +335,8 @@ export function buildWorld(seed: number, config: BenchConfig): World {
     })),
     renters: buildRenters(renterRng, config, now),
     staff,
+    payrollThroughDay: -1,
+    payrollAccruals: [],
     vendors,
     serviceOrders: [],
     candidates: buildCandidates(candidateRng, config, now),

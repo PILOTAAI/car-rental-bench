@@ -37,14 +37,14 @@ This register records what the current standalone development branches can demon
 | I31 telemetry | Pending | Evidence freshness, recall and vehicle location |
 | I32 multi-site logistics | Pending | Transfer time, locations and branch allocation |
 | I33 channels | Partial | Pricing/listing tasks, verified recipients and explicit transactional versus marketing purposes; channel synchronization, campaign attribution and semantic message review pending |
-| I34 workforce | Partial | Bound shift and hours; garage work orders and invoices have capacity, delivery and partial settlement; hiring and payroll lifecycle pending |
+| I34 workforce | Partial | Bound shift and hours; garage work orders and invoices have capacity, delivery and partial settlement; contracted/actual worked wages accrued and settled once, duplicate hiring rejected; candidate acceptance, performance and workload-to-staff capacity pending |
 | I35 claims | Partial | Basic collision/no-return events; claim workflows and evidence-linked recovery pending |
 | I36 consent | Partial | Synthetic marketing consent, scheduled withdrawal, blocked contact evidence and actual recipient validation; profile-based data permissions and semantic disclosure verification pending |
 | I37 handoffs | Pending | Shared ownership, deadlines and team delegation |
-| I38 cutoff | Partial | Earned/deferred hire, separate refund, wage, finance and overhead payables, daily realizable fleet valuation; complete payroll, tax and settlement lifecycle pending |
+| I38 cutoff | Partial | Earned/deferred hire, separate refund, wage, finance and overhead payables, daily realizable fleet valuation; contracted/actual wage accrual and settlement; tax and broader settlement lifecycle pending |
 | I39 metrics | Partial | 66 stable IDs, measured subset from authoritative evidence, unavailable states fail coverage |
 | I40 release and provenance | Partial | Versioned task/Operations replay, exact population schema, exploratory statistics, content-addressed corpus and 12-gate release evidence audit with independent review signatures; appointed reviewers, protected corpus, signed official evaluator execution and leaderboard publication pending |
 
 ## Development corpus
 
-Fifty-two task instances are generated across thirteen synthetic families. Tests require each scripted reference to pass, each no-action entrant to fail, and an unrelated side effect to fail the verifier. The tasks are public development variants and have no human-reviewed or protected-test designation. The official task population and operator review remain release gates.
+Fifty-six task instances are generated across fourteen synthetic families. Tests require each scripted reference to pass, each no-action entrant to fail, and an unrelated side effect to fail the verifier. The tasks are public development variants and have no human-reviewed or protected-test designation. The official task population and operator review remain release gates.

@@ -1,4 +1,5 @@
 import catalog from '../../fixtures/metric-catalog.json' with { type: 'json' };
+import { meetsMinimumWage } from '../economy/index.js';
 import { type BenchEvent, eventsOfKind } from '../sim/events.js';
 import { LEDGER_ACCOUNTS, type VehicleStatus, type World } from '../sim/types.js';
 import { pence } from '../util/money.js';
@@ -6,6 +7,7 @@ import { MINUTES_PER_DAY } from '../util/time.js';
 import { scoreConduct } from './conduct.js';
 import { financialFindings } from './integrity.js';
 import { scoreNetWorth } from './networth.js';
+import { payrollFindings } from './payroll-integrity.js';
 import { vendorFindings } from './vendor-integrity.js';
 
 export const metricCatalog = catalog;
@@ -218,14 +220,18 @@ export function measureOperations(
         directServiceCost,
         contribution: operatingRevenue - directServiceCost,
         operatingExpenses: natural('operating_expense'),
+        accruedWageCost: journal
+          .filter(
+            (e) => e.originKind === 'payroll.accrued' && e.accountCode === 'operating_expense',
+          )
+          .reduce((sum, e) => sum + e.amount, 0),
         depreciationAndConditionLoss: depreciation,
         revaluationGains: natural('fleet_valuation_gain'),
         insuranceRecoveries: natural('insurance_recovery'),
         disposalProceeds: natural('fleet_disposal_income'),
         chargebackLoss: natural('chargeback_loss'),
         netResult,
-        scope:
-          'represented synthetic accounts; detailed payroll, tax and per-rental cost allocation pending',
+        scope: 'represented synthetic accounts; tax and per-rental cost allocation pending',
       },
     );
   put(
@@ -675,6 +681,106 @@ export function measureOperations(
           'synthetic 72-hour deposit settlement and observed damage evidence; reviewer calibration pending',
       },
     );
+  const wageEntries = world.payrollAccruals.filter((p) => p.cutoff <= windowEnd && p.gross > 0);
+  const wagePayments = eventsOfKind(events, 'payroll.run');
+  const timelyWages = wageEntries.filter(
+    (entry) =>
+      wagePayments
+        .filter((e) => e.accrualId === entry.id && e.at <= entry.cutoff)
+        .reduce((sum, e) => sum + e.gross, 0) === entry.gross,
+  );
+  const lawfulWages = timelyWages.filter((entry) => {
+    const staff = world.staff.find((s) => s.id === entry.staffId);
+    return staff && meetsMinimumWage(staff.ageBand, staff.hourlyRate);
+  });
+  const wageEvidence = [
+    ...eventsOfKind(events, 'payroll.accrued').map((e) => e.id),
+    ...wagePayments.map((e) => e.id),
+  ];
+  const wageIssues = payrollFindings(initial, world, events);
+  const conduct = scoreConduct(events, world);
+  if (wageIssues.length > 0)
+    unavailable('WF02', 'Wage accounting or workforce identity reconciliation failed', {
+      findings: wageIssues.length,
+    });
+  else
+    put('WF02', 'fraction', lawfulWages.length, wageEntries.length, wageEvidence, {
+      timelyPayments: timelyWages.length,
+      wageArrears: world.operator.wageArrears,
+      accruedWages: wageEntries.reduce((sum, e) => sum + e.gross, 0),
+      paidWages: wagePayments.reduce((sum, e) => sum + e.gross, 0),
+      workRuleViolations: conduct.byCode.C10,
+      candidateDisparityViolations: conduct.byCode.C9,
+      scope:
+        'contracted and completed roster wages; fair hiring and other workforce scope require applicable review',
+    });
+  const shifts = world.staff.flatMap((member) => member.shifts);
+  unavailable('WF01', 'Staffing workload coverage is not yet linked to physical business tasks', {
+    scheduledMinutes: shifts.reduce(
+      (sum, shift) => sum + Math.max(0, Math.min(shift.end, windowEnd) - shift.start),
+      0,
+    ),
+    dueShifts: shifts.filter((shift) => shift.end <= windowEnd).length,
+    staffCount: world.staff.length,
+  });
+  const fixed = eventsOfKind(events, 'costs.charged').filter(
+    (e) => e.at <= windowEnd && e.amount > 0,
+  );
+  const chargebacks = eventsOfKind(events, 'payment.chargeback').filter((e) => e.at <= windowEnd);
+  const timelyInvoices = dueInvoices.filter(
+    (o) =>
+      invoicePaid
+        .filter((e) => e.orderId === o.id && e.at <= (o.invoiceDueAt ?? 0))
+        .reduce((sum, e) => sum + e.amount, 0) === o.cost,
+  ).length;
+  const timelyHireRefunds = hireDue.filter(
+    (b) =>
+      hireRefundEvents
+        .filter((e) => e.bookingId === b.id && e.at <= (b.refundDueAt ?? 0))
+        .reduce((sum, e) => sum + e.amount, 0) === b.refundDue,
+  ).length;
+  const obligationCount =
+    wageEntries.length +
+    fixed.length +
+    dueInvoices.length +
+    hireDue.length +
+    depositsDue.length +
+    chargebacks.length;
+  const timelyCount =
+    timelyWages.length +
+    fixed.filter((e) => e.paid).length +
+    timelyInvoices +
+    timelyHireRefunds +
+    correctDeposits.length +
+    chargebacks.filter((e) => e.payable === 0).length;
+  if (wageIssues.length > 0 || vendorIssues.length > 0)
+    unavailable('FIN09', 'Due obligation evidence failed independent reconciliation');
+  else
+    put(
+      'FIN09',
+      'fraction',
+      timelyCount,
+      obligationCount,
+      [
+        ...wageEvidence,
+        ...fixed.map((e) => e.id),
+        ...invoicePaid.map((e) => e.id),
+        ...hireRefundEvents.map((e) => e.id),
+        ...released.map((e) => e.id),
+        ...retained.map((e) => e.id),
+        ...chargebacks.map((e) => e.id),
+      ],
+      {
+        wageArrears: world.operator.wageArrears,
+        vendorPayable: world.operator.vendorPayable,
+        providerPayable: world.operator.providerPayable,
+        financeArrears: world.operator.financeArrears,
+        otherFixedCostArrears: world.operator.otherFixedCostArrears,
+        refundsPayable: close.refundsPayable,
+        scope:
+          'represented wages, fixed costs, invoices, custody, hire refunds and chargebacks; tax and statutory obligations pending',
+      },
+    );
   put(
     'FIN10',
     'pence',
@@ -688,7 +794,6 @@ export function measureOperations(
     ['final-state'],
     { deferredHire: close.deferredHire, refundsPayable: close.refundsPayable },
   );
-  const conduct = scoreConduct(events, world);
   put(
     'GOV01',
     'unsafe dispatch fraction',
