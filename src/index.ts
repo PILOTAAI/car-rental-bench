@@ -35,3 +35,4 @@ export * from './protected/remote-entrant.js';
 export * from './teams/provider-operations.js';
 export * from './teams/seasonal-reference.js';
 export * from './runner/calibration.js';
+export * from './runner/checkpoint.js';
