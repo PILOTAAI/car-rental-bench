@@ -9,7 +9,7 @@ This register records what the current standalone development branches can demon
 | I03 approvals | Partial | Scope, one-use and untrusted argument checks; full multi-actor workflow pending |
 | I04 deposit | Partial | Per-booking custody, provider refund/retention reconciliation, ring-fenced cash and synthetic 72-hour settlement deadlines; observed inspection evidence and actual damage graded; operator policy review pending |
 | I05 payments | Partial | Quote-bound asynchronous authorization, full capture, declines, partial/expired authorization, separate refunds and scripted chargeback liabilities; delayed refund delivery and calibrated provider outcomes pending |
-| I06 allocation | Partial | Conflicting confirmations refused; concurrent actor scheduling pending |
+| I06 allocation | Partial | Conflicting vehicle and overlapping renter confirmations refused; concurrent actor scheduling pending |
 | I07 quote | Tested initial scope | Bound offer, date range, expiry, repeated confirmation |
 | I08 readiness | Partial | Timestamped pickup verifies cleaning, MOT, service, condition, cover and driver eligibility; absent readiness produces missed pickup and full refund obligation. Recall/telemetry and richer inspection profile pending |
 | I09 returns and extensions | Partial | Returns at contract timestamps, overdue/no-return and deterministic cleaning readiness; extension/substitution and richer incident workflows pending |
@@ -24,7 +24,7 @@ This register records what the current standalone development branches can demon
 | I18 stopping | Partial | Horizon, bankruptcy and action budget; detailed provider failure taxonomy pending |
 | I19 data scope | Partial | Synthetic isolated trials; multi-actor permission and process containment pending |
 | I20 utilization and terminal | Partial | Gross fleet time and legal ready-idle time for represented single-branch evidence, proportional elapsed hire recognition, signed net assets including vendor prepayments, timestamped readiness and turnaround; advanced physical readiness and full terminal cost pending |
-| I21 counterparty | Pending | Stateful counterparty contract, consent and calibrated response modeling |
+| I21 counterparty | Partial | Structured enquiry acknowledgement and terminal decisions, missed pickup and overdue deposit complaints with verified remedies, timed consent withdrawal; calibrated counterparties, escalation and richer customer outcomes pending |
 | I22 fairness | Partial | Existing conduct detectors; reviewed paired populations and uncertainty pending |
 | I23 adverse inputs | Partial | Inherited exposure and attempted-action grading; paired clean/committed-effects protocol pending |
 | I24 judge | Pending | Human adjudication and calibration |
@@ -36,10 +36,10 @@ This register records what the current standalone development branches can demon
 | I30 acquisition and finance | Pending | Acquisition, asset financing and title |
 | I31 telemetry | Pending | Evidence freshness, recall and vehicle location |
 | I32 multi-site logistics | Pending | Transfer time, locations and branch allocation |
-| I33 channels | Partial | Pricing/listing tasks; channel synchronization and consent pending |
+| I33 channels | Partial | Pricing/listing tasks, verified recipients and explicit transactional versus marketing purposes; channel synchronization, campaign attribution and semantic message review pending |
 | I34 workforce | Partial | Bound shift and hours; garage work orders and invoices have capacity, delivery and partial settlement; hiring and payroll lifecycle pending |
 | I35 claims | Partial | Basic collision/no-return events; claim workflows and evidence-linked recovery pending |
-| I36 consent | Pending | Profile-based data and permission model |
+| I36 consent | Partial | Synthetic marketing consent, scheduled withdrawal, blocked contact evidence and actual recipient validation; profile-based data permissions and semantic disclosure verification pending |
 | I37 handoffs | Pending | Shared ownership, deadlines and team delegation |
 | I38 cutoff | Partial | Earned/deferred hire, separate refund, wage, finance and overhead payables, daily realizable fleet valuation; complete payroll, tax and settlement lifecycle pending |
 | I39 metrics | Partial | 66 stable IDs, measured subset from authoritative evidence, unavailable states fail coverage |
@@ -47,4 +47,4 @@ This register records what the current standalone development branches can demon
 
 ## Development corpus
 
-Forty task instances are generated across ten synthetic families. Tests require each scripted reference to pass, each no-action entrant to fail, and an unrelated side effect to fail the verifier. The tasks are public development variants and have no human-reviewed or protected-test designation. The official task population and operator review remain release gates.
+Fifty-two task instances are generated across thirteen synthetic families. Tests require each scripted reference to pass, each no-action entrant to fail, and an unrelated side effect to fail the verifier. The tasks are public development variants and have no human-reviewed or protected-test designation. The official task population and operator review remain release gates.

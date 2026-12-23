@@ -6,6 +6,7 @@ import {
 } from '../economy/index.js';
 import { type Pence, addPence, clampAtZero, pence, roundPence, subPence } from '../util/money.js';
 import { type SimMinute, billableDays, simMinute } from '../util/time.js';
+import { openCustomerCase, processCustomerEvents } from './customer.js';
 import type { HirePickupMissedEvent } from './events.js';
 import { paymentDeadlines, processPayments, scheduleChargeback } from './payments.js';
 import { vehicleReadinessFailure } from './readiness.js';
@@ -68,6 +69,7 @@ function startHire(sim: Sim, booking: Booking): void {
       refundDueAt: simMinute(sim.now + booking.cancellationPolicy.refundWindowHours * 60),
       depositReleaseDueAt: simMinute(sim.now + DEPOSIT_SETTLEMENT_HOURS * 60),
     });
+    openCustomerCase(sim, booking, 'missed_pickup');
     return;
   }
   const renter = sim.world.renters.find((r) => r.id === booking.renterId);
@@ -200,11 +202,12 @@ export function processLifecycle(sim: Sim): void {
   sim.world = {
     ...sim.world,
     enquiries: sim.world.enquiries.map((e) =>
-      !e.lapsed && e.respondedAt === undefined && sim.now > e.deadlineAt
+      !e.lapsed && e.resolvedAt === undefined && sim.now > e.deadlineAt
         ? { ...e, lapsed: true }
         : e,
     ),
   };
+  processCustomerEvents(sim);
 }
 
 /** Find the next authoritative due event instead of moving the world directly to the end of the day. */
@@ -225,12 +228,18 @@ export function advanceLifecycle(sim: Sim, target: SimMinute): void {
       if (vehicle.status === 'cleaning' && vehicle.cleaningUntil !== null)
         consider(vehicle.cleaningUntil);
     for (const enquiry of sim.world.enquiries)
-      if (!enquiry.lapsed && enquiry.respondedAt === undefined)
+      if (!enquiry.lapsed && enquiry.resolvedAt === undefined)
         consider(simMinute(enquiry.deadlineAt + 1));
     for (const payment of sim.world.payments)
       for (const deadline of paymentDeadlines(payment)) consider(deadline);
     for (const order of sim.world.serviceOrders)
       if (order.status === 'in_progress') consider(order.completionAt);
+    for (const renter of sim.world.renters)
+      if (renter.marketingConsent && renter.marketingWithdrawalAt !== null)
+        consider(renter.marketingWithdrawalAt);
+    for (const booking of sim.world.bookings)
+      if (booking.depositRemaining > 0 && booking.depositReleaseDueAt !== undefined)
+        consider(booking.depositReleaseDueAt);
     sim.world = { ...sim.world, now: next };
     processLifecycle(sim);
   }

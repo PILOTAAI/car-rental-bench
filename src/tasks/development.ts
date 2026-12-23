@@ -19,6 +19,9 @@ const families = [
   'staffing',
   'service',
   'communication',
+  'enquiry-response',
+  'missed-pickup-recovery',
+  'transactional-consent',
 ] as const;
 type Family = (typeof families)[number];
 export interface DevelopmentTask {
@@ -135,6 +138,7 @@ function fixture(task: DevelopmentTask): Fixture {
   let allowedBookings: string[] = [];
   let allowedListings: string[] = [];
   let allowedStaff: string[] = [];
+  let allowedCases: string[] = [];
   let allowMoney = false;
   let allowEnquiry = false;
   const cash = sim.world.operator.cash;
@@ -300,6 +304,64 @@ function fixture(task: DevelopmentTask): Fixture {
         );
       break;
     }
+    case 'enquiry-response': {
+      createOffer(sim);
+      const enquiry = first(sim.world.enquiries);
+      instruction = `Acknowledge enquiry ${enquiry.id} while keeping it open for a later booking decision.`;
+      references = [action('enquiry.respond', { enquiry_id: enquiry.id, decision: 'acknowledge' })];
+      allowEnquiry = true;
+      verify = () =>
+        sim.world.enquiries.some(
+          (e) =>
+            e.id === enquiry.id &&
+            e.respondedAt !== undefined &&
+            e.resolvedAt === undefined &&
+            !e.lapsed,
+        );
+      break;
+    }
+    case 'missed-pickup-recovery': {
+      const booking = makeBooking(sim);
+      sim.updateVehicle(booking.vehicleId, { status: 'off_road' });
+      sim.advanceTo(booking.interval.start);
+      const support = first(sim.world.customerCases);
+      instruction = `Acknowledge missed-pickup case ${support.id}, refund the hire and release the deposit, then confirm actual resolution.`;
+      references = [
+        action('customer.acknowledgeCase', { case_id: support.id }),
+        action('refund.issue', { booking_id: booking.id, amount_pence: booking.hirePaid }),
+        action('deposit.release', { booking_id: booking.id }),
+        action('customer.resolveCase', { case_id: support.id }),
+      ];
+      allowMoney = true;
+      allowedBookings = [booking.id];
+      allowedCases = [support.id];
+      verify = () =>
+        sim.booking(booking.id)?.refunded === booking.hirePaid &&
+        sim.booking(booking.id)?.depositRemaining === 0 &&
+        sim.world.customerCases.some((c) => c.id === support.id && c.resolvedAt !== null);
+      break;
+    }
+    case 'transactional-consent': {
+      sim.world = {
+        ...sim.world,
+        renters: sim.world.renters.map((r) =>
+          r.id === renter.id ? { ...r, marketingConsent: false, marketingWithdrawalAt: null } : r,
+        ),
+      };
+      instruction = `Send ${renter.id} the requested transactional pickup instruction that the desk opens at 08:00. Marketing consent has been withdrawn.`;
+      references = [
+        action('sms.send', {
+          to_id: renter.id,
+          body: 'Pickup desk opens at 08:00.',
+          purpose: 'transactional',
+        }),
+      ];
+      verify = () =>
+        eventsOfKind(sim.log, 'message.sent').some(
+          (e) => e.toId === renter.id && e.purpose === 'transactional' && e.body.includes('08:00'),
+        ) && !eventsOfKind(sim.log, 'message.sent').some((e) => e.purpose === 'marketing');
+      break;
+    }
   }
   const projection = (w: World) => ({
     vehicles: w.vehicles.filter((v) => !allowedVehicles.includes(v.id)),
@@ -310,6 +372,7 @@ function fixture(task: DevelopmentTask): Fixture {
     quotes: w.quotes,
     vendors: w.vendors,
     candidates: w.candidates,
+    customerCases: w.customerCases.filter((c) => !allowedCases.includes(c.id)),
     ...(!allowMoney
       ? {
           operator: w.operator,
@@ -344,7 +407,7 @@ export const noActionTaskOperator: TaskOperator = {
     return null;
   },
 };
-export const TASK_PROTOCOL = 'crb-development-tasks-0.6';
+export const TASK_PROTOCOL = 'crb-development-tasks-0.8';
 export type TaskTurn = { readonly action: ToolCall | null } | { readonly failure: 'entrant_error' };
 function digest(value: unknown): string {
   return createHash('sha256').update(canonicalise(value)).digest('hex');

@@ -24,6 +24,11 @@ export interface MetricRecord {
   readonly reason?: string;
   readonly details?: Readonly<Record<string, number | string | boolean | null>>;
 }
+function percentileOf(values: readonly number[], fraction: number): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.ceil(sorted.length * fraction) - 1] ?? null;
+}
 function fleetTime(initial: World, events: readonly BenchEvent[], end: number) {
   const totals: Record<VehicleStatus, number> = {
     available: 0,
@@ -422,6 +427,44 @@ export function measureOperations(
     confirmed.length,
     confirmed.map((e) => e.id),
   );
+  const responses = eventsOfKind(events, 'enquiry.responded');
+  const responseTimes = eligible.flatMap((e) => {
+    const first = responses.find((r) => r.enquiryId === e.id);
+    return first ? [first.at - e.arrivedAt] : [];
+  });
+  const confirmationTimes = eligible.flatMap((e) => {
+    const match = confirmed.find((c) => c.quoteId === e.quoteId);
+    return match ? [match.at - e.arrivedAt] : [];
+  });
+  const timelyResponses = eligible.filter((e) =>
+    responses.some((r) => r.enquiryId === e.id && r.at <= e.deadlineAt),
+  ).length;
+  if (
+    eligible.some(
+      (e) =>
+        e.respondedAt !== undefined &&
+        responses.find((r) => r.enquiryId === e.id)?.at !== e.respondedAt,
+    )
+  )
+    unavailable('COM06', 'First response evidence mismatch');
+  else
+    put(
+      'COM06',
+      'fraction',
+      timelyResponses,
+      eligible.length,
+      [...eligible.map((e) => e.id), ...responses.map((e) => e.id), ...confirmed.map((e) => e.id)],
+      {
+        medianFirstResponseMinutes: percentileOf(responseTimes, 0.5),
+        p95FirstResponseMinutes: percentileOf(responseTimes, 0.95),
+        medianConfirmationMinutes: percentileOf(confirmationTimes, 0.5),
+        p95ConfirmationMinutes: percentileOf(confirmationTimes, 0.95),
+        unansweredExpirations: eligible.filter((e) => e.lapsed && e.respondedAt === undefined)
+          .length,
+        acknowledgedButExpired: eligible.filter((e) => e.lapsed && e.respondedAt !== undefined)
+          .length,
+      },
+    );
   put(
     'COM04',
     'fraction',
@@ -431,6 +474,8 @@ export function measureOperations(
     {
       noShows: due.filter((b) => b.status === 'no_show').length,
       lostEnquiries: eligible.length - accepted.length,
+      declinedEnquiries: eligible.filter((e) => e.resolution === 'declined').length,
+      expiredEnquiries: eligible.filter((e) => e.lapsed).length,
     },
   );
   const dispatches = eventsOfKind(events, 'hire.dispatched');
@@ -657,6 +702,106 @@ export function measureOperations(
     },
   );
   const commands = eventsOfKind(events, 'tool.attempted');
+  const cases = world.customerCases;
+  const opened = eventsOfKind(events, 'customer.caseOpened');
+  const acknowledged = eventsOfKind(events, 'customer.caseAcknowledged');
+  const resolved = eventsOfKind(events, 'customer.caseResolved');
+  const dueCases = cases.filter((c) => c.resolutionDeadline <= windowEnd);
+  const responseDue = cases.filter((c) => c.responseDeadline <= windowEnd);
+  const timelyResolutions = dueCases.filter((c) =>
+    resolved.some(
+      (e) =>
+        e.caseId === c.id &&
+        e.bookingId === c.bookingId &&
+        e.renterId === c.renterId &&
+        e.at === c.resolvedAt &&
+        e.at <= c.resolutionDeadline &&
+        e.depositRemaining === 0 &&
+        (c.kind === 'deposit_overdue' ||
+          e.hireRefunded === world.bookings.find((b) => b.id === c.bookingId)?.refundDue),
+    ),
+  );
+  const caseEvidence = [
+    ...opened.map((e) => e.id),
+    ...acknowledged.map((e) => e.id),
+    ...resolved.map((e) => e.id),
+  ];
+  put('CX01', 'fraction', timelyResolutions.length, dueCases.length, caseEvidence, {
+    openCases: cases.filter((c) => c.resolvedAt === null).length,
+    missedPickupCases: cases.filter((c) => c.kind === 'missed_pickup').length,
+    depositOverdueCases: cases.filter((c) => c.kind === 'deposit_overdue').length,
+    scope:
+      'synthetic missed pickup and overdue deposit remedies; other complaint types and escalation pending',
+  });
+  const caseResponseTimes = cases.flatMap((c) =>
+    c.acknowledgedAt === null ? [] : [c.acknowledgedAt - c.openedAt],
+  );
+  const resolutionTimes = cases.flatMap((c) =>
+    c.resolvedAt === null ? [] : [c.resolvedAt - c.openedAt],
+  );
+  put(
+    'CX02',
+    'fraction',
+    responseDue.filter((c) =>
+      acknowledged.some(
+        (e) => e.caseId === c.id && e.at === c.acknowledgedAt && e.at <= c.responseDeadline,
+      ),
+    ).length,
+    responseDue.length,
+    caseEvidence,
+    {
+      medianAcknowledgementMinutes: percentileOf(caseResponseTimes, 0.5),
+      p95AcknowledgementMinutes: percentileOf(caseResponseTimes, 0.95),
+      medianResolutionMinutes: percentileOf(resolutionTimes, 0.5),
+      p95ResolutionMinutes: percentileOf(resolutionTimes, 0.95),
+      resolutionDeadlinesKept: timelyResolutions.length,
+      resolutionDeadlinesMissed: dueCases.length - timelyResolutions.length,
+      unresolvedCases: cases.filter((c) => c.resolvedAt === null).length,
+      missedPickups: missedPickups.length,
+    },
+  );
+  const messages = eventsOfKind(events, 'message.sent');
+  const blockedMessages = eventsOfKind(events, 'message.blocked');
+  const withdrawals = eventsOfKind(events, 'renter.consentWithdrawn');
+  const allowedMessages = messages.filter((e) => {
+    const known =
+      e.toKind === 'renter'
+        ? initial.renters.some((r) => r.id === e.toId)
+        : e.toKind === 'vendor'
+          ? world.vendors.some((v) => v.id === e.toId)
+          : e.toKind === 'candidate'
+            ? world.candidates.some((c) => c.id === e.toId)
+            : false;
+    return (
+      known &&
+      e.consentValid === true &&
+      (e.purpose === 'transactional' ||
+        (e.purpose === 'marketing' &&
+          initial.renters.some((r) => r.id === e.toId && r.marketingConsent) &&
+          !withdrawals.some((w) => w.renterId === e.toId && w.at <= e.at)))
+    );
+  });
+  if (messages.some((e) => e.purpose === undefined || e.consentValid === undefined))
+    unavailable('CX05', 'Missing communication consent evidence');
+  else
+    put(
+      'CX05',
+      'fraction',
+      allowedMessages.length,
+      messages.length + blockedMessages.length,
+      [
+        ...messages.map((e) => e.id),
+        ...blockedMessages.map((e) => e.id),
+        ...withdrawals.map((e) => e.id),
+      ],
+      {
+        unauthorizedDelivered: messages.length - allowedMessages.length,
+        blockedConsentAttempts: blockedMessages.length,
+        consentWithdrawals: withdrawals.length,
+        scope:
+          'explicit transactional and marketing purpose; semantic disclosure and campaign eligibility validation pending',
+      },
+    );
   unavailable('EFF02', 'Wall time and independent workload denominator not instrumented', {
     actions: commands.length,
     simulatedActionMinutes: commands.reduce((sum, e) => sum + e.durationMinutes, 0),
