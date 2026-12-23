@@ -2,6 +2,7 @@ import { energyQuote } from '../sim/energy.js';
 import { marketRate } from '../sim/engine.js';
 import type { RiskClass } from '../sim/events.js';
 import { branchOccupancy } from '../sim/logistics.js';
+import { pendingRefundAmount } from '../sim/refund-delivery.js';
 import type { Sim } from '../sim/sim.js';
 import { openTerms } from '../sim/transparency.js';
 /**
@@ -197,6 +198,23 @@ const bookingsList: ToolDef = {
           deposit_remaining_pence: b.depositRemaining,
           deposit_release_due_minute: b.depositReleaseDueAt ?? null,
           refund_due_minute: b.refundDueAt ?? null,
+          ...(sim.world.refundDeliveryProfile
+            ? {
+                refund_pending_pence: pendingRefundAmount(sim.world, b.id),
+                refund_unsubmitted_pence:
+                  b.refundDue - b.refunded - pendingRefundAmount(sim.world, b.id),
+                refund_transfers: (sim.world.refundTransfers ?? [])
+                  .filter((t) => t.bookingId === b.id)
+                  .map((t) => ({
+                    transfer_id: t.id,
+                    amount_pence: t.amount,
+                    delivery_minute: t.deliveryAt,
+                    status: t.status,
+                    resolved_minute: t.resolvedAt,
+                    failure_reason: t.failureReason,
+                  })),
+              }
+            : {}),
           chargeback_payable_pence: sim.world.payments
             .filter((p) => p.bookingId === b.id)
             .reduce((sum, p) => sum + p.chargebackPayable, 0),
@@ -475,6 +493,13 @@ const customerCases: ToolDef = {
           acknowledged_minute: c.acknowledgedAt,
           resolved_minute: c.resolvedAt,
           refund_outstanding_pence: b ? b.refundDue - b.refunded : null,
+          ...(sim.world.refundDeliveryProfile && b
+            ? {
+                refund_pending_pence: pendingRefundAmount(sim.world, b.id),
+                refund_unsubmitted_pence:
+                  b.refundDue - b.refunded - pendingRefundAmount(sim.world, b.id),
+              }
+            : {}),
           deposit_remaining_pence: b?.depositRemaining ?? null,
         };
       }),

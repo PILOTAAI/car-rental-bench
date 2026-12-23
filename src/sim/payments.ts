@@ -109,6 +109,7 @@ export function recordRefund(
   bookingId: string,
   portion: 'hire' | 'deposit',
   amount: Pence,
+  transferId?: string,
 ): void {
   if (amount <= 0) throw Error('invalid refund amount');
   const payments =
@@ -130,7 +131,14 @@ export function recordRefund(
         ? { hireRefunded: addPence(p.hireRefunded, part) }
         : { depositRefunded: addPence(p.depositRefunded, part) },
     );
-    sim.emit({ kind: 'payment.refunded', paymentId: p.id, bookingId, portion, amount: part });
+    sim.emit({
+      kind: 'payment.refunded',
+      paymentId: p.id,
+      bookingId,
+      portion,
+      amount: part,
+      ...(transferId ? { transferId } : {}),
+    });
     left -= part;
     if (left === 0) break;
   }

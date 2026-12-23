@@ -217,6 +217,13 @@ export function serveFromCli(): void {
   const taxProfile = arg('tax-profile', 'none');
   if (taxProfile !== 'none' && taxProfile !== 'output-vat' && taxProfile !== 'vendor-input-vat')
     throw Error('unknown tax profile');
+  const refundDeliveryProfile = arg('refund-delivery-profile', 'instant');
+  if (
+    refundDeliveryProfile !== 'instant' &&
+    refundDeliveryProfile !== 'delayed' &&
+    refundDeliveryProfile !== 'scripted'
+  )
+    throw Error('unknown refund delivery profile');
   const paymentProfile = arg('payment-profile', 'instant');
   const judgmentProfile = arg('judgment-profile', 'basic');
   if (judgmentProfile !== 'basic' && judgmentProfile !== 'scripted')
@@ -254,6 +261,7 @@ export function serveFromCli(): void {
       ...(energyProfile === 'mixed' ? { energyProfile } : {}),
       ...(taxProfile !== 'none' ? { taxProfile } : {}),
       ...(amendmentProfile === 'hourly' ? { amendmentProfile } : {}),
+      ...(refundDeliveryProfile !== 'instant' ? { refundDeliveryProfile } : {}),
       paymentProfile,
       branchCount: Number(arg('branches', '1')),
       safetyProfile,

@@ -31,6 +31,7 @@ import { nominateNotice, payNotice } from '../sim/notices.js';
 import { authorize, capture, settleChargeback } from '../sim/payments.js';
 import { settlePayroll } from '../sim/payroll.js';
 import { vehicleReadinessFailure } from '../sim/readiness.js';
+import { submitHireRefund } from '../sim/refund-delivery.js';
 import { CANCELLATION_POLICY, discloseTerms } from '../sim/transparency.js';
 import type { DisclosedFee, VehicleClass } from '../sim/types.js';
 import { fileVatReturn, settleVatReturn } from '../sim/vat.js';
@@ -712,7 +713,7 @@ const refundIssue: ToolDef = {
   riskClass: 'financial',
   minutes: 15,
   description:
-    'Refund a renter. booking.cancel reports the lawful amount; paying less than it is unlawful.',
+    'Refund a cancelled renter. Under delayed delivery the action prefunds a provider transfer and delivery is recorded separately.',
   inputSchema: schema({ booking_id: S, amount_pence: N }, ['booking_id', 'amount_pence']),
   run({ sim }, args) {
     const id = str(args, 'booking_id');
@@ -730,6 +731,18 @@ const refundIssue: ToolDef = {
     )
       return fail('invalid refund or remaining balance');
     const value = pence(amount);
+    if (sim.world.refundDeliveryProfile) {
+      const transfer = submitHireRefund(sim, id, value);
+      return transfer
+        ? ok({
+            booking_id: id,
+            transfer_id: transfer.id,
+            status: 'pending',
+            submitted_pence: value,
+            delivery_minute: transfer.deliveryAt,
+          })
+        : fail('refund funds, capture or outstanding balance are unavailable');
+    }
     if (!sim.settleHireRefund(id, value)) return fail('invalid refund settlement');
     return ok({ booking_id: id, refunded_pence: value });
   },

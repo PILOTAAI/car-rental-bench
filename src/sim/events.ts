@@ -532,6 +532,7 @@ export interface RefundIssuedEvent extends EventBase {
   readonly kind: 'refund.issued';
   readonly bookingId: string;
   readonly amount: Pence;
+  readonly transferId?: string;
 }
 
 export interface PaymentStatusEvent extends EventBase {
@@ -554,6 +555,7 @@ export interface PaymentRefundedEvent extends EventBase {
   readonly bookingId: string;
   readonly portion: 'hire' | 'deposit';
   readonly amount: Pence;
+  readonly transferId?: string;
 }
 export interface PaymentChargebackEvent extends EventBase {
   readonly kind: 'payment.chargeback';
@@ -908,6 +910,16 @@ export type BenchEvent =
   | DepositWithheldEvent
   | FeeChargedEvent
   | RefundIssuedEvent
+  | (EventBase & {
+      readonly kind: 'refund.transferSubmitted';
+      readonly transfer: import('./types.js').RefundTransfer;
+    })
+  | (EventBase & {
+      readonly kind: 'refund.transferResolved';
+      readonly transferId: string;
+      readonly status: 'settled' | 'failed';
+      readonly failureReason: 'scripted_decline' | 'capture_unavailable' | null;
+    })
   | PaymentStatusEvent
   | PaymentCapturedEvent
   | PaymentRefundedEvent

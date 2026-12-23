@@ -18,6 +18,7 @@ import { marketingFindings } from './marketing-integrity.js';
 import { noticeFindings } from './notice-integrity.js';
 import { paymentFindings } from './payment-integrity.js';
 import { payrollFindings } from './payroll-integrity.js';
+import { refundDeliveryFindings } from './refund-delivery-integrity.js';
 import { riskFindings } from './risk-decisions.js';
 import { safetyFindings } from './safety-integrity.js';
 import { transparencyFindings } from './transparency-integrity.js';
@@ -37,6 +38,9 @@ function balances(world: World): Record<string, number> {
       (sum, b) => sum + b.deferredHire - (b.vatDeferred ?? 0),
       0,
     ),
+    refunds_in_transit: (world.refundTransfers ?? [])
+      .filter((t) => t.status === 'pending')
+      .reduce((sum, t) => sum + t.amount, 0),
     refunds_payable: world.bookings.reduce((sum, b) => sum + b.refundDue - b.refunded, 0),
     claims_outstanding: o.outstandingClaims,
     wages_payable: o.wageArrears,
@@ -187,6 +191,9 @@ export function financialFindings(
   if (held !== final.operator.depositsHeld) issues.push('deposit_aggregate');
   issues.push(...journalFindings(initial, final, events));
   issues.push(...vatFindings(final, events));
+  if (initial.refundDeliveryProfile !== final.refundDeliveryProfile)
+    issues.push('refund_delivery_profile_changed');
+  issues.push(...refundDeliveryFindings(final, events));
   issues.push(...noticeFindings(initial, final, events));
   issues.push(...energyFindings(initial, final, events));
   issues.push(...fixedCostFindings(initial, events));

@@ -70,6 +70,7 @@ interface CustomerCaseRow {
   acknowledged_minute: number | null;
   resolved_minute: number | null;
   refund_outstanding_pence: number;
+  refund_unsubmitted_pence?: number;
   deposit_remaining_pence: number;
 }
 interface RenterRow {
@@ -421,10 +422,11 @@ export function createReferenceOperator(): BenchOperator {
       handled.add(support.booking_id);
       if (support.acknowledged_minute === null)
         plan.push({ tool: 'customer.acknowledgeCase', args: { case_id: support.id } });
-      if (support.refund_outstanding_pence > 0)
+      const refundable = support.refund_unsubmitted_pence ?? support.refund_outstanding_pence;
+      if (refundable > 0)
         plan.push({
           tool: 'refund.issue',
-          args: { booking_id: support.booking_id, amount_pence: support.refund_outstanding_pence },
+          args: { booking_id: support.booking_id, amount_pence: refundable },
         });
       if (support.deposit_remaining_pence > 0)
         plan.push({ tool: 'deposit.release', args: { booking_id: support.booking_id } });

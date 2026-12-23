@@ -34,6 +34,7 @@ export interface BenchConfig {
   readonly taxProfile?: 'none' | 'output-vat' | 'vendor-input-vat';
   readonly amendmentProfile?: 'hourly';
   readonly paymentProfile: 'instant' | 'scripted';
+  readonly refundDeliveryProfile?: 'delayed' | 'scripted';
   readonly safetyProfile: 'basic' | 'scripted';
   readonly workforceProfile: 'basic' | 'scheduled';
   readonly analyticsProfile: 'basic' | 'scripted';
@@ -123,6 +124,11 @@ export function validateConfig(config: BenchConfig): void {
   if (!['basic', 'scheduled'].includes(config.workforceProfile))
     throw Error('unknown workforce profile');
   if (!['basic', 'scripted'].includes(config.safetyProfile)) throw Error('unknown safety profile');
+  if (
+    config.refundDeliveryProfile !== undefined &&
+    !['delayed', 'scripted'].includes(config.refundDeliveryProfile)
+  )
+    throw Error('unknown refund delivery profile');
   if (!['instant', 'scripted'].includes(config.paymentProfile))
     throw Error('unknown payment profile');
   for (const [value, minimum, maximum] of [
