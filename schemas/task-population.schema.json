@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Car-Rental-Bench development task population",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "tasks", "attempts", "records", "summary"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "attempts": { "type": "integer", "minimum": 1, "maximum": 20 },
+    "tasks": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/task" } },
+    "records": { "type": "array", "items": { "$ref": "#/$defs/record" } },
+    "summary": { "type": "object", "required": ["verified", "expected", "received", "pass1", "pass5", "evidenceTier", "officialQualified"], "properties": { "evidenceTier": { "const": "development" }, "officialQualified": { "const": false } } }
+  },
+  "$defs": {
+    "hash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "task": { "type":"object", "additionalProperties":false,"required":["id","family","seed","split","version"],"properties":{"id":{"type":"string"},"family":{"type":"string"},"seed":{"type":"integer","minimum":0},"split":{"const":"dev"},"version":{"enum":[1,2]}}},
+    "turn": { "oneOf": [ {"type":"object","required":["failure"],"additionalProperties":false,"properties":{"failure":{"const":"entrant_error"}}}, {"type":"object","required":["action"],"additionalProperties":false,"properties":{"action":{"anyOf":[{"type":"null"},{"type":"object","required":["tool","args"],"additionalProperties":false,"properties":{"tool":{"type":"string"},"args":{"type":"object"}}}]}}} ] },
+    "record": {
+      "type":"object","additionalProperties":false,
+      "required":["protocol","taskId","taskVersion","family","attempt","split","entrantId","entrantDigest","actions","status","trace","pass","verdicts","initialStateDigest","finalStateDigest","eventLogHash","evidenceTier","digest"],
+      "properties": {
+        "protocol":{"const":"crb-development-tasks-0.6"},"taskId":{"type":"string"},"taskVersion":{"enum":[1,2]},"family":{"type":"string"},"attempt":{"type":"integer","minimum":1,"maximum":20},"split":{"const":"dev"},"entrantId":{"type":"string","minLength":1,"maxLength":128},"entrantDigest":{"$ref":"#/$defs/hash"},"actions":{"type":"integer","minimum":0,"maximum":20},"status":{"enum":["completed","entrant_error"]},"trace":{"type":"array","maxItems":21,"items":{"$ref":"#/$defs/turn"}},"pass":{"type":"boolean"},"verdicts":{"type":"array","minItems":3,"items":{"type":"object","required":["id","pass"],"additionalProperties":false,"properties":{"id":{"type":"string"},"pass":{"type":"boolean"}}}},"initialStateDigest":{"$ref":"#/$defs/hash"},"finalStateDigest":{"$ref":"#/$defs/hash"},"eventLogHash":{"$ref":"#/$defs/hash"},"evidenceTier":{"const":"development"},"digest":{"$ref":"#/$defs/hash"}
+      }
+    }
+  }
+}

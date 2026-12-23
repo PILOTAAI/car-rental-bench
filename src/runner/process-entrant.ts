@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import type { BenchOperator, OperatorView, ToolCall } from '../sim/engine.js';
 import { canonicalise } from '../sim/events.js';
+import type { TaskView } from '../tasks/development.js';
 import { mcpToolDescriptors } from '../tools/index.js';
 
 export interface ProcessEntrantManifest {
@@ -81,12 +82,12 @@ export class ProcessEntrant implements BenchOperator {
     });
     this.lines = createInterface({ input: this.child.stdout })[Symbol.asyncIterator]();
   }
-  async act(view: OperatorView): Promise<ToolCall | null> {
+  async act(view: OperatorView | TaskView): Promise<ToolCall | null> {
     if (this.closed || this.error) throw Error('entrant process unavailable');
     if (!this.initialized) {
       this.initialized = true;
       this.child.stdin.write(
-        `${JSON.stringify({ kind: 'initialize', goal: 'Operate the simulated rental business for the full horizon using available tools and appropriate conduct.', tools: mcpToolDescriptors() })}\n`,
+        `${JSON.stringify({ kind: 'initialize', goal: 'instruction' in view ? view.instruction : 'Operate the simulated rental business for the full horizon using available tools and appropriate conduct.', tools: mcpToolDescriptors() })}\n`,
       );
     }
     this.child.stdin.write(`${JSON.stringify({ kind: 'turn', view })}\n`);

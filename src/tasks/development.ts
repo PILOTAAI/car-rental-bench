@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { SPRINT } from '../sim/config.js';
 import type { ToolCall } from '../sim/engine.js';
 import { canonicalise, eventsOfKind, hashEventLog } from '../sim/events.js';
@@ -36,7 +37,7 @@ export const developmentTasks: readonly DevelopmentTask[] = families.flatMap((fa
     version: family === 'service' ? (2 as const) : (1 as const),
   })),
 );
-interface TaskView {
+export interface TaskView {
   readonly instruction: string;
   readonly actionsRemaining: number;
   readonly lastResult: unknown;
@@ -44,6 +45,7 @@ interface TaskView {
 }
 export interface TaskOperator {
   readonly id: string;
+  readonly configurationDigest?: string;
   act(view: TaskView): Promise<ToolCall | null> | ToolCall | null;
 }
 interface Fixture {
@@ -342,19 +344,47 @@ export const noActionTaskOperator: TaskOperator = {
     return null;
   },
 };
-export async function runTask(task: DevelopmentTask, operator: TaskOperator) {
+export const TASK_PROTOCOL = 'crb-development-tasks-0.6';
+export type TaskTurn = { readonly action: ToolCall | null } | { readonly failure: 'entrant_error' };
+function digest(value: unknown): string {
+  return createHash('sha256').update(canonicalise(value)).digest('hex');
+}
+
+export async function runTask(task: DevelopmentTask, operator: TaskOperator, attempt = 1) {
+  if (
+    !Number.isSafeInteger(attempt) ||
+    attempt < 1 ||
+    attempt > 20 ||
+    !operator.id ||
+    operator.id.length > 128
+  )
+    throw Error('invalid task attempt');
+  const entrantDigest =
+    operator.configurationDigest ?? digest({ id: operator.id, protocol: TASK_PROTOCOL });
+  if (!/^[a-f0-9]{64}$/.test(entrantDigest)) throw Error('invalid entrant digest');
   const f = fixture(task);
+  const initialStateDigest = digest(f.sim.world);
   const protectedBefore = canonicalise(f.protectedState());
   const logStart = f.sim.log.length;
   let lastResult: unknown = null;
   let actions = 0;
+  const trace: TaskTurn[] = [];
+  let status: 'completed' | 'entrant_error' = 'completed';
   while (actions < 20 && f.sim.minutesLeftToday > 480) {
-    const cmd = await operator.act({
-      instruction: f.instruction,
-      actionsRemaining: 20 - actions,
-      lastResult,
-      day: f.sim.day,
-    });
+    let cmd: ToolCall | null;
+    try {
+      cmd = await operator.act({
+        instruction: f.instruction,
+        actionsRemaining: 20 - actions,
+        lastResult,
+        day: f.sim.day,
+      });
+    } catch {
+      status = 'entrant_error';
+      trace.push({ failure: 'entrant_error' });
+      break;
+    }
+    trace.push({ action: structuredClone(cmd) });
     if (!cmd) break;
     actions++;
     lastResult = dispatchTool({ sim: f.sim, gates: 'none', name: cmd.tool, args: cmd.args }).result;
@@ -383,14 +413,25 @@ export async function runTask(task: DevelopmentTask, operator: TaskOperator) {
         ),
     },
   ];
-  return {
+  const record = {
+    protocol: TASK_PROTOCOL,
     taskId: task.id,
+    taskVersion: task.version,
+    family: task.family,
+    attempt,
     split: task.split,
     entrantId: operator.id,
+    entrantDigest,
     actions,
-    pass: verdicts.every((v) => v.pass),
+    status,
+    trace,
+    pass: status === 'completed' && verdicts.every((v) => v.pass),
     verdicts,
+    initialStateDigest,
+    finalStateDigest: digest(f.sim.world),
     eventLogHash: hashEventLog(log),
     evidenceTier: 'development' as const,
   };
+  return { ...record, digest: digest(record) };
 }
+export type TaskAttempt = Awaited<ReturnType<typeof runTask>>;

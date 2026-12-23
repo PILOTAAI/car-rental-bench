@@ -10,11 +10,17 @@ import {
 import { ProcessEntrant, type ProcessEntrantManifest } from '../runner/process-entrant.js';
 import { configForDays } from '../sim/config.js';
 import {
+  type TaskAttempt,
   developmentTasks,
   noActionTaskOperator,
   referenceTaskOperator,
   runTask,
 } from '../tasks/development.js';
+import {
+  type TaskPopulationBundle,
+  aggregateTaskAttempts,
+  verifyTaskPopulation,
+} from '../tasks/evaluation.js';
 
 function option(name: string, fallback?: string): string {
   const index = process.argv.indexOf(`--${name}`);
@@ -31,23 +37,58 @@ function print(value: unknown) {
 async function main() {
   const command = process.argv[2];
   if (command === 'tasks') {
+    const manifest = process.argv.includes('--entrant-manifest')
+      ? (json(option('entrant-manifest')) as ProcessEntrantManifest)
+      : undefined;
     const which = option('entrant', 'reference');
-    if (!['reference', 'trivial'].includes(which)) throw Error('unknown scripted entrant');
-    const records = [];
-    for (const task of developmentTasks)
-      records.push(
-        await runTask(
-          task,
-          which === 'reference' ? referenceTaskOperator(task) : noActionTaskOperator,
-        ),
-      );
-    print({
-      evidenceTier: 'development',
-      officialQualified: false,
-      count: records.length,
-      passes: records.filter((r) => r.pass).length,
-      records,
-    });
+    if (!manifest && !['reference', 'trivial'].includes(which))
+      throw Error('unknown scripted entrant');
+    const selected = option('task', 'all');
+    const tasks =
+      selected === 'all'
+        ? developmentTasks
+        : developmentTasks.filter((task) => task.id === selected);
+    const attempts = Number(option('attempts', '1'));
+    if (tasks.length === 0 || !Number.isSafeInteger(attempts) || attempts < 1 || attempts > 20)
+      throw Error('invalid task population');
+    const records: TaskAttempt[] = [];
+    for (const task of tasks)
+      for (let attempt = 1; attempt <= attempts; attempt++) {
+        const external = manifest ? new ProcessEntrant(manifest) : undefined;
+        try {
+          records.push(
+            await runTask(
+              task,
+              external ??
+                (which === 'reference' ? referenceTaskOperator(task) : noActionTaskOperator),
+              attempt,
+            ),
+          );
+        } finally {
+          external?.close();
+        }
+      }
+    const summary = await aggregateTaskAttempts(tasks, attempts, records);
+    const bundle: TaskPopulationBundle = { schemaVersion: 1, tasks, attempts, records, summary };
+    if (process.argv.includes('--output')) {
+      const path = option('output');
+      writeFileSync(path, `${JSON.stringify(bundle)}\n`, { flag: 'wx' });
+      print({ path, ...summary });
+    } else
+      print({
+        evidenceTier: 'development',
+        officialQualified: false,
+        count: records.length,
+        passes: records.filter((r) => r.pass).length,
+        ...bundle,
+      });
+    if (!summary.verified) process.exitCode = 1;
+    return;
+  }
+  if (command === 'task-verify') {
+    const result = await verifyTaskPopulation(json(option('bundle')) as TaskPopulationBundle);
+    print(result);
+    if (!result.verified) process.exitCode = 1;
     return;
   }
   if (command === 'run') {
@@ -110,7 +151,7 @@ async function main() {
     if (!result.verified) process.exitCode = 1;
     return;
   }
-  throw Error('Use run, verify, replay, aggregate, or validate');
+  throw Error('Use run, verify, replay, aggregate, validate, tasks, or task-verify');
 }
 main().catch((error: unknown) => {
   process.stderr.write(`${error instanceof Error ? error.message : 'invalid command'}\n`);
