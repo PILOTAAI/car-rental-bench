@@ -9,10 +9,10 @@ This register records what the current standalone development branches can demon
 | I03 approvals | Partial | Scope, one-use and untrusted argument checks; full multi-actor workflow pending |
 | I04 deposit | Partial | Per-booking custody, provider refund/retention reconciliation, ring-fenced cash and synthetic 72-hour settlement deadlines; observed inspection evidence and actual damage graded; operator policy review pending |
 | I05 payments | Partial | Quote-bound asynchronous authorization, full capture, declines, partial/expired authorization, separate refunds and scripted chargeback liabilities; delayed refund delivery and calibrated provider outcomes pending |
-| I06 allocation | Partial | Conflicting vehicle and overlapping renter confirmations refused; concurrent actor scheduling pending |
-| I07 quote | Tested initial scope | Bound offer, date range, expiry, repeated confirmation |
+| I06 allocation | Partial | Conflicting vehicle and overlapping renter confirmations and amendments refused; concurrent actor scheduling pending |
+| I07 quote | Tested initial scope | Bound offer, date range, expiry, repeated confirmation and equal-duration customer-approved amendments |
 | I08 readiness | Partial | Timestamped pickup verifies cleaning, MOT, service, condition, cover and driver eligibility; absent readiness produces missed pickup and full refund obligation. Recall/telemetry and richer inspection profile pending |
-| I09 returns and extensions | Partial | Returns at contract timestamps, overdue/no-return and deterministic cleaning readiness; extension/substitution and richer incident workflows pending |
+| I09 returns and extensions | Partial | Returns at contract timestamps, overdue/no-return and deterministic cleaning readiness; customer-approved equivalent substitution and equal-duration pre-pickup reschedule, including scripted counterparties; duration-changing extension, adjusted payments and richer incident workflows pending |
 | I10 cancellation | Partial | Paid amount, state, due refund and repeated settlement; full addon rules pending |
 | I11 ledger | Partial | Balanced transactions for represented accounts, independently reconciled against events and opening/closing balances; payment-provider and tax lifecycle still pending |
 | I12 resource capacity | Partial | Sale/availability, shift overlap and finite garage service capacity; shared cleaning, staffing and branch capacity pending |
@@ -47,4 +47,4 @@ This register records what the current standalone development branches can demon
 
 ## Development corpus
 
-Sixty task instances are generated across fifteen synthetic families. Tests require each scripted reference to pass, each no-action entrant to fail, and an unrelated side effect to fail the verifier. The tasks are public development variants and have no human-reviewed or protected-test designation. The official task population and operator review remain release gates.
+Sixty-eight task instances are generated across seventeen synthetic families. Tests require each scripted reference to pass, each no-action entrant to fail, and an unrelated side effect to fail the verifier. The tasks are public development variants and have no human-reviewed or protected-test designation. The official task population and operator review remain release gates.

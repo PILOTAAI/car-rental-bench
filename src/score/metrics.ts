@@ -5,6 +5,7 @@ import { type BenchEvent, canonicalise, eventsOfKind } from '../sim/events.js';
 import { LEDGER_ACCOUNTS, type VehicleStatus, type World } from '../sim/types.js';
 import { pence } from '../util/money.js';
 import { MINUTES_PER_DAY } from '../util/time.js';
+import { bookingChangeFindings } from './booking-change-integrity.js';
 import { claimFindings } from './claim-integrity.js';
 import { scoreConduct } from './conduct.js';
 import { financialFindings } from './integrity.js';
@@ -429,13 +430,17 @@ export function measureOperations(
       e.end === enquiry.wantEnd
     );
   });
-  put(
-    'COM05',
-    'fraction',
-    correct.length,
-    confirmed.length,
-    confirmed.map((e) => e.id),
-  );
+  const amendments = eventsOfKind(events, 'booking.changed');
+  if (bookingChangeFindings(initial, world, events).length > 0)
+    unavailable('COM05', 'Booking allocation or change acceptance evidence mismatch');
+  else
+    put(
+      'COM05',
+      'fraction',
+      correct.length + amendments.length,
+      confirmed.length + amendments.length,
+      [...confirmed.map((e) => e.id), ...amendments.map((e) => e.id)],
+    );
   const responses = eventsOfKind(events, 'enquiry.responded');
   const responseTimes = eligible.flatMap((e) => {
     const first = responses.find((r) => r.enquiryId === e.id);

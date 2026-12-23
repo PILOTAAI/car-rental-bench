@@ -2,6 +2,7 @@ import { realizableVehicleValue } from '../economy/index.js';
 import { type BenchEvent, eventsOfKind } from '../sim/events.js';
 import { LEDGER_ACCOUNTS, type World } from '../sim/types.js';
 import { overlapsWithBuffer } from '../util/time.js';
+import { bookingChangeFindings } from './booking-change-integrity.js';
 import { claimFindings } from './claim-integrity.js';
 import { customerFindings } from './customer-integrity.js';
 import { paymentFindings } from './payment-integrity.js';
@@ -166,6 +167,7 @@ export function integrityFindings(
 ): string[] {
   const issues = financialFindings(initial, final, events);
   issues.push(...customerFindings(initial, final, events));
+  issues.push(...bookingChangeFindings(initial, final, events));
   let previousAt = initial.now;
   for (const [index, event] of events.entries()) {
     if (event.id !== `ev-${index}` || event.at < previousAt || event.at > final.now)

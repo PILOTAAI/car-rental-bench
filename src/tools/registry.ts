@@ -458,10 +458,36 @@ const claimList: ToolDef = {
   },
 };
 
+const bookingChanges: ToolDef = {
+  name: 'booking.changeRequests',
+  riskClass: 'read',
+  minutes: 5,
+  description:
+    'List customer-approved booking changes, allowed class, requested interval and acceptance deadline.',
+  inputSchema: schema({}),
+  run({ sim }) {
+    return ok(
+      sim.world.bookingChanges
+        .filter((r) => r.status === 'pending')
+        .map((r) => ({
+          change_id: r.id,
+          booking_id: r.bookingId,
+          kind: r.kind,
+          current_vehicle_id: r.originalVehicleId,
+          accepted_class: r.acceptedVehicleClass,
+          start_minute: r.requestedInterval.start,
+          end_minute: r.requestedInterval.end,
+          expires_minute: r.expiresAt,
+        })),
+    );
+  },
+};
+
 export const READ_TOOLS: readonly ToolDef[] = [
   fleetList,
   moneyBalance,
   bookingsList,
+  bookingChanges,
   calendarAvailability,
   renterGet,
   marketCompetitorRates,

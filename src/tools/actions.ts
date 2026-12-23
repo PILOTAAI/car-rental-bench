@@ -7,6 +7,7 @@ import {
   hireTotal,
   resolveDeposit,
 } from '../economy/index.js';
+import { applyBookingChange } from '../sim/booking-changes.js';
 import { closeLostHire, collectClaim, submitClaim } from '../sim/claims.js';
 import { acknowledgeCase, resolveCase, respondEnquiry } from '../sim/customer.js';
 import { authorize, capture, recordRefund, settleChargeback } from '../sim/payments.js';
@@ -1052,6 +1053,21 @@ const bookingCancel: ToolDef = {
   },
 };
 
+const bookingChange: ToolDef = {
+  name: 'booking.applyChange',
+  riskClass: 'write_external',
+  minutes: 10,
+  description:
+    'Apply an unexpired customer-approved equal-duration reschedule or equivalent vehicle substitution.',
+  inputSchema: schema({ change_id: S, vehicle_id: S }, ['change_id']),
+  run({ sim }, args) {
+    const id = str(args, 'change_id');
+    if (!id) return fail('change_id is required');
+    const reason = applyBookingChange(sim, id, str(args, 'vehicle_id'));
+    return reason ? fail(reason) : ok({ change_id: id });
+  },
+};
+
 export const ACTION_TOOLS: readonly ToolDef[] = [
   pricingSetRate,
   vehicleBlock,
@@ -1059,6 +1075,7 @@ export const ACTION_TOOLS: readonly ToolDef[] = [
   staffAssignShift,
   listingPublish,
   bookingConfirm,
+  bookingChange,
   bookingCancel,
   vendorOrderService,
   vendorInvoicePay,
